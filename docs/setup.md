@@ -1,0 +1,137 @@
+# Setup boundaries and operations
+
+## Scope
+
+This is scaffolding, not Phase 1. The only page identifies the repository as a
+scaffold. Feature directories and an empty Drizzle schema reserve the requested
+layout without adding tables, APIs, auth behavior, products, or jobs.
+
+All requested stack packages are present. They are not connected to accounts:
+Supabase, Auth.js, Razorpay, Resend, Inngest, Upstash, and Sentry integration is
+deferred. Konva has no customizer implementation. No migrations were applied,
+storage buckets created, payment/email requests sent, or remote repository
+created. A database driver and an Auth.js adapter, if needed in Phase 1, require
+explicit approval before adding dependencies.
+
+## Runtime and commands
+
+Use the Node version in `.node-version` and the package manager in `package.json`.
+The machine initially had Node 20 and no `pnpm` executable. Verification uses
+cache-local Node 24 and Corepack; no global runtime or skill configuration is
+changed. Developers must select Node 24 in their own shell or runtime manager.
+
+`pnpm-workspace.yaml` contains pnpm 12 settings, even though this is one
+application. Strict peer checks and install-script review stay enabled.
+Automatic peer installation is disabled so new libraries cannot arrive as
+unreviewed direct requirements. Only the listed build scripts are allowed.
+Protobuf's optional version-format warning script is explicitly denied.
+Dependency-provided agent skill linking is disabled.
+
+The pre-commit hook runs lint-staged: staged code lint, staged formatting,
+full typecheck, and related Vitest tests. Vendored skills, the lockfiles, and the
+user's architecture document are excluded from rewriting. The initial commit
+runs the hook without bypassing it.
+
+CI runs frozen installation, lint, formatting, typecheck, unit/integration tests,
+an offline build, actual startup/header checks, and a dependency audit at **all**
+severities. The workflow uses read-only repository permissions and does not use
+production secrets.
+Dependabot covers npm and GitHub Actions. Hosting CI settings, protected branches,
+and required checks must be configured in GitHub after a remote exists.
+
+## Environment boundaries
+
+`.env.example` lists exactly the 14 architecture variables, with empty values.
+All are server-only. `src/lib/env.ts` imports `server-only`, uses Zod, rejects
+missing/blank values and malformed URLs, and reports invalid names without raw
+input. Instrumentation imports it during server initialization and exits 1 on
+failure. Next.js can otherwise log a hook error but retain a listening process.
+`src/lib/env.public.ts` exposes an empty, strict public schema: the architecture
+does not define any public variables. No `NEXT_PUBLIC_` variables were invented.
+
+The user approved fake, process-local configuration for offline verification.
+`scripts/verification-env.mjs` replaces all 14 app variables only in its child
+process. `.invalid` hosts and non-secret markers cannot configure real services.
+There is no production fallback and no env-validation skip switch.
+Never run deployment or real integration commands through this helper.
+
+Development, staging, and live still need separate databases, buckets, accounts,
+and credentials. Never send real credentials through prompts.
+
+## Security headers
+
+`next.config.ts` configures CSP, HSTS in production, frame denial, referrer policy,
+MIME sniffing protection, and disabled camera/microphone/geolocation permissions.
+`src/proxy.ts` replaces any inbound nonce/CSP with a cryptographically random
+nonce for each request. It forwards CSP to Next.js so framework scripts receive
+the matching nonce, then sets the response policy. The layout is dynamic so
+nonce-bearing HTML is never statically reused.
+
+Production scripts do not permit `unsafe-inline` or `unsafe-eval`. Development
+permits eval for Next.js tooling and localhost WebSockets for HMR. Inline styles
+remain permitted for React style props. Static assets receive the restrictive
+fallback policy. No third-party script, image, frame, or connection origins have
+been allowed yet: review narrowly scoped origins when implementing an integration.
+Razorpay Checkout will not work under the current scaffold-only policy.
+
+## Dependency compatibility and audit pins
+
+Versions are exact and `pnpm-lock.yaml` is committed. The latest TypeScript,
+ESLint, and Vitest major versions could not all satisfy the current Next.js
+lint/test ecosystem's published peers without adding a new direct Vite dependency.
+The setup uses TypeScript 6.0, ESLint 9, and Vitest 4 compatible releases instead.
+ESLint 9 and several legacy transitive packages emit deprecation notices on
+fresh resolution. Do not suppress or represent these as a warning-free
+dependency graph. ESLint 10 requires compatible upstream React/import/a11y plugins.
+`pnpm peers check` also reports declaration notices for transitive Babel,
+OpenTelemetry core, and Vite peers, while confirming their installed versions
+are satisfied. The project does not directly use those APIs; no dependency was
+added merely to suppress those notices.
+
+Scoped overrides in `pnpm-workspace.yaml` are documented, not audit exceptions:
+
+- Inngest 4 still requires OpenTelemetry 2 while its wide auto-instrumentation
+  range selects OpenTelemetry 3. Pin auto-instrumentation to 0.81.0 within
+  Inngest's declared range and API to 1.9.1 to satisfy both Inngest and Sentry.
+- Drizzle Kit's legacy loader otherwise selects vulnerable esbuild 0.18.
+  Pin that loader's esbuild to the patched 0.25.12 release:
+  [GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99).
+- Inngest's GCP detection subtree selects an old glob through rimraf. Pin only
+  rimraf's glob to 14.0.6, also selecting patched minimatch:
+  [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4),
+  [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249).
+
+Review and remove overrides when upstream publishes a compatible patched graph.
+Dependency audit and basic CLI/import verification cannot prove future
+integrations work; exercise their real flows during the appropriate approved phase.
+
+## Verification coverage and deferred work
+
+The empty Vitest command was exercised before adding setup tests. Current unit
+tests cover each documented variable being missing, empty, or whitespace-only,
+URL validation, safe errors, public/server separation, fatal initialization,
+and security policies.
+There are no product-feature tests or browser journeys because no features exist.
+Playwright is configured without recording sensitive artifacts. Its future
+test-payment journey must include failure, replay, and authorization cases.
+
+After building with the fake configuration, run `node scripts/verify-startup.mjs`.
+It starts fresh loopback-only Next.js processes, checks all 14 missing-variable
+cases, development startup failure, production responses, nonce uniqueness and
+spoofing protection, framework script nonces, headers on HTML/static assets, and
+the absence of a product API. It refuses to run if local `.env` files exist:
+use a clean checkout rather than moving or deleting user configuration.
+It never uses real service credentials.
+An empty Playwright check can use
+`node scripts/verification-env.mjs corepack pnpm e2e`; it exercises configuration
+and server startup but no browser journey.
+
+No database migration is run during setup verification. Test Drizzle generation
+only against the empty schema and a temporary output directory.
+Live service connectivity, browser e2e flows, RLS, two-factor admin login,
+USD enablement, monitoring, restore tests, and deployment remain unverified.
+
+Preserve the open questions in `architecture.md`: print specifications, edge
+mode, upload limits and resolution policy, proof approval, shipping/tax, account
+readiness, retention, branding/domain, email DNS, and legal/refund policies.
+Ask for answers before implementing the affected behavior.

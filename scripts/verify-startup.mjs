@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readdir } from "node:fs/promises";
+import { createServer } from "node:net";
+
+import { verificationEnv } from "./verification-env.mjs";
+
+// Requires `pnpm build` first. Uses loopback only, never real service credentials.
+const files = await readdir(process.cwd());
+assert.ok(
+  !files.some((file) => file.startsWith(".env") && file !== ".env.example"),
+  "Run startup verification in a clean checkout without local .env files. Never move or delete user files automatically.",
+);
+const names = Object.keys(verificationEnv);
+const base = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
+for (const name of names) delete base[name];
+
+async function freePort() {
+  const server = createServer();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  await new Promise((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+  return address.port;
+}
+
+async function launch(mode, variables) {
+  const port = await freePort();
+  const child = spawn(
+    process.execPath,
+    [
+      "node_modules/next/dist/bin/next",
+      mode,
+      "--hostname",
+      "127.0.0.1",
+      "--port",
+      String(port),
+    ],
+    { env: { ...base, ...variables }, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  let output = "";
+  let markReady;
+  const ready = new Promise((resolve) => {
+    markReady = resolve;
+  });
+  const append = (chunk) => {
+    output += chunk.toString();
+    if (/Ready in/.test(output)) markReady("ready");
+  };
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
+  const closed = once(child, "close");
+  const timer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+
+  return {
+    port,
+    ready,
+    closed,
+    output: () => output,
+    async cleanup() {
+      clearTimeout(timer);
+      if (child.exitCode === null && child.signalCode === null) {
+        child.kill("SIGTERM");
+      }
+      await closed;
+    },
+  };
+}
+
+for (const missing of [null, ...names]) {
+  const variables = missing === null ? {} : { ...verificationEnv };
+  if (missing) delete variables[missing];
+  const run = await launch("start", variables);
+  try {
+    const [code, signal] = await run.closed;
+    assert.equal(signal, null, "Startup timed out rather than failing");
+    assert.equal(code, 1, "Missing configuration must terminate startup");
+    assert.match(run.output(), /Invalid server environment variables:/);
+    if (missing) assert.ok(run.output().includes(missing));
+  } finally {
+    await run.cleanup();
+  }
+}
+console.log(
+  "PASS: production startup exits 1 for all missing configuration and each of 14 omitted variables.",
+);
+
+const dev = await launch("dev", {});
+try {
+  const [code, signal] = await dev.closed;
+  assert.equal(signal, null, "Development startup timed out");
+  assert.equal(code, 1, "Missing configuration must terminate dev startup");
+  assert.match(dev.output(), /Invalid server environment variables:/);
+} finally {
+  await dev.cleanup();
+}
+console.log("PASS: development startup exits 1 for missing configuration.");
+
+const live = await launch("start", verificationEnv);
+try {
+  const state = await Promise.race([
+    live.ready,
+    live.closed.then(() => "exit"),
+  ]);
+  assert.equal(state, "ready", "Configured server failed to start");
+  const url = `http://127.0.0.1:${live.port}`;
+  const first = await fetch(url, {
+    headers: {
+      "x-nonce": "attacker",
+      "Content-Security-Policy": "script-src *",
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(first.status, 200);
+  const policy = first.headers.get("content-security-policy");
+  const nonce = policy?.match(/'nonce-([^']+)'/)?.[1];
+  assert.ok(nonce && nonce !== "attacker");
+  assert.doesNotMatch(policy, /script-src[^;]*'unsafe-inline'|'unsafe-eval'/);
+  assert.equal(first.headers.get("x-frame-options"), "DENY");
+  assert.equal(
+    first.headers.get("referrer-policy"),
+    "strict-origin-when-cross-origin",
+  );
+  assert.equal(
+    first.headers.get("strict-transport-security"),
+    "max-age=31536000; includeSubDomains",
+  );
+  const html = await first.text();
+  const scripts = [...html.matchAll(/<script\b([^>]*)>/g)];
+  assert.ok(scripts.length > 0);
+  for (const script of scripts) {
+    assert.ok(
+      script[1].includes(`nonce="${nonce}"`),
+      "Framework script lacks the matching CSP nonce",
+    );
+  }
+  assert.ok(!html.includes("verification-only-"));
+  const second = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  assert.notEqual(second.headers.get("content-security-policy"), policy);
+  const notFound = await fetch(`${url}/api/products`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(notFound.status, 404, "Product APIs must remain unimplemented");
+  assert.equal(notFound.headers.get("x-frame-options"), "DENY");
+  const assetPath = scripts
+    .map((script) => script[1].match(/src="([^"]+)"/)?.[1])
+    .find((path) => path?.startsWith("/_next/static/"));
+  assert.ok(assetPath);
+  const asset = await fetch(`${url}${assetPath}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(asset.status, 200);
+  assert.equal(asset.headers.get("x-frame-options"), "DENY");
+  assert.ok(asset.headers.get("content-security-policy"));
+  assert.doesNotMatch(live.output(), /\bwarn(?:ing)?\b/i);
+  console.log(
+    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, and absent API features.",
+  );
+} finally {
+  await live.cleanup();
+}

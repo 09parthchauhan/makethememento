@@ -1,0 +1,28 @@
+# pnpm 12 reads non-authentication settings here, not from .npmrc.
+engineStrict: true
+saveExact: true
+autoInstallPeers: false
+strictPeerDependencies: true
+strictDepBuilds: true
+verifyDepsBeforeRun: error
+
+# Installing dependencies must not silently install additional agent skills.
+skills:
+  dirs: []
+
+# Explicit decisions only. Protobuf's script only warns about version syntax.
+allowBuilds:
+  protobufjs: false
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+# Keep Inngest within its declared compatible OpenTelemetry 2.x family.
+# 0.82+ auto-instrumentation selects OTel 3 while Inngest still requires OTel 2.
+overrides:
+  "inngest>@opentelemetry/auto-instrumentations-node": 0.81.0
+  "@opentelemetry/api": 1.9.1
+  # GHSA-67mh-4wv8-2f99: drizzle-kit's legacy loader otherwise selects esbuild 0.18.
+  "@esbuild-kit/core-utils>esbuild": 0.25.12
+  # GHSA-3g3m-2fjr-6pw4; updated glob also selects patched minimatch.
+  "rimraf>glob": 14.0.6
