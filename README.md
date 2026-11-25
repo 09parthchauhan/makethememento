@@ -11,7 +11,7 @@ Community skill audit results are in
 
 ## Prerequisites
 
-- Node 24 LTS, pinned in `.node-version`.
+- Node 24 LTS, pinned in `.node-version` (mirrored in `.nvmrc` for `nvm use`).
 - pnpm 12.21.0, pinned in `package.json`. If `pnpm` is not on your path, use
   `corepack pnpm` in the commands below. No global skill installation is needed.
 

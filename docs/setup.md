@@ -16,6 +16,8 @@ explicit approval before adding dependencies.
 ## Runtime and commands
 
 Use the Node version in `.node-version` and the package manager in `package.json`.
+`.nvmrc` mirrors `.node-version` for nvm, which does not read `.node-version`;
+keep both files on the same version.
 The machine initially had Node 20 and no `pnpm` executable. Verification uses
 cache-local Node 24 and Corepack; no global runtime or skill configuration is
 changed. Developers must select Node 24 in their own shell or runtime manager.
@@ -122,7 +124,7 @@ spoofing protection, framework script nonces, headers on HTML/static assets, and
 the absence of a product API. It refuses to run if local `.env` files exist:
 use a clean checkout rather than moving or deleting user configuration.
 It never uses real service credentials.
-An empty Playwright check can use
+An empty Playwright check can use.
 `node scripts/verification-env.mjs corepack pnpm e2e`; it exercises configuration
 and server startup but no browser journey.
 
