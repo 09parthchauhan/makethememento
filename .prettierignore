@@ -15,4 +15,5 @@ next-env.d.ts
 .factory/skills/verification-before-completion/
 .agents/
 docs/architecture.md
+src/server/db/migrations/meta/
 *.pdf
