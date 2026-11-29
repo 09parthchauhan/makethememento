@@ -22,6 +22,7 @@
     "e2e": "playwright test --pass-with-no-tests",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
+    "db:seed": "node scripts/seed-dev.ts",
     "audit": "corepack pnpm audit --audit-level=low",
     "prepare": "husky"
   },

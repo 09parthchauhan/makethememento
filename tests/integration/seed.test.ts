@@ -1,0 +1,101 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+
+import { sql } from "drizzle-orm";
+import { afterAll, describe, expect, test } from "vitest";
+
+import { connectAsOwner } from "./db";
+import { requireTestDatabaseUrl } from "./database-url";
+
+// Runs the real seed script against the rebuilt *_test database.
+const { db, close } = connectAsOwner();
+afterAll(close);
+
+const script = resolve(process.cwd(), "scripts/seed-dev.ts");
+
+function runSeed(databaseUrl: string) {
+  return spawnSync(process.execPath, [script], {
+    env: {
+      NODE_ENV: "test",
+      DATABASE_URL: databaseUrl,
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+}
+
+describe("development seed script", () => {
+  test("inserts two sample products with sizes and templates, twice safely", async () => {
+    const url = requireTestDatabaseUrl();
+    const password = new URL(url).password;
+
+    for (const attempt of ["first run", "second run"]) {
+      const result = runSeed(url);
+      const output = `${result.stdout}\n${result.stderr}`;
+      expect(result.status, `${attempt}: ${output}`).toBe(0);
+      if (password) {
+        expect(output).not.toContain(password);
+      }
+    }
+
+    const products = (await db.execute(sql`
+      select slug, active from products where slug in ('classic-canvas', 'clear-acrylic') order by slug
+    `)) as unknown as { slug: string; active: boolean }[];
+    expect(products).toEqual([
+      { slug: "classic-canvas", active: true },
+      { slug: "clear-acrylic", active: true },
+    ]);
+
+    const sizes = (await db.execute(sql`
+      select p.slug, s.label, s.price_usd_cents as "priceUsdCents", s.currency
+      from product_sizes s join products p on p.id = s.product_id
+      where p.slug in ('classic-canvas', 'clear-acrylic')
+      order by p.slug, s.label
+    `)) as unknown as {
+      slug: string;
+      label: string;
+      priceUsdCents: number;
+      currency: string;
+    }[];
+    expect(sizes).toEqual([
+      {
+        slug: "classic-canvas",
+        label: "12 x 16 in",
+        priceUsdCents: 4900,
+        currency: "USD",
+      },
+      {
+        slug: "classic-canvas",
+        label: "16 x 20 in",
+        priceUsdCents: 6900,
+        currency: "USD",
+      },
+      {
+        slug: "clear-acrylic",
+        label: "8 x 8 in",
+        priceUsdCents: 2900,
+        currency: "USD",
+      },
+    ]);
+
+    const templates = (await db.execute(sql`
+      select p.slug, t.variant_label as "variantLabel", t.material
+      from product_templates t join products p on p.id = t.product_id
+      where p.slug in ('classic-canvas', 'clear-acrylic')
+      order by p.slug
+    `)) as unknown as {
+      slug: string;
+      variantLabel: string;
+      material: string;
+    }[];
+    expect(templates).toEqual([
+      {
+        slug: "classic-canvas",
+        variantLabel: "Wall canvas",
+        material: "canvas",
+      },
+      { slug: "clear-acrylic", variantLabel: "Standard", material: "acrylic" },
+    ]);
+  }, 120_000);
+});
