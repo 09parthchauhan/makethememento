@@ -1,146 +1,142 @@
 # Project roadmap: Personalized Gifts Store
 
-Source of truth for scope is `docs/architecture.md`. This file lists the build phases in order.
-Rules for every phase: one branch and pull request per phase, plan first, tests before code,
-no new dependency without approval, all checks green before merge, demo on staging before moving on.
+Source of truth for scope is `docs/architecture.md`. API shapes are in `docs/api-contract.md`.
+This file lists the build phases, who owns each part, and the branch names.
 
-Target launch: second week of December 2026.
+Rules for every phase: one branch and pull request per piece of work, plan first, tests before code,
+no new dependency without approval, all checks green before merge, each pull request reviewed by the
+other developer, demo on staging before moving on.
+
+Target launch: second week of December 2026 (to be reconfirmed with the client; see "Schedule risk").
 
 ---
 
-## Phase 1: Foundation
+## Team and ownership
 
+| Area                                                                                                         | Owner               |
+| ------------------------------------------------------------------------------------------------------------ | ------------------- |
+| Database, migrations, auth, storage, APIs, payments, webhooks, background jobs, emails, security             | Parth (backend)     |
+| Customizer engine and live preview (Konva), print-file job, 3D viewer                                        | Parth               |
+| Storefront pages, layout, design system, cart and checkout pages, account pages, admin screens, policy pages | Teammate (frontend) |
+| Page around the customizer (layout, size picker, buttons, mobile layout)                                     | Teammate            |
+
+Working rules:
+
+- Backend code lives in `src/server` and API routes; UI lives in `src/app` pages and `src/features/*/ui`. A `CODEOWNERS` file enforces this.
+- The branch ruleset requires 1 approval, so each developer reviews the other's pull requests. Aim to review within a few hours.
+- Only the backend owner runs migrations and touches the shared Supabase project. The frontend runs on mock data and needs no secrets.
+- The API contract (`docs/api-contract.md`) is agreed before a frontend piece starts. Request and response shapes are the Zod schemas in `src/server/validators`, imported by both sides.
+- Merge `main` into your branch often. Both sides touch `package.json` and `pnpm-lock.yaml`; whoever merges second resolves conflicts.
+- Branches from `main`; never commit to `main`.
+
+---
+
+## Phase 1: Foundation (backend)
+
+**Branches:** `phase-1a-database`, then `phase-1b-auth-storage`
 **Goal:** a secure base that every later phase builds on.
 
 Build:
 
-- Drizzle schema for all tables in the architecture doc (including `webhook_events`, `order_status_history`, `contact_messages`, `product_templates`, Auth.js tables) and migrations
-- Unique constraints (payments `provider_payment_id`, webhook events, product slug); money as integer cents with currency
-- Four storage buckets: `product-images` (public read), `customer-originals`, `customer-previews`, `print-files` (private), with a typed signed-URL service
-- Auth.js login (email link and Google), guest sessions, admin and staff role checks
-- Row-level security and a least-privilege database user (documented)
+- Drizzle schema and migrations for all tables (customers as the Auth.js user table, accounts, sessions, verification tokens, admin_users, addresses, products, product_sizes, product_templates, designs, orders, order_items, payments, webhook_events, order_status_history, order_notes, contact_messages)
+- Unique constraints (payments `provider_payment_id`, webhook events, product slug); money as integer cents with currency; `designs` has customer or guest owner and a nullable `product_template_id`; `orders` has a hashed guest lookup token
+- Row-level security with a least-privilege `mm_app` role; migrations run as owner through a separate connection
+- Four storage buckets and a typed signed-URL service
+- Auth.js v4 with an in-repo Drizzle adapter, Google login, email link, guest sessions, admin and staff role checks, two-factor readiness
 
 Done when:
 
-- Migrations run on the dev database from scratch
-- Tests prove a customer cannot read another customer's data and staff cannot use admin-only actions
-- Signed URLs expire; private files are not publicly readable
+- Migrations run from an empty database
+- Tests prove a customer cannot read another customer's data, guests see only their own, staff cannot use admin-only actions
+- Private files are not publicly readable; signed URLs expire
 - Lint, typecheck, tests and build pass in CI
+
+**Frontend meanwhile (teammate):** set up the machine, read `AGENTS.md`, review pull requests, create the design system (colours, fonts, spacing, base components) and a mock-data layer on `phase-2b-storefront-ui`.
 
 ---
 
 ## Phase 2: Catalogue and admin products
 
-**Goal:** the 14 products and their sub-products exist and can be managed.
+**Backend:** `phase-2a-catalogue-api` (Parth)
 
-Build:
+- Product, size and template read APIs; admin create and edit APIs with role checks; USD prices only from the database; seed with real data once supplied
 
-- Product pages and listing (storefront shell: header, footer, mobile-first layout)
-- Products, sizes, sub-products (wall canvas and other types), USD prices, template settings
-- Admin: create and edit products, sizes and template settings, hide products
-- Seed the real catalogue once Robin supplies product data
+**Frontend:** `phase-2b-storefront-ui` (teammate)
 
-Done when:
+- Home, product listing, product detail shell, layout and navigation, mobile first; admin product screens; built on mock data first, switched to real endpoints as 2a merges
 
-- Admin can add and edit a product; the storefront shows it correctly on phone and desktop
-- Only admins can change products (tested)
-- Prices come from the database only
-
+Done when: admin can add and edit a product, the storefront shows it on phone and desktop, only admins can change products (tested).
 Client demo: browse the catalogue on staging.
 
 ---
 
-## Phase 3: Customizer and live preview (one product first)
+## Phase 3: Customizer and live preview (mostly Parth)
 
-**Goal:** the hardest part, proven on one product, then repeated.
+**Backend and preview (Parth):**
 
-Build:
+- `phase-3a-upload-and-validation`: signed upload, real file-type check, re-encode, EXIF removal
+- `phase-3b-customizer-first-product`: Konva crop, position and live preview on one product; resolution check; save design
+- `phase-3c-print-file-job`: server-side print file from the original, as a background job
+- `phase-3d-remaining-products`: the other 13 products as configuration of the same engine
+- `phase-3e-3d-viewer`: floating, turnable 3D view for flat products (Three.js, needs dependency approval; separate change request)
 
-- Photo upload with signed link, real file-type check, re-encode and EXIF removal
-- Crop, zoom and position on the product template; live preview of the customer's photo on the product
-- Resolution check against the chosen size (warn or block, as the client decides)
-- Save design (edit settings plus file keys), owned by customer or guest session
-- Server-side print-file generation from the original (never from the preview), run as a background job
-- Then add the other 13 products as configuration of the same engine
+**Frontend (teammate):**
 
-Done when:
+- `phase-3f-product-page-ui`: the product page around the customizer (layout, size picker, buttons, mobile layout, loading and error states)
 
-- A customer can upload, preview, save and re-open a design on every product
-- Print file matches the saved settings (tested), and low-resolution photos are handled as agreed
-- Orphan uploads are cleaned up automatically after 7 days
-
-Client demo: the customizer on the first product, then on all 14.
+Done when: a customer can upload, preview, save and re-open a design on every product; the print file matches the saved settings; low-resolution photos are handled as agreed; orphan uploads are deleted after 7 days.
+Client demo: customizer on the first product (after 3b), then all 14, then 3D.
 
 ---
 
 ## Phase 4: Cart, checkout and payments
 
-**Goal:** a customer can pay safely.
+**Backend (Parth):**
 
-Build:
+- `phase-4a-checkout-api`: accepts only size, design and quantity; recalculates price on the server; creates pending order and Razorpay order (USD)
+- `phase-4b-razorpay-webhook`: verify signature, record event, mark paid, return quickly; repeated events ignored
+- `phase-4c-jobs-and-emails`: Inngest jobs for print file and order emails (Resend), with retries
 
-- Cart in the browser; checkout accepts only product size, design and quantity and recalculates all prices on the server
-- US shipping form and shipping and tax rules (as decided with the client)
-- Razorpay order in USD, Razorpay checkout (test mode)
-- Webhook: verify signature, record event (idempotent), mark order paid, queue jobs; returns quickly
-- Background jobs (Inngest): print file and order confirmation email, with retries
-- Order emails (confirmation, shipped) through Resend
+**Frontend (teammate):**
 
-Done when:
+- `phase-4d-cart-checkout-ui`: cart in the browser, shipping form, Razorpay checkout button, order confirmation page
 
-- Test payments succeed end to end; a repeated webhook does nothing; wrong amounts and failed or abandoned payments are handled (all tested)
-- Order becomes paid only through the verified webhook
-
+Done when: test payments work end to end; wrong amounts, abandoned payments and repeated webhooks are handled (tested); an order becomes paid only through the verified webhook.
 Client demo: place a test order on staging.
 
 ---
 
 ## Phase 5: Orders and fulfilment admin
 
-**Goal:** the client's employee can fulfil orders by hand.
+**Backend:** `phase-5a-orders-api` (Parth): customer and guest order APIs, admin order list and detail, status updates along allowed transitions only with history, CanvasChamp reference and tracking, notes, contact form API with rate limit and captcha, shipped email.
 
-Build:
+**Frontend:** `phase-5b-admin-orders-ui` (teammate): order history and detail, admin order list and detail, print-file download button, status controls, contact page.
 
-- Customer order history and order detail (owner or guest token only)
-- Admin order list by status; order detail with address and print-file download link
-- Status updates along allowed transitions only, with history; CanvasChamp reference, tracking number, notes
-- Shipped email to the customer; refund marked from the Razorpay dashboard
-- Contact form with rate limiting and captcha; staff email
-
-Done when:
-
-- A paid order can be taken from Paid to Delivered by staff with every step recorded
-- Invalid status jumps are rejected (tested)
-
+Done when: staff can take a paid order from Paid to Delivered with every step recorded; invalid status jumps are rejected (tested).
 Client demo: fulfil a test order as the employee would.
 
 ---
 
-## Phase 6: Hardening and review
+## Phase 6: Hardening and review (both)
 
-**Goal:** safe to put real customers on.
-
-Build and check:
-
-- Security headers, dependency audit, secret scanning, 2FA for admin accounts
+- Security headers, dependency audit, secret scanning, 2FA enrolment for admin accounts
 - Authorization review of every route; rate limits on login, upload and contact
-- Privacy policy, terms, shipping and returns pages; photo retention and delete-on-request
-- Error monitoring (Sentry, no personal data), uptime checks, backups and one restore test
+- Privacy policy, terms, shipping and returns pages (teammate builds, client supplies text); photo retention and delete-on-request; webhook payload purge after 90 days
+- Sentry without personal data, uptime checks, backups and one restore test
 - SEO basics and Google Analytics
 - Full test run: unit, integration, end-to-end, plus manual test on a real phone
 
-Done when:
-
-- All checklist items pass on staging; client reviews and signs off
+Branches: `phase-6a-hardening` (Parth), `phase-6b-policy-pages-polish` (teammate).
+Done when all checks pass on staging and the client signs off.
 
 ---
 
-## Phase 7: Launch
+## Phase 7: Launch (both)
 
-**Goal:** live store.
+**Branch:** `phase-7-launch`
 
-- Live keys and Robin's own Razorpay account (USD and international enabled), live database and buckets, domain, email domain verification (SPF and DKIM)
-- Production deployment (Vercel Pro) in the same US East region as the database
+- Live keys, Robin's own Razorpay account (USD and international enabled), live database and buckets, domain, email domain verification (SPF and DKIM)
+- Vercel Pro in the same US East region as the database
 - One real low-value test order, refund it, then go live
 - Training session and staff guide; 14 days of bug fixes after launch
 
@@ -149,9 +145,13 @@ Done when:
 ## Needed from the client (blocks the phases shown)
 
 - Product catalogue, sizes, USD prices, images (Phase 2)
+- Brand colours and fonts, brand name, logo, domain (design system now; email and launch later)
 - CanvasChamp print requirements: format, bleed, edge treatment, minimum resolution (Phase 3)
-- Decision: proof approval and low-resolution handling (Phase 3)
+- Decisions: proof approval, low-resolution handling, 3D scope and shapes of the 14 products (Phase 3)
 - Shipping rates and sales tax approach (Phase 4)
 - Razorpay live account with international payments, business registration, IEC, bank account (Phase 7, start now)
-- Brand name, logo, domain (Phase 6 and 7)
 - Photo retention period and policy text (Phase 6)
+
+## Schedule risk
+
+Launch in the second week of December is aggressive for 14 customizable products plus 3D. Parallel work helps, but the customizer is on the critical path. Agree with the client early on a smaller first launch (fewer products first, 3D after) if it slips.
