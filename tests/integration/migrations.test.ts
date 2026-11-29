@@ -38,7 +38,7 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   product_sizes: READ_WRITE,
   product_templates: READ_WRITE,
   designs: READ_WRITE_DELETE,
-  orders: READ_WRITE,
+  orders: APPEND_ONLY,
   order_items: APPEND_ONLY,
   payments: READ_WRITE,
   webhook_events: ["INSERT"],
@@ -160,15 +160,21 @@ describe("mm_app role", () => {
     }
   });
 
-  test("can update only the reply status of contact messages", async () => {
+  test.each([
+    ["contact_messages", ["status", "updated_at"]],
+    [
+      "orders",
+      ["canvaschamp_ref", "carrier", "status", "tracking_number", "updated_at"],
+    ],
+  ])("can update only the planned columns of %s", async (table, expected) => {
     const columns = await rows<{ name: string; canUpdate: boolean }>(sql`
       select column_name as name,
-        has_column_privilege('mm_app', 'public.contact_messages', column_name, 'UPDATE') as "canUpdate"
+        has_column_privilege('mm_app', ${`public.${table}`}, column_name, 'UPDATE') as "canUpdate"
       from information_schema.columns
-      where table_schema = 'public' and table_name = 'contact_messages'
+      where table_schema = 'public' and table_name = ${table}
     `);
     const updatable = columns.filter((c) => c.canUpdate).map((c) => c.name);
-    expect(updatable.sort()).toEqual(["status", "updated_at"]);
+    expect(updatable.sort()).toEqual(expected);
   });
 
   test("can draw order numbers from the sequence that starts at 100001", async () => {

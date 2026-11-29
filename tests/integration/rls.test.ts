@@ -426,15 +426,47 @@ describe("staff", () => {
     expect(seen.customers).toHaveLength(2);
   });
 
-  test("can record fulfilment details on an order", async () => {
+  test("can update an order's status and fulfilment details", async () => {
     const changed = await asApp(db, staff(), (tx) =>
       tx
         .update(orders)
-        .set({ canvaschampRef: "CC-TEST-1" })
+        .set({
+          status: "sent_to_canvaschamp",
+          canvaschampRef: "CC-TEST-1",
+          carrier: "Test Carrier",
+          trackingNumber: "TRACK-TEST-1",
+        })
         .where(eq(orders.id, s.orderA.id))
-        .returning({ id: orders.id }),
+        .returning({ id: orders.id, status: orders.status }),
     );
-    expect(ids(changed)).toEqual([s.orderA.id]);
+    expect(changed).toEqual([
+      { id: s.orderA.id, status: "sent_to_canvaschamp" },
+    ]);
+  });
+
+  test("can update an order's status on its own", async () => {
+    const changed = await asApp(db, staff(), (tx) =>
+      tx
+        .update(orders)
+        .set({ status: "cancelled" })
+        .where(eq(orders.id, s.orderA.id))
+        .returning({ status: orders.status }),
+    );
+    expect(changed).toEqual([{ status: "cancelled" }]);
+  });
+
+  // Each change would satisfy every constraint, so only the grant can stop it.
+  test.each([
+    ["total_usd_cents", () => ({ totalUsdCents: s.orderA.totalUsdCents })],
+    ["customer_id", () => ({ customerId: s.customerB.id })],
+    ["email", () => ({ email: "changed@example.test" })],
+  ] as const)("cannot write an order's %s", async (_column, change) => {
+    await expectPgError(
+      asApp(db, staff(), (tx) =>
+        tx.update(orders).set(change()).where(eq(orders.id, s.orderA.id)),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
   });
 
   test("cannot create or edit products", async () => {
@@ -655,6 +687,18 @@ describe("system jobs", () => {
         actorType: "system",
       });
     });
+  });
+
+  test("cannot reassign an order to another customer", async () => {
+    await expectPgError(
+      asApp(db, systemActor, (tx) =>
+        tx
+          .update(orders)
+          .set({ customerId: s.customerA.id })
+          .where(eq(orders.id, s.orderB.id)),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
   });
 
   test("cannot pose as staff in status history", async () => {

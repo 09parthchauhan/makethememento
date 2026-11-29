@@ -20,7 +20,11 @@ ALTER TABLE "contact_messages" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 -- mm_app may select, insert and update, but never truncate, alter or own
 -- tables. DELETE exists only where rows are meant to be removed.
 GRANT USAGE ON SCHEMA public TO mm_app;--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON "customers", "admin_users", "products", "product_sizes", "product_templates", "orders", "payments" TO mm_app;--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE ON "customers", "admin_users", "products", "product_sizes", "product_templates", "payments" TO mm_app;--> statement-breakpoint
+-- Totals, owner, email, address and lookup token are fixed when the order is
+-- created. Later changes are limited to status and fulfilment details.
+GRANT SELECT, INSERT ON "orders" TO mm_app;--> statement-breakpoint
+GRANT UPDATE ("status", "canvaschamp_ref", "carrier", "tracking_number", "updated_at") ON "orders" TO mm_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON "accounts", "sessions", "verification_tokens", "addresses", "designs" TO mm_app;--> statement-breakpoint
 GRANT SELECT, INSERT ON "order_items", "order_status_history", "order_notes", "contact_messages" TO mm_app;--> statement-breakpoint
 GRANT UPDATE ("status", "updated_at") ON "contact_messages" TO mm_app;--> statement-breakpoint
