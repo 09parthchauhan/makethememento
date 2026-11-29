@@ -51,6 +51,8 @@ Use Node from `.node-version`; enable Corepack or use `corepack pnpm` in place o
 | `pnpm typecheck`            | Generate route types and run strict TypeScript                |
 | `pnpm test`                 | Vitest unit/integration suite; allows an empty initial suite  |
 | `pnpm test:related <files>` | Related Vitest tests                                          |
+| `pnpm test:integration`     | Integration tests against a disposable `*_test` database      |
+| `pnpm db:seed`              | Development-only seed; localhost databases only               |
 | `pnpm e2e`                  | Playwright; allows an empty setup-only suite                  |
 | `pnpm db:generate`          | Generate a Drizzle migration; review before applying          |
 | `pnpm db:migrate`           | Apply reviewed migrations to explicitly selected database     |

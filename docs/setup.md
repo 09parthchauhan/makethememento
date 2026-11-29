@@ -8,10 +8,13 @@ layout without adding tables, APIs, auth behavior, products, or jobs.
 
 All requested stack packages are present. They are not connected to accounts:
 Supabase, Auth.js, Razorpay, Resend, Inngest, Upstash, and Sentry integration is
-deferred. Konva has no customizer implementation. No migrations were applied,
-storage buckets created, payment/email requests sent, or remote repository
-created. A database driver and an Auth.js adapter, if needed in Phase 1, require
-explicit approval before adding dependencies.
+deferred. Konva has no customizer implementation. No storage buckets have been
+created, no payment or email requests sent, and no live database migrated.
+Phase 1a added the approved `postgres` driver, the Drizzle schema, reviewed
+migrations, row-level security and the database access layer described in
+[`docs/database-security.md`](database-security.md); migrations have run only
+against the disposable integration-test database. An Auth.js adapter still
+requires explicit approval before adding dependencies.
 
 ## Runtime and commands
 
@@ -34,7 +37,8 @@ full typecheck, and related Vitest tests. Vendored skills, the lockfiles, and th
 user's architecture document are excluded from rewriting. The initial commit
 runs the hook without bypassing it.
 
-CI runs frozen installation, lint, formatting, typecheck, unit/integration tests,
+CI runs frozen installation, lint, formatting, typecheck, unit tests,
+integration tests against a disposable `postgres:17` service database,
 an offline build, actual startup/header checks, and a dependency audit at **all**
 severities. The workflow uses read-only repository permissions and does not use
 production secrets.
@@ -43,7 +47,8 @@ and required checks must be configured in GitHub after a remote exists.
 
 ## Environment boundaries
 
-`.env.example` lists exactly the 14 architecture variables, with empty values.
+`.env.example` lists exactly the 14 architecture variables, with empty values,
+plus `TEST_DATABASE_URL` for integration tests, which the application never reads.
 All are server-only. `src/lib/env.ts` imports `server-only`, uses Zod, rejects
 missing/blank values and malformed URLs, and reports invalid names without raw
 input. Instrumentation imports it during server initialization and exits 1 on

@@ -18,6 +18,20 @@ jobs:
     timeout-minutes: 15
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: makethememento_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,8 +49,12 @@ jobs:
         run: pnpm format:check
       - name: Typecheck
         run: pnpm typecheck
-      - name: Unit and integration tests
+      - name: Unit tests
         run: pnpm test
+      - name: Integration tests (rebuilds a disposable _test database)
+        run: pnpm test:integration
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/makethememento_test
       - name: Build with non-secret verification configuration
         run: node scripts/verification-env.mjs pnpm build
       - name: Verify actual startup and security headers
