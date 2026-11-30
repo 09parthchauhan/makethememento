@@ -27,7 +27,7 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@sentry/nextjs": "11.14.0",
+    "@sentry/nextjs": "11.19.0",
     "@supabase/supabase-js": "2.119.2",
     "@upstash/ratelimit": "2.2.1",
     "@upstash/redis": "1.41.0",
