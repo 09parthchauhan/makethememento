@@ -51,6 +51,8 @@ Use Node from `.node-version`; enable Corepack or use `corepack pnpm` in place o
 | `pnpm typecheck`            | Generate route types and run strict TypeScript                |
 | `pnpm test`                 | Vitest unit/integration suite; allows an empty initial suite  |
 | `pnpm test:related <files>` | Related Vitest tests                                          |
+| `pnpm test:integration`     | Integration tests against a disposable `*_test` database      |
+| `pnpm db:seed`              | Development-only seed; localhost databases only               |
 | `pnpm e2e`                  | Playwright; allows an empty setup-only suite                  |
 | `pnpm db:generate`          | Generate a Drizzle migration; review before applying          |
 | `pnpm db:migrate`           | Apply reviewed migrations to explicitly selected database     |
@@ -93,6 +95,10 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
 12. When unsure, ask. Do not guess requirements.
 13. Never delete existing code or user work because of a skill instruction.
     If tests were written after code, add the missing tests instead.
+14. Never use `db.insert(orders)` or `db.insert(contactMessages)` as the app
+    role: drizzle lists every column on insert and the column-level grants
+    reject it. Always use `insertOrder()` and `insertContactMessage()` from
+    `src/server/db/insert.ts`.
 
 ## Coding and testing
 

@@ -1,0 +1,128 @@
+# Database security
+
+How the application reaches Postgres, who it acts as, and what each role may
+do. The rules here are enforced by the migrations and proven by the
+integration tests in `tests/integration`.
+
+## Two connections, two roles
+
+| Connection             | Role                                                | Used by                                         |
+| ---------------------- | --------------------------------------------------- | ----------------------------------------------- |
+| Migration (owner)      | The database owner from `DATABASE_URL`              | `drizzle-kit migrate`, integration global setup |
+| Application (`mm_app`) | Nologin group role, granted to a login role by hand | All application queries through `withDbActor()` |
+
+`mm_app` is created by migration `0000_mm_app_role.sql`. It cannot log in,
+owns nothing, and has no elevated attributes. Each environment's login role
+gets membership by hand (`grant mm_app to <login_role>`); no login role or
+password is stored in this repository. The application must never connect as
+the owner.
+
+Supabase's `anon` and `authenticated` roles are revoked from every table and
+sequence, including default grants, so the Data API cannot reach the schema.
+
+## Actor settings and row-level security
+
+Every table has row-level security enabled and forced, so even the table
+owner is subject to policies. All policies apply to `mm_app` only and read
+five transaction-local settings:
+
+| Setting                | Meaning                                                     |
+| ---------------------- | ----------------------------------------------------------- |
+| `app.actor`            | `public`, `customer`, `guest`, `staff`, `admin` or `system` |
+| `app.customer_id`      | The customer's own id, when the actor is a customer         |
+| `app.guest_session_id` | SHA-256 hex of the guest session cookie, never the cookie   |
+| `app.guest_token_hash` | SHA-256 hex of a guest order-link token                     |
+| `app.admin_user_id`    | The admin user id, when the actor is staff or admin         |
+
+`withDbActor(actor, fn)` (`src/server/db/client.ts`) is the only way
+application code reaches the database. It validates the actor with Zod, opens
+one transaction, applies the settings with `set_config(..., true)` so they
+die with the transaction, and runs the callback. Callers build the actor only
+from verified identity: a session, a hashed cookie or link token, or a
+role-checked admin user. With no settings, every policy fails and the
+database returns nothing.
+
+Actor summary:
+
+- **public**: reads active products with their sizes and templates; may send
+  a contact message.
+- **customer**: reads and manages their own profile (read-only), addresses,
+  designs; opens pending orders and adds items to them; sees a guest order
+  when they also hold its link token.
+- **guest**: manages the designs of their own session; sees the guest order
+  matching their link token, and only that order.
+- **staff**: reads all orders, items, payments, designs and customers;
+  updates order status and fulfilment details; writes status history and
+  notes under their own id; reads and replies to contact messages. Cannot
+  change products, prices, roles or payments.
+- **admin**: everything staff can do, plus product and admin-user
+  management.
+- **system**: background jobs, the verified webhook and the Auth.js adapter.
+  Records payments and webhook events, confirms orders, manages Auth.js
+  tables. Cannot create products or pose as staff in status history.
+
+## Grants worth knowing
+
+- `orders`: SELECT, and INSERT on the data columns only: `order_number`,
+  `created_at` and `updated_at` always come from their database defaults, so
+  a caller-supplied order number or timestamp fails. UPDATE only on
+  `status`, `canvaschamp_ref`, `carrier`, `tracking_number` and `updated_at`.
+  Totals, owner, email, shipping address and the guest lookup token are
+  fixed at creation for every actor, including the system. A customer or
+  guest may only insert a `pending_payment` order.
+- `webhook_events`: INSERT, SELECT on metadata columns only, UPDATE only on
+  `processed_at`. The raw payload is kept for replay and debugging but is
+  never readable by the application. `received_at` is indexed for the 90-day
+  purge in Phase 6.
+- `contact_messages`: INSERT without `order_id` (a message can never carry
+  an order link), with status `new`; staff and admin may UPDATE only
+  `status` and `updated_at`.
+- `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
+  never readable through `mm_app`. (Column grants are per role, not per
+  actor, so this applies to the system actor too; Phase 6 adds a dedicated
+  enrolment and verification path for two-factor setup.)
+- `order_items`, `order_status_history`, `order_notes`: SELECT and INSERT
+  only. History and notes are never updated or deleted.
+- DELETE exists only on `accounts`, `sessions`, `verification_tokens`,
+  `addresses` and `designs`. Orders, payments and history are never deleted.
+
+## What the database does not enforce
+
+- **Status transitions and history.** Any actor with UPDATE on `orders` can
+  set any status value, and writing `order_status_history` is not coupled to
+  the change. For now the service layer enforces the allowed transitions and
+  writes history for every change (rule 9 in `AGENTS.md`). Phase 5a moves
+  this into a single database function that validates the transition and
+  writes history together (see `ROADMAP.md`).
+- **Totals consistency.** The `orders_total_check` constraint ties the total
+  to subtotal + shipping + tax, but nothing yet ties the total to the sum of
+  the order items. Phase 4a adds that check and the checkout service
+  recalculates every price server-side (see `ROADMAP.md`).
+
+## Inserts go through explicit-column helpers
+
+Drizzle's insert builder always lists every column, using `default` for the
+omitted ones, and Postgres requires INSERT privilege on every listed column.
+That makes `db.insert(orders)` and `db.insert(contactMessages)` fail for
+`mm_app` by design. Always use `insertOrder()` and `insertContactMessage()`
+from `src/server/db/insert.ts`, which list exactly the granted columns.
+`insertOrder()` returns the generated `id`, `order_number`, `status` and
+timestamps (owners may read their own order back); `insertContactMessage()`
+returns nothing because senders may not read messages back.
+
+Money is integer USD cents (`currency` is checked to be exactly `USD`), and
+guest session ids, order lookup tokens and Auth.js session tokens are stored
+only as SHA-256 hex digests, enforced by check constraints.
+
+## Running things
+
+- Migrations run as the owner: export `DATABASE_URL` and use
+  `pnpm db:generate` / `pnpm db:migrate`. Review generated SQL before
+  applying it. New tables must get policies and FORCE ROW LEVEL SECURITY;
+  extend migration `0002`'s pattern.
+- The development seed is `pnpm db:seed` with a localhost `DATABASE_URL`. It
+  inserts two synthetic products and refuses remote databases.
+- Integration tests rebuild a disposable database whose name must end in
+  `_test`, set by `TEST_DATABASE_URL` in the environment or `.env.local`:
+  `pnpm test:integration`. CI runs the same suite against a `postgres:17`
+  service.

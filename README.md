@@ -27,6 +27,12 @@ all 14 variables privately. Do not paste credentials into chat or commit them.
 `pnpm dev`, `pnpm build`, and `pnpm start` validate the server environment;
 configuration errors name the variables, never their values.
 
+Phase 1a added the database schema, migrations and row-level security; see
+[`docs/database-security.md`](docs/database-security.md). Integration tests
+rebuild a disposable `*_test` database and need `TEST_DATABASE_URL` (see
+`.env.example`): `pnpm test:integration`. `pnpm db:seed` seeds a local
+development database with two sample products.
+
 An offline setup build can use the explicitly fake verification configuration:
 
 ```sh
