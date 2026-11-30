@@ -20,13 +20,21 @@ ALTER TABLE "contact_messages" FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 -- mm_app may select, insert and update, but never truncate, alter or own
 -- tables. DELETE exists only where rows are meant to be removed.
 GRANT USAGE ON SCHEMA public TO mm_app;--> statement-breakpoint
-GRANT SELECT, INSERT, UPDATE ON "customers", "admin_users", "products", "product_sizes", "product_templates", "payments" TO mm_app;--> statement-breakpoint
+-- admin_users: the two-factor secret is never readable through mm_app.
+GRANT SELECT ("id", "email", "role", "customer_id", "two_factor_enabled_at", "disabled_at", "created_at", "updated_at"), INSERT, UPDATE ON "admin_users" TO mm_app;--> statement-breakpoint
+GRANT SELECT, INSERT, UPDATE ON "customers", "products", "product_sizes", "product_templates", "payments" TO mm_app;--> statement-breakpoint
 -- Totals, owner, email, address and lookup token are fixed when the order is
--- created. Later changes are limited to status and fulfilment details.
-GRANT SELECT, INSERT ON "orders" TO mm_app;--> statement-breakpoint
+-- created. Later changes are limited to status and fulfilment details, and
+-- order_number, created_at and updated_at come only from their defaults.
+GRANT SELECT ON "orders" TO mm_app;--> statement-breakpoint
+GRANT INSERT ("id", "guest_lookup_token", "customer_id", "email", "shipping_address", "status", "subtotal_usd_cents", "shipping_usd_cents", "tax_usd_cents", "total_usd_cents", "currency", "canvaschamp_ref", "carrier", "tracking_number") ON "orders" TO mm_app;--> statement-breakpoint
 GRANT UPDATE ("status", "canvaschamp_ref", "carrier", "tracking_number", "updated_at") ON "orders" TO mm_app;--> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE, DELETE ON "accounts", "sessions", "verification_tokens", "addresses", "designs" TO mm_app;--> statement-breakpoint
-GRANT SELECT, INSERT ON "order_items", "order_status_history", "order_notes", "contact_messages" TO mm_app;--> statement-breakpoint
+GRANT SELECT, INSERT ON "order_items", "order_status_history", "order_notes" TO mm_app;--> statement-breakpoint
+-- Contact messages never carry an order link: the link would let a stranger
+-- probe whether an order id exists.
+GRANT SELECT ON "contact_messages" TO mm_app;--> statement-breakpoint
+GRANT INSERT ("id", "name", "email", "message", "status", "created_at", "updated_at") ON "contact_messages" TO mm_app;--> statement-breakpoint
 GRANT UPDATE ("status", "updated_at") ON "contact_messages" TO mm_app;--> statement-breakpoint
 -- Webhook events are append-only for the application, which may only mark an
 -- event processed. The raw payload is kept for replay but is never readable.

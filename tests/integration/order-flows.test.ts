@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
+import { insertOrder } from "@/server/db/insert";
 import {
   orderItems,
   orderNotes,
@@ -62,17 +63,12 @@ describe("checkout", () => {
       db,
       { kind: "customer", customerId: s.customerA.id },
       async (tx) => {
-        const order = single(
-          await tx
-            .insert(orders)
-            .values({
-              customerId: s.customerA.id,
-              email: s.customerA.email,
-              shippingAddress,
-              ...totals,
-            })
-            .returning({ id: orders.id, orderNumber: orders.orderNumber }),
-        );
+        const order = await insertOrder(tx, {
+          customerId: s.customerA.id,
+          email: s.customerA.email,
+          shippingAddress,
+          ...totals,
+        });
         expect(order.orderNumber).toMatch(/^MM-\d{6,}$/);
         await tx.insert(orderItems).values({
           orderId: order.id,
@@ -104,17 +100,12 @@ describe("checkout", () => {
         guestOrderTokenHash: token,
       },
       async (tx) => {
-        const order = single(
-          await tx
-            .insert(orders)
-            .values({
-              guestLookupToken: token,
-              email: "guest@example.test",
-              shippingAddress,
-              ...totals,
-            })
-            .returning({ id: orders.id }),
-        );
+        const order = await insertOrder(tx, {
+          guestLookupToken: token,
+          email: "guest@example.test",
+          shippingAddress,
+          ...totals,
+        });
         await tx.insert(orderItems).values({
           orderId: order.id,
           designId: s.guestDesignA.id,

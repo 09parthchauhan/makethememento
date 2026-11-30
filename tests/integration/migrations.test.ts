@@ -20,6 +20,7 @@ const TABLE_PRIVILEGES = [
 ] as const;
 
 const READ_WRITE = ["SELECT", "INSERT", "UPDATE"] as const;
+const INSERT_UPDATE = ["INSERT", "UPDATE"] as const;
 const READ_WRITE_DELETE = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
 const APPEND_ONLY = ["SELECT", "INSERT"] as const;
 
@@ -32,19 +33,23 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   accounts: READ_WRITE_DELETE,
   sessions: READ_WRITE_DELETE,
   verification_tokens: READ_WRITE_DELETE,
-  admin_users: READ_WRITE,
+  // SELECT is column-level: the two-factor secret is never readable.
+  admin_users: INSERT_UPDATE,
   addresses: READ_WRITE_DELETE,
   products: READ_WRITE,
   product_sizes: READ_WRITE,
   product_templates: READ_WRITE,
   designs: READ_WRITE_DELETE,
-  orders: APPEND_ONLY,
+  // INSERT is column-level: order_number, created_at and updated_at come
+  // only from their defaults.
+  orders: ["SELECT"],
   order_items: APPEND_ONLY,
   payments: READ_WRITE,
   webhook_events: ["INSERT"],
   order_status_history: APPEND_ONLY,
   order_notes: APPEND_ONLY,
-  contact_messages: APPEND_ONLY,
+  // INSERT is column-level: a message never carries an order link.
+  contact_messages: ["SELECT"],
 };
 
 async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
@@ -176,6 +181,60 @@ describe("mm_app role", () => {
     const updatable = columns.filter((c) => c.canUpdate).map((c) => c.name);
     expect(updatable.sort()).toEqual(expected);
   });
+
+  test.each([
+    [
+      "orders",
+      "INSERT",
+      [
+        "canvaschamp_ref",
+        "carrier",
+        "currency",
+        "customer_id",
+        "email",
+        "guest_lookup_token",
+        "id",
+        "shipping_address",
+        "shipping_usd_cents",
+        "status",
+        "subtotal_usd_cents",
+        "tax_usd_cents",
+        "total_usd_cents",
+        "tracking_number",
+      ],
+    ],
+    [
+      "contact_messages",
+      "INSERT",
+      ["created_at", "email", "id", "message", "name", "status", "updated_at"],
+    ],
+    [
+      "admin_users",
+      "SELECT",
+      [
+        "created_at",
+        "customer_id",
+        "disabled_at",
+        "email",
+        "id",
+        "role",
+        "two_factor_enabled_at",
+        "updated_at",
+      ],
+    ],
+  ] as const)(
+    "grants %s on only the planned columns of %s",
+    async (table, privilege, expected) => {
+      const columns = await rows<{ name: string; allowed: boolean }>(sql`
+        select column_name as name,
+          has_column_privilege('mm_app', ${`public.${table}`}, column_name, ${privilege}) as allowed
+        from information_schema.columns
+        where table_schema = 'public' and table_name = ${table}
+      `);
+      const granted = columns.filter((c) => c.allowed).map((c) => c.name);
+      expect(granted.sort()).toEqual(expected);
+    },
+  );
 
   test("can draw order numbers from the sequence that starts at 100001", async () => {
     const [sequence] = await rows<{ start: string; usable: boolean }>(sql`

@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import type { DbActor } from "@/server/db/actor";
+import { insertContactMessage, insertOrder } from "@/server/db/insert";
 import {
   addresses,
   adminUsers,
@@ -127,13 +128,42 @@ describe("public visitors", () => {
     expect(await visibleCount(publicActor, table)).toBe(0);
   });
 
+  test("cannot link a contact message to an order", async () => {
+    await expectPgError(
+      asApp(db, publicActor, (tx) =>
+        tx.insert(contactMessages).values({
+          name: "Visitor",
+          email: "visitor@example.test",
+          message: "Hello",
+          orderId: s.orderA.id,
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+  });
+
   test("can send a contact message", async () => {
     await asApp(db, publicActor, (tx) =>
-      tx.insert(contactMessages).values({
+      insertContactMessage(tx, {
         name: "Visitor",
         email: "visitor@example.test",
         message: "Hello",
       }),
+    );
+  });
+
+  // Drizzle lists every column on insert, so the column grants always
+  // reject it. Only the explicit-column helpers may insert.
+  test("drizzle's own insert into contact_messages always fails for mm_app", async () => {
+    await expectPgError(
+      asApp(db, publicActor, (tx) =>
+        tx.insert(contactMessages).values({
+          name: "Visitor",
+          email: "visitor@example.test",
+          message: "Hello",
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
     );
   });
 
@@ -238,19 +268,49 @@ describe("customers", () => {
     );
   });
 
-  test("can create their own pending order", async () => {
-    const created = await asApp(db, customerA(), (tx) =>
-      tx
-        .insert(orders)
-        .values({
+  test("cannot choose their own order number", async () => {
+    await expectPgError(
+      asApp(db, customerA(), (tx) =>
+        tx.insert(orders).values({
+          orderNumber: "MM-999999",
           customerId: s.customerA.id,
           email: s.customerA.email,
           shippingAddress,
           ...totals,
-        })
-        .returning({ status: orders.status }),
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
     );
-    expect(created).toEqual([{ status: "pending_payment" }]);
+  });
+
+  test("can create their own pending order", async () => {
+    const created = await asApp(db, customerA(), (tx) =>
+      insertOrder(tx, {
+        customerId: s.customerA.id,
+        email: s.customerA.email,
+        shippingAddress,
+        ...totals,
+      }),
+    );
+    expect(created.status).toBe("pending_payment");
+    expect(created.orderNumber).toMatch(/^MM-\d{6,}$/);
+    expect(created.createdAt).toBeInstanceOf(Date);
+  });
+
+  // Drizzle lists every column on insert, so the column grants always
+  // reject it. Only insertOrder() may create orders.
+  test("drizzle's own insert into orders always fails for mm_app", async () => {
+    await expectPgError(
+      asApp(db, customerA(), (tx) =>
+        tx.insert(orders).values({
+          customerId: s.customerA.id,
+          email: s.customerA.email,
+          shippingAddress,
+          ...totals,
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
   });
 
   test("cannot open an order that is already paid", async () => {
@@ -382,17 +442,14 @@ describe("guests", () => {
   test("can open a pending order under their own order token", async () => {
     const token = hashOf("new-guest-order-token");
     const created = await asApp(db, guestA(token), (tx) =>
-      tx
-        .insert(orders)
-        .values({
-          guestLookupToken: token,
-          email: "guest@example.test",
-          shippingAddress,
-          ...totals,
-        })
-        .returning({ status: orders.status }),
+      insertOrder(tx, {
+        guestLookupToken: token,
+        email: "guest@example.test",
+        shippingAddress,
+        ...totals,
+      }),
     );
-    expect(created).toEqual([{ status: "pending_payment" }]);
+    expect(created.status).toBe("pending_payment");
   });
 
   test("cannot create a customer's order", async () => {
@@ -584,6 +641,17 @@ describe("staff", () => {
 });
 
 describe("admins", () => {
+  test("cannot read the two-factor secret", async () => {
+    await expectPgError(
+      asApp(db, admin(), (tx) =>
+        tx
+          .select({ secret: adminUsers.twoFactorSecretEncrypted })
+          .from(adminUsers),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+  });
+
   test("can manage products and admin users", async () => {
     const result = await asApp(db, admin(), async (tx) => {
       await tx.insert(products).values({
@@ -661,6 +729,46 @@ describe("system jobs", () => {
           .update(webhookEvents)
           .set({ providerEventId: "evt_rewritten" })
           .where(eq(webhookEvents.id, s.webhookEvent.id)),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+  });
+
+  test("cannot supply an order number or timestamps on insert", async () => {
+    await expectPgError(
+      asApp(db, systemActor, (tx) =>
+        tx.insert(orders).values({
+          orderNumber: "MM-999999",
+          customerId: s.customerA.id,
+          email: s.customerA.email,
+          shippingAddress,
+          ...totals,
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+    await expectPgError(
+      asApp(db, systemActor, (tx) =>
+        tx.insert(orders).values({
+          createdAt: new Date("2000-01-01T00:00:00Z"),
+          customerId: s.customerA.id,
+          email: s.customerA.email,
+          shippingAddress,
+          ...totals,
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+  });
+
+  test("cannot read the two-factor secret either", async () => {
+    // Column grants are per role, so the secret is unreadable by every
+    // mm_app actor. Phase 6 must add a dedicated enrolment/verify path.
+    await expectPgError(
+      asApp(db, systemActor, (tx) =>
+        tx
+          .select({ secret: adminUsers.twoFactorSecretEncrypted })
+          .from(adminUsers),
       ),
       SQLSTATE.insufficientPrivilege,
     );
