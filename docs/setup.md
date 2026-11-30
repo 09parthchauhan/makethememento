@@ -25,6 +25,16 @@ The machine initially had Node 20 and no `pnpm` executable. Verification uses
 cache-local Node 24 and Corepack; no global runtime or skill configuration is
 changed. Developers must select Node 24 in their own shell or runtime manager.
 
+Before installing dependencies, enable Corepack so `pnpm` resolves to the
+version pinned in `package.json`. If Corepack is unavailable, install that
+version globally with npm instead. Then check the version:
+
+```sh
+corepack enable    # fallback: npm install -g pnpm@12.21.0
+pnpm -v            # expect 12.21.0
+pnpm install --frozen-lockfile
+```
+
 `pnpm-workspace.yaml` contains pnpm 12 settings, even though this is one
 application. Strict peer checks and install-script review stay enabled.
 Automatic peer installation is disabled so new libraries cannot arrive as
