@@ -93,8 +93,8 @@ Client demo: customizer on the first product (after 3b), then all 14, then 3D.
 
 **Backend (Parth):**
 
-- `phase-4a-checkout-api`: accepts only size, design and quantity; recalculates price on the server; creates pending order and Razorpay order (USD)
-- `phase-4b-razorpay-webhook`: verify signature, record event, mark paid, return quickly; repeated events ignored
+- `phase-4a-checkout-api`: accepts only size, design and quantity; recalculates every price on the server from `product_sizes` (never the client); creates pending order and Razorpay order (USD); adds a database check that an order's total equals the sum of its order items
+- `phase-4b-razorpay-webhook`: verify signature, record event, compare the Razorpay amount and currency to `orders.total_usd_cents` before marking paid, return quickly; repeated events ignored
 - `phase-4c-jobs-and-emails`: Inngest jobs for print file and order emails (Resend), with retries
 
 **Frontend (teammate):**
@@ -108,7 +108,7 @@ Client demo: place a test order on staging.
 
 ## Phase 5: Orders and fulfilment admin
 
-**Backend:** `phase-5a-orders-api` (Parth): customer and guest order APIs, admin order list and detail, status updates along allowed transitions only with history, CanvasChamp reference and tracking, notes, contact form API with rate limit and captcha, shipped email.
+**Backend:** `phase-5a-orders-api` (Parth): customer and guest order APIs, admin order list and detail, status updates along allowed transitions only with history, CanvasChamp reference and tracking, notes, contact form API with rate limit and captcha, shipped email. Adds a single database function that validates allowed status transitions and writes `order_status_history`; every status change goes through it. Until then, services enforce transitions and history (the database only restricts which columns may change).
 
 **Frontend:** `phase-5b-admin-orders-ui` (teammate): order history and detail, admin order list and detail, print-file download button, status controls, contact page.
 

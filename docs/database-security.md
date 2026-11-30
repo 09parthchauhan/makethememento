@@ -63,21 +63,52 @@ Actor summary:
 
 ## Grants worth knowing
 
-- `orders`: SELECT and INSERT. UPDATE only on `status`, `canvaschamp_ref`,
-  `carrier`, `tracking_number` and `updated_at`. Totals, owner, email,
-  shipping address and the guest lookup token are fixed at creation for every
-  actor, including the system. A customer or guest may only insert a
-  `pending_payment` order.
+- `orders`: SELECT, and INSERT on the data columns only: `order_number`,
+  `created_at` and `updated_at` always come from their database defaults, so
+  a caller-supplied order number or timestamp fails. UPDATE only on
+  `status`, `canvaschamp_ref`, `carrier`, `tracking_number` and `updated_at`.
+  Totals, owner, email, shipping address and the guest lookup token are
+  fixed at creation for every actor, including the system. A customer or
+  guest may only insert a `pending_payment` order.
 - `webhook_events`: INSERT, SELECT on metadata columns only, UPDATE only on
   `processed_at`. The raw payload is kept for replay and debugging but is
   never readable by the application. `received_at` is indexed for the 90-day
   purge in Phase 6.
-- `contact_messages`: anyone may INSERT with status `new`; staff and admin
-  may UPDATE only `status` and `updated_at`.
+- `contact_messages`: INSERT without `order_id` (a message can never carry
+  an order link), with status `new`; staff and admin may UPDATE only
+  `status` and `updated_at`.
+- `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
+  never readable through `mm_app`. (Column grants are per role, not per
+  actor, so this applies to the system actor too; Phase 6 adds a dedicated
+  enrolment and verification path for two-factor setup.)
 - `order_items`, `order_status_history`, `order_notes`: SELECT and INSERT
   only. History and notes are never updated or deleted.
 - DELETE exists only on `accounts`, `sessions`, `verification_tokens`,
   `addresses` and `designs`. Orders, payments and history are never deleted.
+
+## What the database does not enforce
+
+- **Status transitions and history.** Any actor with UPDATE on `orders` can
+  set any status value, and writing `order_status_history` is not coupled to
+  the change. For now the service layer enforces the allowed transitions and
+  writes history for every change (rule 9 in `AGENTS.md`). Phase 5a moves
+  this into a single database function that validates the transition and
+  writes history together (see `ROADMAP.md`).
+- **Totals consistency.** The `orders_total_check` constraint ties the total
+  to subtotal + shipping + tax, but nothing yet ties the total to the sum of
+  the order items. Phase 4a adds that check and the checkout service
+  recalculates every price server-side (see `ROADMAP.md`).
+
+## Inserts go through explicit-column helpers
+
+Drizzle's insert builder always lists every column, using `default` for the
+omitted ones, and Postgres requires INSERT privilege on every listed column.
+That makes `db.insert(orders)` and `db.insert(contactMessages)` fail for
+`mm_app` by design. Always use `insertOrder()` and `insertContactMessage()`
+from `src/server/db/insert.ts`, which list exactly the granted columns.
+`insertOrder()` returns the generated `id`, `order_number`, `status` and
+timestamps (owners may read their own order back); `insertContactMessage()`
+returns nothing because senders may not read messages back.
 
 Money is integer USD cents (`currency` is checked to be exactly `USD`), and
 guest session ids, order lookup tokens and Auth.js session tokens are stored
