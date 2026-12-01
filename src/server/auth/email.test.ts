@@ -1,0 +1,92 @@
+import { describe, expect, test, vi } from "vitest";
+
+import {
+  createSignInEmailSender,
+  EMAIL_LINK_MAX_AGE_SECONDS,
+  SignInEmailError,
+  type SignInEmailMessage,
+} from "./email";
+
+const FROM = "Store <no-reply@email.invalid>";
+const ADDRESS = "someone@example.test";
+const LINK =
+  'https://store.invalid/api/auth/callback/email?token=abc&email=someone%40example.test&x="<b>';
+
+function fakeEmails(result: { error: unknown } | Error = { error: null }) {
+  const sent: SignInEmailMessage[] = [];
+  return {
+    sent,
+    emails: {
+      send: vi.fn(async (message: SignInEmailMessage) => {
+        sent.push(message);
+        if (result instanceof Error) throw result;
+        return result;
+      }),
+    },
+  };
+}
+
+describe("sign-in email", () => {
+  test("email links expire after 15 minutes", () => {
+    expect(EMAIL_LINK_MAX_AGE_SECONDS).toBe(15 * 60);
+  });
+
+  test("sends the link from EMAIL_FROM to the requested address", async () => {
+    const { sent, emails } = fakeEmails();
+    await createSignInEmailSender({ emails, from: FROM })({
+      identifier: ADDRESS,
+      url: LINK,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ from: FROM, to: ADDRESS });
+    expect(sent[0]?.subject).toBeTruthy();
+    expect(sent[0]?.text).toContain(LINK);
+    expect(sent[0]?.text).toContain("15 minutes");
+  });
+
+  test("escapes the link in the HTML body", async () => {
+    const { sent, emails } = fakeEmails();
+    await createSignInEmailSender({ emails, from: FROM })({
+      identifier: ADDRESS,
+      url: LINK,
+    });
+    const html = sent[0]?.html ?? "";
+    expect(html).not.toContain(LINK);
+    expect(html).not.toContain("<b>");
+    expect(html).toContain(
+      "token=abc&amp;email=someone%40example.test&amp;x=&quot;&lt;b&gt;",
+    );
+  });
+
+  test.each([
+    [
+      "an error result",
+      {
+        error: {
+          name: "validation_error",
+          message: `bad recipient ${ADDRESS}`,
+        },
+      },
+    ],
+    ["a network failure", new Error(`connect failed for ${ADDRESS} ${LINK}`)],
+  ])(
+    "throws a safe typed error on %s without personal data",
+    async (_label, result) => {
+      const { emails } = fakeEmails(result);
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      const failure = await createSignInEmailSender({ emails, from: FROM })({
+        identifier: ADDRESS,
+        url: LINK,
+      }).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(SignInEmailError);
+      const exposed = JSON.stringify({
+        message: String(failure),
+        cause: (failure as Error).cause ?? null,
+      });
+      expect(exposed).not.toContain(ADDRESS);
+      expect(exposed).not.toContain("token=abc");
+      expect(errorLog).not.toHaveBeenCalled();
+    },
+  );
+});
