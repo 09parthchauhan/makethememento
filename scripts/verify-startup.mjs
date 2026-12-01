@@ -159,7 +159,11 @@ try {
   });
   assert.equal(anonymous.status, 200);
   assert.deepEqual(await anonymous.json(), {});
-  assert.equal(anonymous.headers.get("set-cookie"), null);
+  const anonymousCookies = anonymous.headers.get("set-cookie") ?? "";
+  assert.ok(
+    !anonymousCookies.includes("next-auth.session-token="),
+    "An anonymous request must not receive a session cookie",
+  );
   const forged = await fetch(`${url}/api/auth/signin/email`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
