@@ -1,0 +1,134 @@
+import { describe, expect, test, vi } from "vitest";
+
+import {
+  clientIp,
+  createEmailSignInLimiter,
+  createUpstashLimiters,
+  type Limiter,
+  type LimitResult,
+} from "./rate-limit";
+
+const SECRET = "verification-only-auth-not-a-real-secret";
+
+function fakeLimiter(result: LimitResult | Error = { success: true }) {
+  const keys: string[] = [];
+  const limiter: Limiter = {
+    limit: vi.fn(async (key: string) => {
+      keys.push(key);
+      if (result instanceof Error) throw result;
+      return result;
+    }),
+  };
+  return { keys, limiter };
+}
+
+function setup(
+  email: LimitResult | Error = { success: true },
+  ip: LimitResult | Error = { success: true },
+) {
+  const perEmail = fakeLimiter(email);
+  const perIp = fakeLimiter(ip);
+  const check = createEmailSignInLimiter({
+    perEmail: perEmail.limiter,
+    perIp: perIp.limiter,
+    secret: SECRET,
+  });
+  return { check, perEmail, perIp };
+}
+
+describe("email sign-in rate limit", () => {
+  test("allows a request when both the email and IP limits allow it", async () => {
+    const { check } = setup();
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).resolves.toBe("allowed");
+  });
+
+  test("limits a request when the email limit is exceeded", async () => {
+    const { check } = setup({ success: false });
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).resolves.toBe("limited");
+  });
+
+  test("limits a request when the IP limit is exceeded", async () => {
+    const { check } = setup({ success: true }, { success: false });
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).resolves.toBe("limited");
+  });
+
+  test("refuses when the limiter times out instead of letting requests through", async () => {
+    const { check } = setup({ success: true, reason: "timeout" });
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).resolves.toBe("unavailable");
+  });
+
+  test("refuses when the limiter fails", async () => {
+    const { check } = setup({ success: true }, new Error("redis down"));
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).resolves.toBe("unavailable");
+  });
+
+  test("keys are keyed hashes that never contain the email or IP", async () => {
+    const { check, perEmail, perIp } = setup();
+    await check({ email: "someone@example.test", ip: "203.0.113.7" });
+    const [emailKey] = perEmail.keys;
+    const [ipKey] = perIp.keys;
+    expect(emailKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(ipKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(emailKey).not.toContain("someone");
+    expect(ipKey).not.toContain("203.0.113.7");
+  });
+
+  test("counts the same email in any letter case against one limit", async () => {
+    const { check, perEmail } = setup();
+    await check({ email: "Someone@Example.Test", ip: "203.0.113.7" });
+    await check({ email: " someone@example.test ", ip: "203.0.113.8" });
+    expect(perEmail.keys[0]).toBe(perEmail.keys[1]);
+  });
+
+  test("puts requests without a known IP in one shared bucket", async () => {
+    const { check, perIp } = setup();
+    await check({ email: "a@example.test", ip: null });
+    await check({ email: "b@example.test", ip: null });
+    expect(perIp.keys[0]).toBe(perIp.keys[1]);
+  });
+});
+
+describe("clientIp", () => {
+  test("uses the first x-forwarded-for address", () => {
+    expect(
+      clientIp(new Headers({ "x-forwarded-for": "203.0.113.7, 198.51.100.1" })),
+    ).toBe("203.0.113.7");
+  });
+
+  test("falls back to x-real-ip", () => {
+    expect(clientIp(new Headers({ "x-real-ip": "2001:db8::1" }))).toBe(
+      "2001:db8::1",
+    );
+  });
+
+  test.each([
+    [{}],
+    [{ "x-forwarded-for": "not-an-ip" }],
+    [{ "x-real-ip": "" }],
+  ])("returns null without a valid address (%j)", (headers) => {
+    expect(clientIp(new Headers(headers))).toBeNull();
+  });
+});
+
+describe("createUpstashLimiters", () => {
+  test("builds both limiters without contacting Redis", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const limiters = createUpstashLimiters({
+      url: "https://redis.invalid",
+      token: "verification-only-redis",
+    });
+    expect(typeof limiters.perEmail.limit).toBe("function");
+    expect(typeof limiters.perIp.limit).toBe("function");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
