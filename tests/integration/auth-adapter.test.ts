@@ -2,7 +2,10 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import { createAuthAdapter, type AuthAdapter } from "@/server/auth/adapter";
-import { loadSessionContext } from "@/server/auth/session-store";
+import {
+  loadSessionContext,
+  loadSignInFlags,
+} from "@/server/auth/session-store";
 import { generateToken, hashToken } from "@/server/auth/tokens";
 import {
   accounts,
@@ -394,6 +397,48 @@ describe("loadSessionContext", () => {
   test("returns null for an unknown token hash", async () => {
     await asSystem(async (_adapter, tx) => {
       expect(await loadSessionContext(tx, hashToken("unknown"))).toBeNull();
+    });
+  });
+});
+
+describe("loadSignInFlags", () => {
+  test("flags admin_users emails, enabled or disabled, ignoring case", async () => {
+    await db.insert(adminUsers).values([
+      { email: "Boss@Example.Test", role: "admin" },
+      { email: "gone@example.test", role: "staff", disabledAt: new Date() },
+    ]);
+    await asSystem(async (_adapter, tx) => {
+      expect(await loadSignInFlags(tx, "boss@example.test")).toEqual({
+        adminEmail: true,
+        deletedCustomer: false,
+      });
+      expect(await loadSignInFlags(tx, "GONE@example.test")).toEqual({
+        adminEmail: true,
+        deletedCustomer: false,
+      });
+      expect(await loadSignInFlags(tx, "nobody@example.test")).toEqual({
+        adminEmail: false,
+        deletedCustomer: false,
+      });
+    });
+  });
+
+  test("flags deleted customers only", async () => {
+    await db
+      .insert(customers)
+      .values([
+        { email: "erased@example.test", deletedAt: new Date() },
+        { email: "active@example.test" },
+      ]);
+    await asSystem(async (_adapter, tx) => {
+      expect(await loadSignInFlags(tx, "Erased@example.test")).toEqual({
+        adminEmail: false,
+        deletedCustomer: true,
+      });
+      expect(await loadSignInFlags(tx, "active@example.test")).toEqual({
+        adminEmail: false,
+        deletedCustomer: false,
+      });
     });
   });
 });

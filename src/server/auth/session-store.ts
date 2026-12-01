@@ -111,3 +111,24 @@ export async function loadSessionContext(
     now: row.now,
   };
 }
+
+/**
+ * Sign-in facts for an email: whether any admin_users row (enabled or not)
+ * uses it, and whether a customer with it was deleted. Must run as the
+ * system actor.
+ */
+export async function loadSignInFlags(
+  tx: DbTransaction,
+  email: string,
+): Promise<{ adminEmail: boolean; deletedCustomer: boolean }> {
+  const [row] = await tx
+    .select({
+      adminEmail: sql<boolean>`exists (select 1 from ${adminUsers} where lower(${adminUsers.email}) = lower(${email}))`,
+      deletedCustomer: sql<boolean>`exists (select 1 from ${customers} where lower(${customers.email}) = lower(${email}) and ${customers.deletedAt} is not null)`,
+    })
+    .from(sql`(select 1) as flags`);
+  return {
+    adminEmail: row?.adminEmail === true,
+    deletedCustomer: row?.deletedCustomer === true,
+  };
+}
