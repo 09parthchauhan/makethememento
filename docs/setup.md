@@ -13,8 +13,9 @@ created, no payment or email requests sent, and no live database migrated.
 Phase 1a added the approved `postgres` driver, the Drizzle schema, reviewed
 migrations, row-level security and the database access layer described in
 [`docs/database-security.md`](database-security.md); migrations have run only
-against the disposable integration-test database. An Auth.js adapter still
-requires explicit approval before adding dependencies.
+against the disposable integration-test database. Phase 1b (auth part) added
+sign-in on top of that schema with the already-installed next-auth package;
+no new dependency was needed. See "Sign-in flow" below.
 
 ## Runtime and commands
 
@@ -57,8 +58,10 @@ and required checks must be configured in GitHub after a remote exists.
 
 ## Environment boundaries
 
-`.env.example` lists exactly the 14 architecture variables, with empty values,
-plus `TEST_DATABASE_URL` for integration tests, which the application never reads.
+`.env.example` lists exactly the 14 architecture variables plus the 3 approved
+Phase 1b additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`),
+all with empty values, and `TEST_DATABASE_URL` for integration tests, which the
+application never reads.
 All are server-only. `src/lib/env.ts` imports `server-only`, uses Zod, rejects
 missing/blank values and malformed URLs, and reports invalid names without raw
 input. Instrumentation imports it during server initialization and exits 1 on
@@ -67,13 +70,44 @@ failure. Next.js can otherwise log a hook error but retain a listening process.
 does not define any public variables. No `NEXT_PUBLIC_` variables were invented.
 
 The user approved fake, process-local configuration for offline verification.
-`scripts/verification-env.mjs` replaces all 14 app variables only in its child
+`scripts/verification-env.mjs` replaces all 17 app variables only in its child
 process. `.invalid` hosts and non-secret markers cannot configure real services.
 There is no production fallback and no env-validation skip switch.
 Never run deployment or real integration commands through this helper.
 
 Development, staging, and live still need separate databases, buckets, accounts,
 and credentials. Never send real credentials through prompts.
+
+## Sign-in flow
+
+Phase 1b's auth part lives in `src/server/auth` behind `/api/auth/*` (Auth.js v4,
+already an approved dependency; the adapter is written in-repo against the Phase 1a
+tables). Sessions are database rows holding only the SHA-256 hash of the cookie
+token; OAuth tokens are never stored. All adapter and guard queries run through
+`withDbActor`.
+
+- **Customers** sign in with Google or a single-use email link (15 minutes, sent
+  through Resend). Link requests are rate limited per email (5/hour) and per IP
+  (20/hour) through Upstash sliding windows; the Redis keys are HMACs, so neither
+  addresses nor IPs are stored there. Limiter failures refuse the request.
+- **Google may link to an existing customer** only when Google reports the email as
+  verified and it equals the customer's email. Email-link sign-in never links
+  accounts.
+- **Staff and admins sign in with Google only.** A role exists only while an
+  enabled `admin_users` row matches the customer's email. Emails present in
+  `admin_users` (enabled or not) and deleted customers get no email link; the
+  response looks the same as for everyone else. Staff and admin sessions end at
+  most 12 hours after sign-in and die when they predate the admin_users row, so a
+  role change requires a fresh Google sign-in. Two-factor columns are schema-ready;
+  guards report `twoFactorVerified` without enforcing it yet.
+- **Guests** get a 30-day HttpOnly `__Host-mm_guest` cookie (`mm_guest` on plain
+  http) holding a 256-bit token; only its hash reaches the database.
+- `NEXTAUTH_URL` is pinned to `APP_URL` at startup so callback and email links
+  never follow the Host header. The guards in `src/server/auth/guards.ts`
+  (`requireCustomer`, `requireStaffOrAdmin`, `requireAdmin`) throw
+  `UnauthenticatedError` (401) or `ForbiddenError` (403) and do not extend
+  sessions. One known header gap: the CSP `form-action 'self'` blocks a plain
+  HTML form posting to Google; client-side `signIn()` fetches are unaffected.
 
 ## Security headers
 
@@ -133,10 +167,11 @@ Playwright is configured without recording sensitive artifacts. Its future
 test-payment journey must include failure, replay, and authorization cases.
 
 After building with the fake configuration, run `node scripts/verify-startup.mjs`.
-It starts fresh loopback-only Next.js processes, checks all 14 missing-variable
+It starts fresh loopback-only Next.js processes, checks all 17 missing-variable
 cases, development startup failure, production responses, nonce uniqueness and
-spoofing protection, framework script nonces, headers on HTML/static assets, and
-the absence of a product API. It refuses to run if local `.env` files exist:
+spoofing protection, framework script nonces, headers on HTML/static assets,
+the auth endpoints (providers list, anonymous session, CSRF refusal), and the
+absence of a product API. It refuses to run if local `.env` files exist:
 use a clean checkout rather than moving or deleting user configuration.
 It never uses real service credentials.
 An empty Playwright check can use.

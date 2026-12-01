@@ -60,6 +60,13 @@ Actor summary:
 - **system**: background jobs, the verified webhook and the Auth.js adapter.
   Records payments and webhook events, confirms orders, manages Auth.js
   tables. Cannot create products or pose as staff in status history.
+  Authentication also uses it: the Auth.js adapter and the sign-in flag lookup
+  (`loadSignInFlags`) run as `system`, and the request guards in
+  `src/server/auth/guards.ts` load the session as `system` before returning
+  a narrower customer, staff or admin actor for the actual work. Staff and
+  admin roles resolve only from an enabled `admin_users` row whose email
+  matches the customer's (ignoring case) and whose `customer_id`, when set,
+  is that customer; a linked Google account grants no role by itself.
 
 ## Grants worth knowing
 
