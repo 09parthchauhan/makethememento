@@ -4,6 +4,15 @@ import { z } from "zod";
 
 const required = z.string().refine((value) => value.trim().length > 0);
 const httpUrl = z.url({ protocol: /^https?$/ });
+const emailAddress = z.email();
+// A bare address or "Name <address>". Line breaks are refused outright so the
+// value can never add extra mail headers.
+const emailSender = z.string().refine((value) => {
+  if (/[\r\n]/.test(value)) return false;
+  const named = /^[^<>]+ <([^<>]+)>$/.exec(value);
+  const address = named ? named[1] : value;
+  return address !== undefined && emailAddress.safeParse(address).success;
+});
 
 export const serverEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
@@ -20,6 +29,9 @@ export const serverEnvSchema = z.object({
   INNGEST_SIGNING_KEY: required,
   UPSTASH_REDIS_REST_URL: httpUrl,
   UPSTASH_REDIS_REST_TOKEN: required,
+  AUTH_GOOGLE_ID: required,
+  AUTH_GOOGLE_SECRET: required,
+  EMAIL_FROM: emailSender,
 });
 
 export function validateServerEnv(input: Record<string, unknown>) {

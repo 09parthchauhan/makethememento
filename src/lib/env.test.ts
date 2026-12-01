@@ -22,6 +22,9 @@ const fixture = {
   INNGEST_SIGNING_KEY: "verification-only-signing",
   UPSTASH_REDIS_REST_URL: "https://redis.invalid",
   UPSTASH_REDIS_REST_TOKEN: "verification-only-redis",
+  AUTH_GOOGLE_ID: "verification-only-google-id",
+  AUTH_GOOGLE_SECRET: "verification-only-google-secret",
+  EMAIL_FROM: "Verification <no-reply@email.invalid>",
 };
 
 let validateServerEnv: typeof ServerEnvValidator;
@@ -38,7 +41,7 @@ afterAll(() => {
 });
 
 describe("server environment boundary", () => {
-  test("accepts all fourteen documented variables without exposing extras", () => {
+  test("accepts all documented variables without exposing extras", () => {
     expect(
       validateServerEnv({ ...fixture, UNDOCUMENTED_VARIABLE: "not-exposed" }),
     ).toEqual(fixture);
@@ -66,6 +69,35 @@ describe("server environment boundary", () => {
     expect(() => validateServerEnv({ ...fixture, [name]: value })).toThrow(
       name,
     );
+  });
+
+  test.each([
+    "no-reply@email.invalid",
+    "Verification <no-reply@email.invalid>",
+  ])("accepts sender address %s in EMAIL_FROM", (value) => {
+    expect(
+      validateServerEnv({ ...fixture, EMAIL_FROM: value }).EMAIL_FROM,
+    ).toBe(value);
+  });
+
+  test.each([
+    "not-an-email",
+    "Verification <not-an-email>",
+    "Verification no-reply@email.invalid",
+    "no-reply@email.invalid\r\nBcc: other@email.invalid",
+  ])("rejects malformed sender address in EMAIL_FROM (%j)", (value) => {
+    expect(() => validateServerEnv({ ...fixture, EMAIL_FROM: value })).toThrow(
+      "EMAIL_FROM",
+    );
+  });
+
+  test("verification script supplies every variable with valid fake values", async () => {
+    const { verificationEnv } =
+      await import("../../scripts/verification-env.mjs");
+    expect(Object.keys(verificationEnv).sort()).toEqual(
+      Object.keys(fixture).sort(),
+    );
+    expect(() => validateServerEnv(verificationEnv)).not.toThrow();
   });
 
   test("reports invalid variable names without printing their values", () => {

@@ -20,6 +20,9 @@ export const verificationEnv = Object.freeze({
   INNGEST_SIGNING_KEY: "verification-only-signing",
   UPSTASH_REDIS_REST_URL: "https://redis.invalid",
   UPSTASH_REDIS_REST_TOKEN: "verification-only-redis",
+  AUTH_GOOGLE_ID: "verification-only-google-id",
+  AUTH_GOOGLE_SECRET: "verification-only-google-secret",
+  EMAIL_FROM: "Verification <no-reply@email.invalid>",
 });
 
 if (

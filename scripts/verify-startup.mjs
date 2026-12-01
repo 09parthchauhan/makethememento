@@ -86,7 +86,7 @@ for (const missing of [null, ...names]) {
   }
 }
 console.log(
-  "PASS: production startup exits 1 for all missing configuration and each of 14 omitted variables.",
+  `PASS: production startup exits 1 for all missing configuration and each of ${names.length} omitted variables.`,
 );
 
 const dev = await launch("dev", {});
