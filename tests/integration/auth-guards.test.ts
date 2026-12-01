@@ -1,0 +1,322 @@
+import { createHash } from "node:crypto";
+
+import { sql } from "drizzle-orm";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+
+import {
+  requireAdmin,
+  requireCustomer,
+  requireStaffOrAdmin,
+} from "@/server/auth/guards";
+import { ForbiddenError, UnauthenticatedError } from "@/server/auth/errors";
+import { generateToken, hashToken } from "@/server/auth/tokens";
+import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
+import { withDbActor } from "@/server/db/client";
+import { accounts, adminUsers, customers, sessions } from "@/server/db/schema";
+
+import { connectAsOwner, type TestTx } from "./db";
+import { resetData } from "./fixtures";
+
+// Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/env", () => ({ env: { APP_URL: "https://store.invalid" } }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) =>
+      jar.has(name) ? { name, value: jar.get(name) ?? "" } : undefined,
+  }),
+}));
+// The real withDbActor, but on the test database and as mm_app, so the
+// guards run against row-level security exactly as in production.
+vi.mock("@/server/db/client", () => ({
+  withDbActor: vi.fn(
+    <T>(actor: DbActor, fn: (tx: TestTx) => Promise<T>): Promise<T> =>
+      db.transaction(async (tx) => {
+        await tx.execute(sql`set local role mm_app`);
+        await tx.execute(actorSettingsQuery(actor));
+        return fn(tx);
+      }),
+  ),
+}));
+
+const SESSION_COOKIE = "__Secure-next-auth.session-token";
+const GUEST_COOKIE = "__Host-mm_guest";
+
+const jar = new Map<string, string>();
+const { db, close } = connectAsOwner();
+afterAll(close);
+beforeEach(async () => {
+  jar.clear();
+  await resetData(db);
+});
+
+const sha256 = (value: string) =>
+  createHash("sha256").update(value).digest("hex");
+
+async function newCustomer(email: string): Promise<string> {
+  const [row] = await db
+    .insert(customers)
+    .values({ email })
+    .returning({ id: customers.id });
+  if (!row) throw new Error("customer insert returned no row");
+  return row.id;
+}
+
+/** Creates a session for the customer and puts its token in the cookie jar. */
+async function signIn(
+  customerId: string,
+  {
+    createdAgo = "1 minute",
+    expiresIn = "1 hour",
+    twoFactor = false,
+  }: { createdAgo?: string; expiresIn?: string; twoFactor?: boolean } = {},
+): Promise<void> {
+  const token = generateToken();
+  await db.insert(sessions).values({
+    sessionTokenHash: hashToken(token),
+    userId: customerId,
+    createdAt: sql`now() - ${createdAgo}::interval`,
+    expires: sql`now() + ${expiresIn}::interval`,
+    twoFactorVerifiedAt: twoFactor ? sql`now()` : null,
+  });
+  jar.set(SESSION_COOKIE, token);
+}
+
+async function grantRole(
+  email: string,
+  role: "admin" | "staff",
+  {
+    updatedAgo = "1 hour",
+    disabled = false,
+    customerId = null,
+  }: {
+    updatedAgo?: string;
+    disabled?: boolean;
+    customerId?: string | null;
+  } = {},
+): Promise<string> {
+  const [row] = await db
+    .insert(adminUsers)
+    .values({
+      email,
+      role,
+      customerId,
+      disabledAt: disabled ? sql`now()` : null,
+      createdAt: sql`now() - ${updatedAgo}::interval`,
+      updatedAt: sql`now() - ${updatedAgo}::interval`,
+    })
+    .returning({ id: adminUsers.id });
+  if (!row) throw new Error("admin insert returned no row");
+  return row.id;
+}
+
+async function expectUnauthenticated(promise: Promise<unknown>) {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(UnauthenticatedError);
+  expect(error).toMatchObject({ status: 401 });
+}
+
+async function expectForbidden(promise: Promise<unknown>) {
+  const error = await promise.then(
+    () => null,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(ForbiddenError);
+  expect(error).toMatchObject({ status: 403 });
+}
+
+describe("requireCustomer", () => {
+  test("returns the customer and a customer actor for a valid session", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId);
+    await expect(requireCustomer()).resolves.toEqual({
+      customerId,
+      actor: { kind: "customer", customerId },
+    });
+    expect(withDbActor).toHaveBeenCalledExactlyOnceWith(
+      { kind: "system" },
+      expect.any(Function),
+    );
+  });
+
+  test("adds the hashed guest cookie to the actor when one is present", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId);
+    const guestToken = generateToken();
+    jar.set(GUEST_COOKIE, guestToken);
+    await expect(requireCustomer()).resolves.toEqual({
+      customerId,
+      actor: {
+        kind: "customer",
+        customerId,
+        guestSessionHash: sha256(guestToken),
+      },
+    });
+  });
+
+  test("refuses a request without a session cookie, without a query", async () => {
+    await expectUnauthenticated(requireCustomer());
+    expect(withDbActor).not.toHaveBeenCalled();
+  });
+
+  test("refuses a malformed session cookie without a query", async () => {
+    jar.set(SESSION_COOKIE, "not-a-session-token");
+    await expectUnauthenticated(requireCustomer());
+    expect(withDbActor).not.toHaveBeenCalled();
+  });
+
+  test("refuses an unknown session token", async () => {
+    jar.set(SESSION_COOKIE, generateToken());
+    await expectUnauthenticated(requireCustomer());
+  });
+
+  test("refuses the non-secure cookie name on an https site", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId);
+    const token = jar.get(SESSION_COOKIE) ?? "";
+    jar.clear();
+    jar.set("next-auth.session-token", token);
+    await expectUnauthenticated(requireCustomer());
+  });
+
+  test("refuses an expired session, judged by database time", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId, { expiresIn: "-1 second" });
+    await expectUnauthenticated(requireCustomer());
+  });
+
+  test("refuses the session of a deleted customer", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId);
+    await db
+      .update(customers)
+      .set({ deletedAt: sql`now()` })
+      .where(sql`${customers.id} = ${customerId}`);
+    await expectUnauthenticated(requireCustomer());
+  });
+});
+
+describe("requireStaffOrAdmin", () => {
+  test("returns the staff role, admin user id and staff actor", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    const adminUserId = await grantRole("Staff@Example.test", "staff");
+    await signIn(customerId, { createdAgo: "10 minutes" });
+    await expect(requireStaffOrAdmin()).resolves.toEqual({
+      role: "staff",
+      adminUserId,
+      customerId,
+      actor: { kind: "staff", adminUserId },
+      twoFactorVerified: false,
+    });
+  });
+
+  test("returns the admin role and admin actor", async () => {
+    const customerId = await newCustomer("admin@example.test");
+    const adminUserId = await grantRole("admin@example.test", "admin", {
+      customerId,
+    });
+    await signIn(customerId);
+    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+      role: "admin",
+      adminUserId,
+      actor: { kind: "admin", adminUserId },
+    });
+  });
+
+  test("reports two-factor verification without enforcing it", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff");
+    await signIn(customerId, { twoFactor: true });
+    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+      twoFactorVerified: true,
+    });
+  });
+
+  test("a linked Google account gives no role; only admin_users does", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await db.insert(accounts).values({
+      userId: customerId,
+      type: "oauth",
+      provider: "google",
+      providerAccountId: "google-subject-1",
+    });
+    await signIn(customerId);
+    await expectForbidden(requireStaffOrAdmin());
+  });
+
+  test("a role granted after sign-in needs a new sign-in", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await signIn(customerId, { createdAgo: "2 hours" });
+    await grantRole("staff@example.test", "staff", { updatedAgo: "1 hour" });
+    await expectUnauthenticated(requireStaffOrAdmin());
+    // The same person can still shop with that session.
+    await expect(requireCustomer()).resolves.toMatchObject({ customerId });
+
+    await signIn(customerId);
+    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+      role: "staff",
+    });
+  });
+
+  test("refuses a staff session more than 12 hours old, even if not expired", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff", { updatedAgo: "2 days" });
+    await signIn(customerId, { createdAgo: "12 hours 1 minute" });
+    await expectUnauthenticated(requireStaffOrAdmin());
+  });
+
+  test("refuses an expired staff session", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff");
+    await signIn(customerId, { expiresIn: "-1 second" });
+    await expectUnauthenticated(requireStaffOrAdmin());
+  });
+
+  test("refuses a disabled staff member", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff", { disabled: true });
+    await signIn(customerId);
+    await expectForbidden(requireStaffOrAdmin());
+  });
+
+  test("refuses an admin row linked to a different customer", async () => {
+    const otherId = await newCustomer("other@example.test");
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff", { customerId: otherId });
+    await signIn(customerId);
+    await expectForbidden(requireStaffOrAdmin());
+  });
+
+  test("refuses a request without a session", async () => {
+    await expectUnauthenticated(requireStaffOrAdmin());
+  });
+});
+
+describe("requireAdmin", () => {
+  test("allows an admin", async () => {
+    const customerId = await newCustomer("admin@example.test");
+    const adminUserId = await grantRole("admin@example.test", "admin");
+    await signIn(customerId);
+    await expect(requireAdmin()).resolves.toMatchObject({
+      role: "admin",
+      adminUserId,
+      actor: { kind: "admin", adminUserId },
+    });
+  });
+
+  test("refuses staff", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff");
+    await signIn(customerId);
+    await expectForbidden(requireAdmin());
+  });
+
+  test("refuses a customer", async () => {
+    const customerId = await newCustomer("shopper@example.test");
+    await signIn(customerId);
+    await expectForbidden(requireAdmin());
+  });
+});
