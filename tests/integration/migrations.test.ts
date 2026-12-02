@@ -39,7 +39,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   products: READ_WRITE,
   product_sizes: READ_WRITE,
   product_templates: READ_WRITE,
-  designs: READ_WRITE_DELETE,
+  // UPDATE is column-level: file keys, size and identity never change.
+  designs: ["SELECT", "INSERT", "DELETE"],
   // INSERT is column-level: order_number, created_at and updated_at come
   // only from their defaults.
   orders: ["SELECT"],
@@ -167,6 +168,16 @@ describe("mm_app role", () => {
 
   test.each([
     ["contact_messages", ["status", "updated_at"]],
+    [
+      "designs",
+      [
+        "customer_id",
+        "edit_settings",
+        "guest_session_id",
+        "product_template_id",
+        "updated_at",
+      ],
+    ],
     [
       "orders",
       ["canvaschamp_ref", "carrier", "status", "tracking_number", "updated_at"],
