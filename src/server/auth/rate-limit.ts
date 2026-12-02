@@ -87,11 +87,21 @@ export function createEmailSignInLimiter({
 }
 
 /**
- * The client address set by the hosting proxy (Vercel overwrites
- * x-forwarded-for), or null when no valid address is present.
+ * The client address added by the hosting proxy, never a hop the client
+ * supplied, or null when no valid address is present.
  */
 export function clientIp(headers: Headers): string | null {
-  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const candidate = forwarded || headers.get("x-real-ip")?.trim() || "";
-  return isIP(candidate) ? candidate : null;
+  // Vercel overwrites x-vercel-forwarded-for with the single client address.
+  // Otherwise the proxy appends the peer it saw to x-forwarded-for, so only
+  // the last hop is trustworthy: earlier hops are whatever the client sent.
+  // Whichever header is chosen is validated alone; an invalid value never
+  // falls through to a header the client could have set.
+  const vercel = headers.get("x-vercel-forwarded-for")?.trim();
+  const forwarded = headers.get("x-forwarded-for");
+  const candidate = vercel
+    ? vercel
+    : forwarded !== null
+      ? forwarded.split(",").pop()?.trim()
+      : headers.get("x-real-ip")?.trim();
+  return candidate && isIP(candidate) ? candidate : null;
 }

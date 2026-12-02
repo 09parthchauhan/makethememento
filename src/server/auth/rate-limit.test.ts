@@ -99,13 +99,42 @@ describe("email sign-in rate limit", () => {
 });
 
 describe("clientIp", () => {
-  test("uses the first x-forwarded-for address", () => {
+  test("prefers the hosting proxy's x-vercel-forwarded-for over any chain", () => {
     expect(
-      clientIp(new Headers({ "x-forwarded-for": "203.0.113.7, 198.51.100.1" })),
+      clientIp(
+        new Headers({
+          "x-vercel-forwarded-for": "203.0.113.7",
+          "x-forwarded-for": "192.0.2.66, 198.51.100.1",
+          "x-real-ip": "192.0.2.67",
+        }),
+      ),
     ).toBe("203.0.113.7");
   });
 
-  test("falls back to x-real-ip", () => {
+  test("uses the last x-forwarded-for hop, which the proxy appended", () => {
+    expect(
+      clientIp(new Headers({ "x-forwarded-for": "203.0.113.7, 198.51.100.1" })),
+    ).toBe("198.51.100.1");
+  });
+
+  test("ignores addresses a client prepends to a forwarded chain", () => {
+    const chain = (spoofed: string) =>
+      clientIp(
+        new Headers({
+          "x-forwarded-for": `${spoofed}, ${spoofed}, 198.51.100.9`,
+        }),
+      );
+    expect(chain("192.0.2.1")).toBe("198.51.100.9");
+    expect(chain("192.0.2.2")).toBe("198.51.100.9");
+  });
+
+  test("accepts a single address and trims whitespace", () => {
+    expect(
+      clientIp(new Headers({ "x-forwarded-for": "  2001:db8::1  " })),
+    ).toBe("2001:db8::1");
+  });
+
+  test("falls back to x-real-ip only when no forwarded header exists", () => {
     expect(clientIp(new Headers({ "x-real-ip": "2001:db8::1" }))).toBe(
       "2001:db8::1",
     );
@@ -115,6 +144,21 @@ describe("clientIp", () => {
     [{}],
     [{ "x-forwarded-for": "not-an-ip" }],
     [{ "x-real-ip": "" }],
+    [{ "x-vercel-forwarded-for": "not-an-ip" }],
+    // A malformed last hop is never replaced by an earlier, client-supplied one.
+    [{ "x-forwarded-for": "203.0.113.7, not-an-ip" }],
+    [{ "x-forwarded-for": "203.0.113.7, " }],
+    [{ "x-forwarded-for": "203.0.113.7,," }],
+    [{ "x-forwarded-for": "203.0.113.7:8080" }],
+    [{ "x-forwarded-for": "203.0.113.7 198.51.100.1" }],
+    [{ "x-forwarded-for": "203.0.113.7, ", "x-real-ip": "192.0.2.67" }],
+    // An invalid proxy header does not fall through to spoofable ones.
+    [
+      {
+        "x-vercel-forwarded-for": "not-an-ip",
+        "x-forwarded-for": "203.0.113.7",
+      },
+    ],
   ])("returns null without a valid address (%j)", (headers) => {
     expect(clientIp(new Headers(headers))).toBeNull();
   });
