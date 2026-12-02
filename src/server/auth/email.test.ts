@@ -59,6 +59,38 @@ describe("sign-in email", () => {
   });
 
   test.each([
+    ["CR", `someone@example.test\rBcc: other@example.test`],
+    ["LF", `someone@example.test\nBcc: other@example.test`],
+    ["CRLF", `someone@example.test\r\nBcc: other@example.test`],
+    ["a trailing CR", "someone@example.test\r"],
+    ["a trailing LF", "someone@example.test\n"],
+    ["a leading CRLF", "\r\nsomeone@example.test"],
+  ])(
+    "refuses a recipient containing %s before calling the provider",
+    async (_label, identifier) => {
+      const { emails } = fakeEmails();
+      const failure = await createSignInEmailSender({ emails, from: FROM })({
+        identifier,
+        url: LINK,
+      }).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(SignInEmailError);
+      expect(emails.send).not.toHaveBeenCalled();
+      expect(String(failure)).not.toContain("someone");
+      expect(String(failure)).not.toContain("other@example");
+    },
+  );
+
+  test("still sends to an ordinary recipient", async () => {
+    const { emails } = fakeEmails();
+    await createSignInEmailSender({ emails, from: FROM })({
+      identifier: ADDRESS,
+      url: LINK,
+    });
+    expect(emails.send).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
     [
       "an error result",
       {

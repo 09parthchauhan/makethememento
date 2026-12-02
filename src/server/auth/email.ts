@@ -51,6 +51,9 @@ export function createSignInEmailSender({
     identifier: string;
     url: string;
   }): Promise<void> {
+    // A line break in the recipient could add mail headers (for example Bcc)
+    // downstream, so refuse it before anything reaches the provider.
+    if (/[\r\n]/.test(identifier)) throw new SignInEmailError();
     const link = escapeHtml(url);
     let failed: boolean;
     try {
