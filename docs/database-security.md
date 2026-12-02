@@ -17,6 +17,27 @@ gets membership by hand (`grant mm_app to <login_role>`); no login role or
 password is stored in this repository. The application must never connect as
 the owner.
 
+### Runtime role gate
+
+`withDbActor()` enforces this on every transaction, before actor settings or
+any application query run (`src/server/db/role.ts`). It reads the effective
+role (`current_user`) from `pg_roles` and `pg_has_role(current_user, 'mm_app',
+'USAGE')` and refuses the transaction with `DatabaseRoleError` ("Database role
+is not permitted.") when the role:
+
+- is a superuser or has BYPASSRLS, which would skip row-level security;
+- cannot use `mm_app`'s privileges (not a member, or a member without
+  INHERIT), so `mm_app` policies and grants would not apply.
+
+A failing check query or any unexpected result is also refused, and the error
+never repeats database output. There is no environment switch to skip the
+check. Nothing connects at import time, so offline builds are unaffected.
+Integration fixtures connect as the owner and `set local role mm_app` inside
+each transaction, which satisfies the same check. The gate inspects the
+effective role only: a superuser login that switches role at session level
+could still `reset role` from raw SQL, so production `DATABASE_URL` must name
+the dedicated non-superuser login role itself.
+
 Supabase's `anon` and `authenticated` roles are revoked from every table and
 sequence, including default grants, so the Data API cannot reach the schema.
 
@@ -60,6 +81,13 @@ Actor summary:
 - **system**: background jobs, the verified webhook and the Auth.js adapter.
   Records payments and webhook events, confirms orders, manages Auth.js
   tables. Cannot create products or pose as staff in status history.
+  Authentication also uses it: the Auth.js adapter and the sign-in flag lookup
+  (`loadSignInFlags`) run as `system`, and the request guards in
+  `src/server/auth/guards.ts` load the session as `system` before returning
+  a narrower customer, staff or admin actor for the actual work. Staff and
+  admin roles resolve only from an enabled `admin_users` row whose email
+  matches the customer's (ignoring case) and whose `customer_id`, when set,
+  is that customer; a linked Google account grants no role by itself.
 
 ## Grants worth knowing
 
@@ -79,8 +107,15 @@ Actor summary:
   `status` and `updated_at`.
 - `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
   never readable through `mm_app`. (Column grants are per role, not per
-  actor, so this applies to the system actor too; Phase 6 adds a dedicated
-  enrolment and verification path for two-factor setup.)
+  actor, so this applies to the system actor too; a dedicated enrolment and
+  verification path for two-factor setup must exist before admin routes ship,
+  as the Phase 5 shipping prerequisite in `ROADMAP.md`.)
+- `designs`: SELECT, INSERT and DELETE, but UPDATE only on `customer_id`,
+  `guest_session_id`, `product_template_id`, `edit_settings` and
+  `updated_at` (migration `0003_designs_update_columns.sql`). The original,
+  preview and print file keys, `product_size_id`, `id` and `created_at` are
+  fixed at creation for every actor, including the system, so a design can
+  never be repointed at another design's storage objects.
 - `order_items`, `order_status_history`, `order_notes`: SELECT and INSERT
   only. History and notes are never updated or deleted.
 - DELETE exists only on `accounts`, `sessions`, `verification_tokens`,

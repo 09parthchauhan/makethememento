@@ -3,7 +3,22 @@ import "server-only";
 import { z } from "zod";
 
 const required = z.string().refine((value) => value.trim().length > 0);
+// Signs and encrypts Auth.js values and keys the rate-limit HMACs, so it must
+// be long and random. Surrounding whitespace does not count toward the minimum.
+const AUTH_SECRET_MIN_LENGTH = 32;
+const authSecret = z
+  .string()
+  .refine((value) => value.trim().length >= AUTH_SECRET_MIN_LENGTH);
 const httpUrl = z.url({ protocol: /^https?$/ });
+const emailAddress = z.email();
+// A bare address or "Name <address>". Line breaks are refused outright so the
+// value can never add extra mail headers.
+const emailSender = z.string().refine((value) => {
+  if (/[\r\n]/.test(value)) return false;
+  const named = /^[^<>]+ <([^<>]+)>$/.exec(value);
+  const address = named ? named[1] : value;
+  return address !== undefined && emailAddress.safeParse(address).success;
+});
 
 export const serverEnvSchema = z.object({
   DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
@@ -13,24 +28,41 @@ export const serverEnvSchema = z.object({
   RAZORPAY_KEY_SECRET: required,
   RAZORPAY_WEBHOOK_SECRET: required,
   EMAIL_API_KEY: required,
-  AUTH_SECRET: required,
+  AUTH_SECRET: authSecret,
   APP_URL: httpUrl,
   SENTRY_DSN: httpUrl,
   INNGEST_EVENT_KEY: required,
   INNGEST_SIGNING_KEY: required,
   UPSTASH_REDIS_REST_URL: httpUrl,
   UPSTASH_REDIS_REST_TOKEN: required,
+  AUTH_GOOGLE_ID: required,
+  AUTH_GOOGLE_SECRET: required,
+  EMAIL_FROM: emailSender,
 });
+
+// Production serves customers over HTTPS only: APP_URL pins Auth.js callback
+// and email-link URLs and decides whether session cookies are Secure.
+// Development and tests may keep using plain-HTTP localhost.
+function isPlainHttpInProduction(input: Record<string, unknown>): boolean {
+  if (input.NODE_ENV !== "production") return false;
+  if (typeof input.APP_URL !== "string") return false;
+  return (
+    URL.canParse(input.APP_URL) && new URL(input.APP_URL).protocol === "http:"
+  );
+}
 
 export function validateServerEnv(input: Record<string, unknown>) {
   const result = serverEnvSchema.safeParse(input);
-  if (!result.success) {
-    // Zod issues can contain raw input. Report names only, never issue objects.
-    const names = [
-      ...new Set(result.error.issues.map((issue) => String(issue.path[0]))),
-    ];
+  // Zod issues can contain raw input. Report names only, never issue objects.
+  const names = new Set(
+    result.success
+      ? []
+      : result.error.issues.map((issue) => String(issue.path[0])),
+  );
+  if (isPlainHttpInProduction(input)) names.add("APP_URL");
+  if (!result.success || names.size > 0) {
     throw new Error(
-      `Invalid server environment variables: ${names.join(", ")}`,
+      `Invalid server environment variables: ${[...names].join(", ")}`,
     );
   }
   return Object.freeze(result.data);

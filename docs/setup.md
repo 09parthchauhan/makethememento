@@ -2,19 +2,23 @@
 
 ## Scope
 
-This is scaffolding, not Phase 1. The only page identifies the repository as a
-scaffold. Feature directories and an empty Drizzle schema reserve the requested
-layout without adding tables, APIs, auth behavior, products, or jobs.
+The initial setup established scaffolding without tables, APIs, auth behavior,
+products, or jobs. The only page still identifies the repository as a scaffold.
+Approved foundation additions are listed below; product features remain deferred.
 
-All requested stack packages are present. They are not connected to accounts:
-Supabase, Auth.js, Razorpay, Resend, Inngest, Upstash, and Sentry integration is
-deferred. Konva has no customizer implementation. No storage buckets have been
-created, no payment or email requests sent, and no live database migrated.
+All requested stack packages are present. Setup did not connect them to live
+accounts. Konva has no customizer implementation. No storage buckets have been
+created, no payment requests sent, and no live database migrated in this work.
 Phase 1a added the approved `postgres` driver, the Drizzle schema, reviewed
 migrations, row-level security and the database access layer described in
 [`docs/database-security.md`](database-security.md); migrations have run only
-against the disposable integration-test database. An Auth.js adapter still
-requires explicit approval before adding dependencies.
+against the disposable integration-test database. Phase 1b (auth part) added
+sign-in on top of that schema with the already-installed next-auth package;
+no new dependency was needed. See "Sign-in flow" below.
+Phase 1b (storage part) adds shared bucket definitions, a server-only RLS-gated
+signed-link service, and an opt-in provisioning script. No storage provisioning
+or Supabase request was run. See [storage boundaries](storage.md) for the service
+contract, access limits, safe errors, and operational requirements.
 
 ## Runtime and commands
 
@@ -57,8 +61,10 @@ and required checks must be configured in GitHub after a remote exists.
 
 ## Environment boundaries
 
-`.env.example` lists exactly the 14 architecture variables, with empty values,
-plus `TEST_DATABASE_URL` for integration tests, which the application never reads.
+`.env.example` lists exactly the 14 architecture variables plus the 3 approved
+Phase 1b additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`),
+all with empty values, and `TEST_DATABASE_URL` for integration tests, which the
+application never reads.
 All are server-only. `src/lib/env.ts` imports `server-only`, uses Zod, rejects
 missing/blank values and malformed URLs, and reports invalid names without raw
 input. Instrumentation imports it during server initialization and exits 1 on
@@ -67,13 +73,85 @@ failure. Next.js can otherwise log a hook error but retain a listening process.
 does not define any public variables. No `NEXT_PUBLIC_` variables were invented.
 
 The user approved fake, process-local configuration for offline verification.
-`scripts/verification-env.mjs` replaces all 14 app variables only in its child
+`scripts/verification-env.mjs` replaces all 17 app variables only in its child
 process. `.invalid` hosts and non-secret markers cannot configure real services.
 There is no production fallback and no env-validation skip switch.
+Validation requires `AUTH_SECRET` of at least 32 characters and, when
+`NODE_ENV` is `production` (`next build`, `next start`), an `https:` `APP_URL`;
+local development and tests may keep plain-HTTP localhost. The helper therefore
+uses the never-contacted `https://store.invalid` for `APP_URL`; the verification
+server still listens on loopback.
 Never run deployment or real integration commands through this helper.
 
 Development, staging, and live still need separate databases, buckets, accounts,
 and credentials. Never send real credentials through prompts.
+
+### Storage configuration and provisioning
+
+Storage uses the existing `STORAGE_URL` and `STORAGE_KEY`; no new variable or
+dependency is required. Use the Supabase project base URL and a privileged
+server-only storage key, never a public/browser variable. The application
+validates these through `src/lib/env.ts`. Tests inject fake storage clients.
+
+`scripts/setup-storage.mjs` imports the same four-bucket list as the application.
+It reads only exported shell storage variables, never `.env` files. It refuses
+without `--confirm` and refuses `.invalid` hosts before creating a client.
+A confirmed run creates missing buckets and fixes incorrect visibility without
+rewriting correct buckets. It prints only bucket names and actions, never keys.
+
+Do not run the setup CLI or contact Supabase without separate approval for the
+selected environment. For the approved command and failure/retry behavior, see
+[storage provisioning](storage.md#provisioning-explicit-operator-approval-required).
+Only `product-images` is public; all three customer/design buckets must remain
+private. No storage upload routes or permissive object policies are introduced.
+
+## Sign-in flow
+
+Phase 1b's auth part lives in `src/server/auth` behind `/api/auth/*` (Auth.js v4,
+already an approved dependency; the adapter is written in-repo against the Phase 1a
+tables). Sessions are database rows holding only the SHA-256 hash of the cookie
+token; OAuth tokens are never stored. All adapter and guard queries run through
+`withDbActor`.
+
+- **Customers** sign in with Google or a single-use email link (15 minutes, sent
+  through Resend). Link requests are rate limited per email (5/hour) and per IP
+  (20/hour) through Upstash sliding windows; the Redis keys are HMACs, so neither
+  addresses nor IPs are stored there. Limiter failures refuse the request.
+- **Google may link to an existing customer** only when Google reports the email as
+  verified and it equals the customer's email. Email-link sign-in never links
+  accounts. Auth.js links a new Google account to the customer behind the session
+  cookie, so the `signIn` callback also resolves that cookie (hashed-token lookup,
+  database-time expiry, no `getServerSession`) and refuses when that customer's
+  email differs from the verified Google email. Auth.js's `SessionStore` joins
+  every cookie whose name starts with the session cookie name (chunks and any
+  other suffix). `readSessionToken` in `src/server/auth/session-cookie.ts`
+  mirrors that logic rather than calling it, and `session-cookie.test.ts` checks
+  parity against the pinned `SessionStore`, so chunked or oddly suffixed cookies
+  cannot hide a session from this check; re-verify when upgrading `next-auth`.
+  A missing, malformed, unknown or
+  expired cookie counts as no session and signs in normally; the adapter's
+  `getSessionAndUser` returns no session for the same cases, because Auth.js does
+  not check expiry before linking. A failed lookup refuses the sign-in.
+- **Staff and admins sign in with Google only.** A role exists only while an
+  enabled `admin_users` row matches the customer's email. Emails present in
+  `admin_users` (enabled or not) and deleted customers get no email link; the
+  response looks the same as for everyone else, and arrives after a random
+  250–750 ms delay (`src/server/auth/suppressed-delay.ts`) so it is not obviously
+  faster than a real send. This narrows the timing gap; it is not a
+  constant-time guarantee. Staff and admin sessions end at
+  most 12 hours after sign-in and die when they predate the admin_users row, so a
+  role change requires a fresh Google sign-in. Two-factor columns are schema-ready;
+  guards report `twoFactorVerified` without enforcing it yet. Enrolment and a
+  `requireStaffOrAdmin` that refuses `twoFactorVerified === false` are a shipping
+  prerequisite before any admin route ships (Phase 5 in `ROADMAP.md`).
+- **Guests** get a 30-day HttpOnly `__Host-mm_guest` cookie (`mm_guest` on plain
+  http) holding a 256-bit token; only its hash reaches the database.
+- `NEXTAUTH_URL` is pinned to `APP_URL` at startup so callback and email links
+  never follow the Host header. The guards in `src/server/auth/guards.ts`
+  (`requireCustomer`, `requireStaffOrAdmin`, `requireAdmin`) throw
+  `UnauthenticatedError` (401) or `ForbiddenError` (403) and do not extend
+  sessions. One known header gap: the CSP `form-action 'self'` blocks a plain
+  HTML form posting to Google; client-side `signIn()` fetches are unaffected.
 
 ## Security headers
 
@@ -133,10 +211,11 @@ Playwright is configured without recording sensitive artifacts. Its future
 test-payment journey must include failure, replay, and authorization cases.
 
 After building with the fake configuration, run `node scripts/verify-startup.mjs`.
-It starts fresh loopback-only Next.js processes, checks all 14 missing-variable
+It starts fresh loopback-only Next.js processes, checks all 17 missing-variable
 cases, development startup failure, production responses, nonce uniqueness and
-spoofing protection, framework script nonces, headers on HTML/static assets, and
-the absence of a product API. It refuses to run if local `.env` files exist:
+spoofing protection, framework script nonces, headers on HTML/static assets,
+the auth endpoints (providers list, anonymous session, CSRF refusal), and the
+absence of a product API. It refuses to run if local `.env` files exist:
 use a clean checkout rather than moving or deleting user configuration.
 It never uses real service credentials.
 An empty Playwright check can use.
@@ -145,8 +224,14 @@ and server startup but no browser journey.
 
 No database migration is run during setup verification. Test Drizzle generation
 only against the empty schema and a temporary output directory.
-Live service connectivity, browser e2e flows, RLS, two-factor admin login,
+Live service connectivity, browser e2e flows, live RLS, two-factor admin login,
 USD enablement, monitoring, restore tests, and deployment remain unverified.
+The Phase 1b storage tests additionally verify local database RLS using a fake
+storage provider, including cross-owner refusal and staff-only print links.
+That local verification does not establish live Supabase ACLs or real signed-URL
+expiry; those still need a separately approved provider check. Unknown designs
+and expired designs removed by cleanup return the same safe typed error; there
+is no design-expiry column or retention job in this scope.
 
 Preserve the open questions in `architecture.md`: print specifications, edge
 mode, upload limits and resolution policy, proof approval, shipping/tax, account

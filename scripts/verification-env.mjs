@@ -14,12 +14,17 @@ export const verificationEnv = Object.freeze({
   RAZORPAY_WEBHOOK_SECRET: "verification-only-webhook-secret",
   EMAIL_API_KEY: "verification-only-email",
   AUTH_SECRET: "verification-only-auth-not-a-real-secret",
-  APP_URL: "http://127.0.0.1:3000",
+  // Production validation requires HTTPS. This `.invalid` host is never
+  // contacted: the verification server itself still listens on loopback.
+  APP_URL: "https://store.invalid",
   SENTRY_DSN: "https://verification@monitoring.invalid/1",
   INNGEST_EVENT_KEY: "verification-only-event",
   INNGEST_SIGNING_KEY: "verification-only-signing",
   UPSTASH_REDIS_REST_URL: "https://redis.invalid",
   UPSTASH_REDIS_REST_TOKEN: "verification-only-redis",
+  AUTH_GOOGLE_ID: "verification-only-google-id",
+  AUTH_GOOGLE_SECRET: "verification-only-google-secret",
+  EMAIL_FROM: "Verification <no-reply@email.invalid>",
 });
 
 if (

@@ -86,7 +86,7 @@ for (const missing of [null, ...names]) {
   }
 }
 console.log(
-  "PASS: production startup exits 1 for all missing configuration and each of 14 omitted variables.",
+  `PASS: production startup exits 1 for all missing configuration and each of ${names.length} omitted variables.`,
 );
 
 const dev = await launch("dev", {});
@@ -146,6 +146,37 @@ try {
   });
   assert.equal(notFound.status, 404, "Product APIs must remain unimplemented");
   assert.equal(notFound.headers.get("x-frame-options"), "DENY");
+  const providers = await fetch(`${url}/api/auth/providers`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(providers.status, 200);
+  assert.deepEqual(Object.keys(await providers.json()).sort(), [
+    "email",
+    "google",
+  ]);
+  const anonymous = await fetch(`${url}/api/auth/session`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(anonymous.status, 200);
+  assert.deepEqual(await anonymous.json(), {});
+  const anonymousCookies = anonymous.headers.get("set-cookie") ?? "";
+  assert.ok(
+    !anonymousCookies.includes("next-auth.session-token="),
+    "An anonymous request must not receive a session cookie",
+  );
+  const forged = await fetch(`${url}/api/auth/signin/email`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ email: "someone@example.test" }),
+    redirect: "manual",
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(forged.status, 302);
+  assert.match(
+    forged.headers.get("location") ?? "",
+    /\/api\/auth\/signin\?csrf=true$/,
+    "Email sign-in without a CSRF token must be refused",
+  );
   const assetPath = scripts
     .map((script) => script[1].match(/src="([^"]+)"/)?.[1])
     .find((path) => path?.startsWith("/_next/static/"));
@@ -158,7 +189,7 @@ try {
   assert.ok(asset.headers.get("content-security-policy"));
   assert.doesNotMatch(live.output(), /\bwarn(?:ing)?\b/i);
   console.log(
-    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, and absent API features.",
+    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, auth endpoints, and absent API features.",
   );
 } finally {
   await live.cleanup();

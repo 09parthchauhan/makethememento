@@ -6,6 +6,7 @@ import postgres from "postgres";
 import { env } from "@/lib/env";
 
 import { withActor, type DbActor } from "./actor";
+import { assertApplicationRole } from "./role";
 import * as schema from "./schema";
 
 function createDatabase(url: string) {
@@ -30,14 +31,30 @@ function database(): Database {
   return cache.__mmDatabase;
 }
 
+type AppDatabase = Pick<Database, "transaction">;
+
+// Every transaction proves its effective role before actor settings or the
+// caller's queries run. There is deliberately no switch to skip this.
+function roleCheckedDatabase(db: AppDatabase) {
+  return {
+    transaction<T>(fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
+      return db.transaction(async (tx) => {
+        await assertApplicationRole(tx);
+        return fn(tx);
+      });
+    },
+  };
+}
+
 /**
  * The only way application code reaches the database: a transaction whose
  * row-level security context is `actor`. DATABASE_URL must be a login role
- * that is a member of mm_app, never the owner used for migrations.
+ * that is a member of mm_app, never the owner used for migrations. A
+ * superuser, BYPASSRLS or non-mm_app role is refused with DatabaseRoleError.
  */
 export function withDbActor<T>(
   actor: DbActor,
   fn: (tx: DbTransaction) => Promise<T>,
 ): Promise<T> {
-  return withActor(database(), actor, fn);
+  return withActor(roleCheckedDatabase(database()), actor, fn);
 }

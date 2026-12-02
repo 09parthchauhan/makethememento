@@ -112,14 +112,21 @@ Client demo: place a test order on staging.
 
 **Frontend:** `phase-5b-admin-orders-ui` (teammate): order history and detail, admin order list and detail, print-file download button, status controls, contact page.
 
-Done when: staff can take a paid order from Paid to Delivered with every step recorded; invalid status jumps are rejected (tested).
+**Shipping prerequisite (security):** no admin or staff route ships until both of these are true:
+
+- Two-factor enrolment and verification exist for admin and staff accounts, and are the only way a session gets `two_factor_verified_at`.
+- `requireStaffOrAdmin` (and so `requireAdmin`) refuses a session whose `twoFactorVerified` is `false`. Today the guard only reports the flag; it does not enforce it. Tests must cover refusal of an unverified session and acceptance of a verified one.
+
+This covers every route that uses those guards, including the Phase 2a admin product APIs if they are reachable by real users before Phase 5.
+
+Done when: staff can take a paid order from Paid to Delivered with every step recorded; invalid status jumps are rejected (tested); the shipping prerequisite above is met.
 Client demo: fulfil a test order as the employee would.
 
 ---
 
 ## Phase 6: Hardening and review (both)
 
-- Security headers, dependency audit, secret scanning, 2FA enrolment for admin accounts
+- Security headers, dependency audit, secret scanning, and a final check that two-factor enforcement covers every admin and staff route (enrolment and enforcement themselves are the Phase 5 shipping prerequisite, not deferred to this phase)
 - Authorization review of every route; rate limits on login, upload and contact
 - Privacy policy, terms, shipping and returns pages (teammate builds, client supplies text); photo retention and delete-on-request; webhook payload purge after 90 days
 - Sentry without personal data, uptime checks, backups and one restore test
