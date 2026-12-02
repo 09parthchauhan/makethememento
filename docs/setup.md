@@ -2,20 +2,23 @@
 
 ## Scope
 
-This is scaffolding, not Phase 1. The only page identifies the repository as a
-scaffold. Feature directories and an empty Drizzle schema reserve the requested
-layout without adding tables, APIs, auth behavior, products, or jobs.
+The initial setup established scaffolding without tables, APIs, auth behavior,
+products, or jobs. The only page still identifies the repository as a scaffold.
+Approved foundation additions are listed below; product features remain deferred.
 
-All requested stack packages are present. They are not connected to accounts:
-Supabase, Auth.js, Razorpay, Resend, Inngest, Upstash, and Sentry integration is
-deferred. Konva has no customizer implementation. No storage buckets have been
-created, no payment or email requests sent, and no live database migrated.
+All requested stack packages are present. Setup did not connect them to live
+accounts. Konva has no customizer implementation. No storage buckets have been
+created, no payment requests sent, and no live database migrated in this work.
 Phase 1a added the approved `postgres` driver, the Drizzle schema, reviewed
 migrations, row-level security and the database access layer described in
 [`docs/database-security.md`](database-security.md); migrations have run only
 against the disposable integration-test database. Phase 1b (auth part) added
 sign-in on top of that schema with the already-installed next-auth package;
 no new dependency was needed. See "Sign-in flow" below.
+Phase 1b (storage part) adds shared bucket definitions, a server-only RLS-gated
+signed-link service, and an opt-in provisioning script. No storage provisioning
+or Supabase request was run. See [storage boundaries](storage.md) for the service
+contract, access limits, safe errors, and operational requirements.
 
 ## Runtime and commands
 
@@ -77,6 +80,25 @@ Never run deployment or real integration commands through this helper.
 
 Development, staging, and live still need separate databases, buckets, accounts,
 and credentials. Never send real credentials through prompts.
+
+### Storage configuration and provisioning
+
+Storage uses the existing `STORAGE_URL` and `STORAGE_KEY`; no new variable or
+dependency is required. Use the Supabase project base URL and a privileged
+server-only storage key, never a public/browser variable. The application
+validates these through `src/lib/env.ts`. Tests inject fake storage clients.
+
+`scripts/setup-storage.mjs` imports the same four-bucket list as the application.
+It reads only exported shell storage variables, never `.env` files. It refuses
+without `--confirm` and refuses `.invalid` hosts before creating a client.
+A confirmed run creates missing buckets and fixes incorrect visibility without
+rewriting correct buckets. It prints only bucket names and actions, never keys.
+
+Do not run the setup CLI or contact Supabase without separate approval for the
+selected environment. For the approved command and failure/retry behavior, see
+[storage provisioning](storage.md#provisioning-explicit-operator-approval-required).
+Only `product-images` is public; all three customer/design buckets must remain
+private. No storage upload routes or permissive object policies are introduced.
 
 ## Sign-in flow
 
@@ -180,8 +202,14 @@ and server startup but no browser journey.
 
 No database migration is run during setup verification. Test Drizzle generation
 only against the empty schema and a temporary output directory.
-Live service connectivity, browser e2e flows, RLS, two-factor admin login,
+Live service connectivity, browser e2e flows, live RLS, two-factor admin login,
 USD enablement, monitoring, restore tests, and deployment remain unverified.
+The Phase 1b storage tests additionally verify local database RLS using a fake
+storage provider, including cross-owner refusal and staff-only print links.
+That local verification does not establish live Supabase ACLs or real signed-URL
+expiry; those still need a separately approved provider check. Unknown designs
+and expired designs removed by cleanup return the same safe typed error; there
+is no design-expiry column or retention job in this scope.
 
 Preserve the open questions in `architecture.md`: print specifications, edge
 mode, upload limits and resolution policy, proof approval, shipping/tax, account
