@@ -17,8 +17,12 @@ import {
 } from "@/server/db/schema";
 
 import { AuthDataError } from "./errors";
-import { cappedSessionExpiry, loadSessionContext } from "./session-store";
-import { hashToken } from "./tokens";
+import {
+  cappedSessionExpiry,
+  isSessionLive,
+  loadSessionContext,
+} from "./session-store";
+import { hashToken, isGeneratedToken } from "./tokens";
 
 /** Runs `fn` in a transaction as the system actor. */
 export type SystemRunner = <T>(
@@ -186,12 +190,18 @@ export function createAuthAdapter(run: SystemRunner) {
       });
     },
 
+    /**
+     * Auth.js's OAuth callback links a Google account to whoever this returns
+     * without checking expiry itself, so malformed, unknown, expired and
+     * deleted-customer sessions must all come back as no session.
+     */
     getSessionAndUser(
       sessionToken: string,
     ): Promise<{ session: AdapterSession; user: AdapterUser } | null> {
+      if (!isGeneratedToken(sessionToken)) return Promise.resolve(null);
       return run(async (tx) => {
         const context = await loadSessionContext(tx, hashToken(sessionToken));
-        if (!context) return null;
+        if (!context || !isSessionLive(context)) return null;
         return {
           session: {
             sessionToken,

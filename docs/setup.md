@@ -114,7 +114,16 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
   addresses nor IPs are stored there. Limiter failures refuse the request.
 - **Google may link to an existing customer** only when Google reports the email as
   verified and it equals the customer's email. Email-link sign-in never links
-  accounts.
+  accounts. Auth.js links a new Google account to the customer behind the session
+  cookie, so the `signIn` callback also resolves that cookie (hashed-token lookup,
+  database-time expiry, no `getServerSession`; the token is read through Auth.js's
+  own `SessionStore`, which joins every cookie whose name starts with the session
+  cookie name, so chunked or oddly suffixed cookies cannot hide a session from
+  this check) and refuses when that customer's
+  email differs from the verified Google email. A missing, malformed, unknown or
+  expired cookie counts as no session and signs in normally; the adapter's
+  `getSessionAndUser` returns no session for the same cases, because Auth.js does
+  not check expiry before linking. A failed lookup refuses the sign-in.
 - **Staff and admins sign in with Google only.** A role exists only while an
   enabled `admin_users` row matches the customer's email. Emails present in
   `admin_users` (enabled or not) and deleted customers get no email link; the

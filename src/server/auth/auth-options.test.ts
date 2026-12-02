@@ -32,6 +32,7 @@ function deps(overrides: Partial<AuthOptionsDeps> = {}): AuthOptionsDeps {
       adminEmail: false,
       deletedCustomer: false,
     })),
+    activeSessionEmail: vi.fn(async () => null),
     ...overrides,
   };
 }
@@ -179,6 +180,73 @@ describe("auth options: Google sign-in", () => {
         profile: googleProfile({ email: "personal@example.test" }),
       }),
     ).resolves.toBe(false);
+  });
+
+  // In Auth.js v4's OAuth callback, `user` is the normalized Google profile
+  // (id is Google's subject) unless this Google account is already linked.
+  // It is never the customer behind the session cookie, so the session
+  // customer must come from `activeSessionEmail`.
+  describe("linking while a session cookie is present", () => {
+    const unlinkedGoogleUser = (email = "Someone@Example.Test"): User => ({
+      id: "google-subject-1",
+      email,
+    });
+    const attempt = (d: AuthOptionsDeps, googleEmail?: string) =>
+      signIn(d, {
+        user: unlinkedGoogleUser(googleEmail),
+        account: googleAccount,
+        profile: googleProfile(googleEmail ? { email: googleEmail } : {}),
+      });
+
+    test("without a session, signs in as before and links nothing else", async () => {
+      const d = deps({ activeSessionEmail: vi.fn(async () => null) });
+      await expect(attempt(d)).resolves.toBe(true);
+      expect(d.activeSessionEmail).toHaveBeenCalledTimes(1);
+    });
+
+    test("allows linking when the signed-in customer has the same email, ignoring case", async () => {
+      const d = deps({
+        activeSessionEmail: vi.fn(async () => "SOMEONE@example.test"),
+      });
+      await expect(attempt(d)).resolves.toBe(true);
+    });
+
+    test("refuses a verified Google email that differs from the signed-in customer", async () => {
+      const d = deps({
+        activeSessionEmail: vi.fn(async () => "victim@example.test"),
+      });
+      await expect(attempt(d, "attacker@example.test")).resolves.toBe(false);
+      expect(d.signInFlags).not.toHaveBeenCalled();
+    });
+
+    test("refuses when the session lookup fails, without leaking details", async () => {
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      const d = deps({
+        activeSessionEmail: vi.fn(async () => {
+          throw new Error("lookup failed for victim@example.test");
+        }),
+      });
+      await expect(attempt(d)).resolves.toBe(false);
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain("victim");
+    });
+
+    test("does not consult the session for refused Google profiles", async () => {
+      const d = deps();
+      await expect(
+        signIn(d, {
+          user: unlinkedGoogleUser(),
+          account: googleAccount,
+          profile: googleProfile({ email_verified: false }),
+        }),
+      ).resolves.toBe(false);
+      expect(d.activeSessionEmail).not.toHaveBeenCalled();
+    });
+
+    test("does not consult the session for email-link sign-in", async () => {
+      const d = deps();
+      await signIn(d, { user: person(), account: emailAccount });
+      expect(d.activeSessionEmail).not.toHaveBeenCalled();
+    });
   });
 
   test("refuses a deleted customer", async () => {

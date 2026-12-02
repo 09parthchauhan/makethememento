@@ -55,6 +55,18 @@ export type SessionContext = {
 };
 
 /**
+ * True while the session has not expired, by database time. Every consumer
+ * of a looked-up session shares this rule so an expired cookie is never
+ * treated as a signed-in customer.
+ */
+export function isSessionLive(context: {
+  session: { expires: Date };
+  now: Date;
+}): boolean {
+  return context.session.expires > context.now;
+}
+
+/**
  * Loads a session by token hash with its customer and any active admin role,
  * in one query. Expired sessions are returned (callers decide); sessions of
  * deleted customers are not. Must run as the system actor.

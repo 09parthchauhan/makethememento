@@ -1,20 +1,22 @@
 import "server-only";
 
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { Resend } from "resend";
 
 import { env } from "@/lib/env";
 import { withDbActor, type DbTransaction } from "@/server/db/client";
 
 import { createAuthAdapter } from "./adapter";
-import { createAuthOptions } from "./auth-options";
+import { createAuthOptions, sessionCookieName } from "./auth-options";
 import { createSignInEmailSender } from "./email";
 import {
   clientIp,
   createEmailSignInLimiter,
   createUpstashLimiters,
 } from "./rate-limit";
-import { loadSignInFlags } from "./session-store";
+import { readSessionToken } from "./session-cookie";
+import { createActiveSessionEmail } from "./session-email";
+import { loadSessionContext, loadSignInFlags } from "./session-store";
 
 // Without NEXTAUTH_URL, Auth.js v4 builds callback and email-link URLs from
 // the request's Host header. Pinning it to APP_URL keeps links on our origin.
@@ -57,4 +59,16 @@ export const authOptions = createAuthOptions({
   },
   requestIp: async () => clientIp(await headers()),
   signInFlags: (email) => runAsSystem((tx) => loadSignInFlags(tx, email)),
+  // Reads the cookie and the database directly; never getServerSession, which
+  // would re-enter these options.
+  activeSessionEmail: createActiveSessionEmail({
+    // Resolved exactly as Auth.js does, chunks included, so the token checked
+    // here is the one the framework would link to.
+    readCookie: async () =>
+      readSessionToken(
+        (await cookies()).getAll(),
+        sessionCookieName(env.APP_URL),
+      ),
+    load: (tokenHash) => runAsSystem((tx) => loadSessionContext(tx, tokenHash)),
+  }),
 });

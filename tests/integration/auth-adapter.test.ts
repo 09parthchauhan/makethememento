@@ -279,6 +279,19 @@ describe("auth adapter: sessions", () => {
     });
   });
 
+  test("returns no session once it has expired, so Auth.js cannot link to it", async () => {
+    await asSystem(async (adapter) => {
+      const user = await newCustomer(adapter, "expired@example.test");
+      const token = generateToken();
+      await adapter.createSession({
+        sessionToken: token,
+        userId: user.id,
+        expires: new Date(Date.now() - 1000),
+      });
+      expect(await adapter.getSessionAndUser(token)).toBeNull();
+    });
+  });
+
   test("returns no session for a deleted customer", async () => {
     await asSystem(async (adapter, tx) => {
       const user = await newCustomer(adapter, "deleted@example.test");

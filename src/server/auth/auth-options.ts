@@ -33,6 +33,12 @@ export type AuthOptionsDeps = {
   }) => Promise<EmailSignInLimitResult>;
   requestIp: () => Promise<string | null>;
   signInFlags: (email: string) => Promise<SignInFlags>;
+  /**
+   * Email of the customer behind the request's Auth.js session cookie, or
+   * null when there is no live session (absent, malformed, unknown or expired
+   * cookie). Throws only when the lookup itself fails.
+   */
+  activeSessionEmail: () => Promise<string | null>;
 };
 
 function isSecure(appUrl: string): boolean {
@@ -120,9 +126,21 @@ export function createAuthOptions(deps: AuthOptionsDeps): AuthOptions {
               profile.email_verified === true;
             const googleEmail = profile?.email?.toLowerCase();
             if (!verified || !googleEmail) return false;
-            // Auth.js links a Google account to whoever is signed in, so a
-            // linked account with another address must not open this one.
+            // For an already linked Google account `user` is its customer.
+            // Otherwise it is only the normalized Google profile, so it says
+            // nothing about who is signed in.
             if (user.email?.toLowerCase() !== googleEmail) return false;
+            // Auth.js links an unlinked Google account to the customer behind
+            // the session cookie, whatever the Google email is. Refuse unless
+            // that customer has the verified Google email. No live session
+            // means a normal sign-in.
+            const sessionEmail = await deps.activeSessionEmail();
+            if (
+              sessionEmail !== null &&
+              sessionEmail.toLowerCase() !== googleEmail
+            ) {
+              return false;
+            }
             const flags = await deps.signInFlags(googleEmail);
             return !flags.deletedCustomer;
           }

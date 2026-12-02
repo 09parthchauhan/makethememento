@@ -126,6 +126,7 @@ function withAuth<T>(
       checkEmailSignIn: async () => "allowed",
       requestIp: async () => "203.0.113.7",
       signInFlags: (email) => loadSignInFlags(tx, email),
+      activeSessionEmail: async () => null,
       ...overrides,
     });
     return fn({
