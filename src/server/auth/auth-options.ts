@@ -5,6 +5,7 @@ import GoogleProvider from "next-auth/providers/google";
 
 import { EMAIL_LINK_MAX_AGE_SECONDS } from "./email";
 import type { EmailSignInLimitResult } from "./rate-limit";
+import { suppressedEmailDelay } from "./suppressed-delay";
 import { generateToken } from "./tokens";
 
 /** Customer sessions; staff and admin sessions are cut to 12 hours. */
@@ -159,9 +160,13 @@ export function createAuthOptions(deps: AuthOptionsDeps): AuthOptions {
                 return authUrl("error?error=EmailSignin");
               }
               const flags = await deps.signInFlags(address);
-              return flags.adminEmail || flags.deletedCustomer
-                ? verifyRequestUrl
-                : true;
+              if (flags.adminEmail || flags.deletedCustomer) {
+                // No email is sent, so answer no faster than a real send
+                // would (bounded jitter, not a constant-time guarantee).
+                await suppressedEmailDelay();
+                return verifyRequestUrl;
+              }
+              return true;
             }
             const flags = await deps.signInFlags(address);
             return !flags.adminEmail && !flags.deletedCustomer;

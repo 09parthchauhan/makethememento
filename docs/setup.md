@@ -132,7 +132,10 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
 - **Staff and admins sign in with Google only.** A role exists only while an
   enabled `admin_users` row matches the customer's email. Emails present in
   `admin_users` (enabled or not) and deleted customers get no email link; the
-  response looks the same as for everyone else. Staff and admin sessions end at
+  response looks the same as for everyone else, and arrives after a random
+  250–750 ms delay (`src/server/auth/suppressed-delay.ts`) so it is not obviously
+  faster than a real send. This narrows the timing gap; it is not a
+  constant-time guarantee. Staff and admin sessions end at
   most 12 hours after sign-in and die when they predate the admin_users row, so a
   role change requires a fresh Google sign-in. Two-factor columns are schema-ready;
   guards report `twoFactorVerified` without enforcing it yet.

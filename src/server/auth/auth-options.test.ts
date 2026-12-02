@@ -9,6 +9,10 @@ import {
 } from "./auth-options";
 import { createAuthAdapter } from "./adapter";
 import { EMAIL_LINK_MAX_AGE_SECONDS } from "./email";
+import {
+  SUPPRESSED_EMAIL_DELAY_MS,
+  suppressedEmailDelay,
+} from "./suppressed-delay";
 
 const APP_URL = "http://127.0.0.1:3000";
 const DAY = 24 * 60 * 60;
@@ -321,10 +325,87 @@ describe("auth options: email-link request", () => {
     ["a staff or admin email", { adminEmail: true, deletedCustomer: false }],
     ["a deleted customer", { adminEmail: false, deletedCustomer: true }],
   ])(
-    "sends nothing for %s but shows the normal check-your-email page",
+    "sends nothing for %s but shows the normal check-your-email page after a bounded delay",
     async (_label, flags) => {
-      const d = deps({ signInFlags: vi.fn(async () => flags) });
-      await expect(request(d)).resolves.toBe(verifyRequestUrl);
+      vi.useFakeTimers();
+      try {
+        const d = deps({ signInFlags: vi.fn(async () => flags) });
+        let outcome: unknown = "pending";
+        void request(d).then((value) => (outcome = value));
+
+        await vi.advanceTimersByTimeAsync(SUPPRESSED_EMAIL_DELAY_MS.min - 1);
+        expect(outcome).toBe("pending");
+        await vi.advanceTimersByTimeAsync(
+          SUPPRESSED_EMAIL_DELAY_MS.max - SUPPRESSED_EMAIL_DELAY_MS.min + 1,
+        );
+        expect(outcome).toBe(verifyRequestUrl);
+        expect(d.sendSignInEmail).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  test("does not delay a normal request or a rate-limited one", async () => {
+    vi.useFakeTimers();
+    try {
+      await expect(request(deps())).resolves.toBe(true);
+      await expect(
+        request(
+          deps({ checkEmailSignIn: vi.fn(async () => "limited" as const) }),
+        ),
+      ).resolves.toBe(`${APP_URL}/api/auth/error?error=RateLimited`);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("suppressed email delay", () => {
+  test("is small and bounded", () => {
+    expect(SUPPRESSED_EMAIL_DELAY_MS.min).toBeGreaterThan(0);
+    expect(SUPPRESSED_EMAIL_DELAY_MS.max).toBeGreaterThan(
+      SUPPRESSED_EMAIL_DELAY_MS.min,
+    );
+    expect(SUPPRESSED_EMAIL_DELAY_MS.max).toBeLessThanOrEqual(1000);
+  });
+
+  test("waits exactly the jitter it draws from the inclusive bounds", async () => {
+    vi.useFakeTimers();
+    try {
+      const pick = vi.fn(() => 400);
+      let done = false;
+      void suppressedEmailDelay(pick).then(() => (done = true));
+      expect(pick).toHaveBeenCalledExactlyOnceWith(
+        SUPPRESSED_EMAIL_DELAY_MS.min,
+        SUPPRESSED_EMAIL_DELAY_MS.max + 1,
+      );
+      await vi.advanceTimersByTimeAsync(399);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test.each([-1, 1001, Number.NaN, 2.5])(
+    "never waits outside the bounds, even for a bad draw of %s",
+    async (drawn) => {
+      vi.useFakeTimers();
+      try {
+        let done = false;
+        void suppressedEmailDelay(() => drawn).then(() => (done = true));
+        await vi.advanceTimersByTimeAsync(SUPPRESSED_EMAIL_DELAY_MS.min - 1);
+        expect(done).toBe(false);
+        await vi.advanceTimersByTimeAsync(
+          SUPPRESSED_EMAIL_DELAY_MS.max - SUPPRESSED_EMAIL_DELAY_MS.min + 1,
+        );
+        expect(done).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
     },
   );
 });
