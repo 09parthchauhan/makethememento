@@ -40,15 +40,29 @@ export const serverEnvSchema = z.object({
   EMAIL_FROM: emailSender,
 });
 
+// Production serves customers over HTTPS only: APP_URL pins Auth.js callback
+// and email-link URLs and decides whether session cookies are Secure.
+// Development and tests may keep using plain-HTTP localhost.
+function isPlainHttpInProduction(input: Record<string, unknown>): boolean {
+  if (input.NODE_ENV !== "production") return false;
+  if (typeof input.APP_URL !== "string") return false;
+  return (
+    URL.canParse(input.APP_URL) && new URL(input.APP_URL).protocol === "http:"
+  );
+}
+
 export function validateServerEnv(input: Record<string, unknown>) {
   const result = serverEnvSchema.safeParse(input);
-  if (!result.success) {
-    // Zod issues can contain raw input. Report names only, never issue objects.
-    const names = [
-      ...new Set(result.error.issues.map((issue) => String(issue.path[0]))),
-    ];
+  // Zod issues can contain raw input. Report names only, never issue objects.
+  const names = new Set(
+    result.success
+      ? []
+      : result.error.issues.map((issue) => String(issue.path[0])),
+  );
+  if (isPlainHttpInProduction(input)) names.add("APP_URL");
+  if (!result.success || names.size > 0) {
     throw new Error(
-      `Invalid server environment variables: ${names.join(", ")}`,
+      `Invalid server environment variables: ${[...names].join(", ")}`,
     );
   }
   return Object.freeze(result.data);

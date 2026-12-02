@@ -97,6 +97,68 @@ describe("server environment boundary", () => {
     });
   });
 
+  describe("APP_URL scheme by NODE_ENV", () => {
+    test.each([
+      ["http://store.invalid"],
+      ["http://127.0.0.1:3000"],
+      ["HTTP://store.invalid"],
+    ])("rejects the plain-HTTP APP_URL %s in production", (APP_URL) => {
+      expect(() =>
+        validateServerEnv({ ...fixture, APP_URL, NODE_ENV: "production" }),
+      ).toThrow("APP_URL");
+    });
+
+    test("accepts an HTTPS APP_URL in production", () => {
+      expect(
+        validateServerEnv({
+          ...fixture,
+          APP_URL: "https://store.invalid",
+          NODE_ENV: "production",
+        }).APP_URL,
+      ).toBe("https://store.invalid");
+    });
+
+    test.each([["development"], ["test"], [undefined]])(
+      "keeps plain HTTP working when NODE_ENV is %s",
+      (NODE_ENV) => {
+        expect(validateServerEnv({ ...fixture, NODE_ENV }).APP_URL).toBe(
+          "http://127.0.0.1:3000",
+        );
+      },
+    );
+
+    test("still rejects non-HTTP schemes in production", () => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          APP_URL: "javascript:alert(1)",
+          NODE_ENV: "production",
+        }),
+      ).toThrow("APP_URL");
+    });
+
+    test("names APP_URL without printing its value", () => {
+      const APP_URL = "http://private-host.invalid/secret-path";
+      let thrown: unknown;
+      try {
+        validateServerEnv({ ...fixture, APP_URL, NODE_ENV: "production" });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toContain("APP_URL");
+      expect(String(thrown)).not.toContain("private-host");
+    });
+
+    test("the offline verification configuration is valid in production", async () => {
+      const { verificationEnv } =
+        await import("../../scripts/verification-env.mjs");
+      expect(() =>
+        validateServerEnv({ ...verificationEnv, NODE_ENV: "production" }),
+      ).not.toThrow();
+    });
+  });
+
   test.each([
     ["DATABASE_URL", "https://database.invalid"],
     ["STORAGE_URL", "not-a-url"],

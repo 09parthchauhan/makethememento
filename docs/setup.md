@@ -76,6 +76,11 @@ The user approved fake, process-local configuration for offline verification.
 `scripts/verification-env.mjs` replaces all 17 app variables only in its child
 process. `.invalid` hosts and non-secret markers cannot configure real services.
 There is no production fallback and no env-validation skip switch.
+Validation requires `AUTH_SECRET` of at least 32 characters and, when
+`NODE_ENV` is `production` (`next build`, `next start`), an `https:` `APP_URL`;
+local development and tests may keep plain-HTTP localhost. The helper therefore
+uses the never-contacted `https://store.invalid` for `APP_URL`; the verification
+server still listens on loopback.
 Never run deployment or real integration commands through this helper.
 
 Development, staging, and live still need separate databases, buckets, accounts,
