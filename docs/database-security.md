@@ -17,6 +17,27 @@ gets membership by hand (`grant mm_app to <login_role>`); no login role or
 password is stored in this repository. The application must never connect as
 the owner.
 
+### Runtime role gate
+
+`withDbActor()` enforces this on every transaction, before actor settings or
+any application query run (`src/server/db/role.ts`). It reads the effective
+role (`current_user`) from `pg_roles` and `pg_has_role(current_user, 'mm_app',
+'USAGE')` and refuses the transaction with `DatabaseRoleError` ("Database role
+is not permitted.") when the role:
+
+- is a superuser or has BYPASSRLS, which would skip row-level security;
+- cannot use `mm_app`'s privileges (not a member, or a member without
+  INHERIT), so `mm_app` policies and grants would not apply.
+
+A failing check query or any unexpected result is also refused, and the error
+never repeats database output. There is no environment switch to skip the
+check. Nothing connects at import time, so offline builds are unaffected.
+Integration fixtures connect as the owner and `set local role mm_app` inside
+each transaction, which satisfies the same check. The gate inspects the
+effective role only: a superuser login that switches role at session level
+could still `reset role` from raw SQL, so production `DATABASE_URL` must name
+the dedicated non-superuser login role itself.
+
 Supabase's `anon` and `authenticated` roles are revoked from every table and
 sequence, including default grants, so the Data API cannot reach the schema.
 
