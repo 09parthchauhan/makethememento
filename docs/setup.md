@@ -121,11 +121,14 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
   verified and it equals the customer's email. Email-link sign-in never links
   accounts. Auth.js links a new Google account to the customer behind the session
   cookie, so the `signIn` callback also resolves that cookie (hashed-token lookup,
-  database-time expiry, no `getServerSession`; the token is read through Auth.js's
-  own `SessionStore`, which joins every cookie whose name starts with the session
-  cookie name, so chunked or oddly suffixed cookies cannot hide a session from
-  this check) and refuses when that customer's
-  email differs from the verified Google email. A missing, malformed, unknown or
+  database-time expiry, no `getServerSession`) and refuses when that customer's
+  email differs from the verified Google email. Auth.js's `SessionStore` joins
+  every cookie whose name starts with the session cookie name (chunks and any
+  other suffix). `readSessionToken` in `src/server/auth/session-cookie.ts`
+  mirrors that logic rather than calling it, and `session-cookie.test.ts` checks
+  parity against the pinned `SessionStore`, so chunked or oddly suffixed cookies
+  cannot hide a session from this check; re-verify when upgrading `next-auth`.
+  A missing, malformed, unknown or
   expired cookie counts as no session and signs in normally; the adapter's
   `getSessionAndUser` returns no session for the same cases, because Auth.js does
   not check expiry before linking. A failed lookup refuses the sign-in.
@@ -138,7 +141,9 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
   constant-time guarantee. Staff and admin sessions end at
   most 12 hours after sign-in and die when they predate the admin_users row, so a
   role change requires a fresh Google sign-in. Two-factor columns are schema-ready;
-  guards report `twoFactorVerified` without enforcing it yet.
+  guards report `twoFactorVerified` without enforcing it yet. Enrolment and a
+  `requireStaffOrAdmin` that refuses `twoFactorVerified === false` are a shipping
+  prerequisite before any admin route ships (Phase 5 in `ROADMAP.md`).
 - **Guests** get a 30-day HttpOnly `__Host-mm_guest` cookie (`mm_guest` on plain
   http) holding a 256-bit token; only its hash reaches the database.
 - `NEXTAUTH_URL` is pinned to `APP_URL` at startup so callback and email links

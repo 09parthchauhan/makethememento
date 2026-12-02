@@ -107,8 +107,9 @@ Actor summary:
   `status` and `updated_at`.
 - `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
   never readable through `mm_app`. (Column grants are per role, not per
-  actor, so this applies to the system actor too; Phase 6 adds a dedicated
-  enrolment and verification path for two-factor setup.)
+  actor, so this applies to the system actor too; a dedicated enrolment and
+  verification path for two-factor setup must exist before admin routes ship,
+  as the Phase 5 shipping prerequisite in `ROADMAP.md`.)
 - `designs`: SELECT, INSERT and DELETE, but UPDATE only on `customer_id`,
   `guest_session_id`, `product_template_id`, `edit_settings` and
   `updated_at` (migration `0003_designs_update_columns.sql`). The original,
