@@ -3,6 +3,12 @@ import "server-only";
 import { z } from "zod";
 
 const required = z.string().refine((value) => value.trim().length > 0);
+// Signs and encrypts Auth.js values and keys the rate-limit HMACs, so it must
+// be long and random. Surrounding whitespace does not count toward the minimum.
+const AUTH_SECRET_MIN_LENGTH = 32;
+const authSecret = z
+  .string()
+  .refine((value) => value.trim().length >= AUTH_SECRET_MIN_LENGTH);
 const httpUrl = z.url({ protocol: /^https?$/ });
 const emailAddress = z.email();
 // A bare address or "Name <address>". Line breaks are refused outright so the
@@ -22,7 +28,7 @@ export const serverEnvSchema = z.object({
   RAZORPAY_KEY_SECRET: required,
   RAZORPAY_WEBHOOK_SECRET: required,
   EMAIL_API_KEY: required,
-  AUTH_SECRET: required,
+  AUTH_SECRET: authSecret,
   APP_URL: httpUrl,
   SENTRY_DSN: httpUrl,
   INNGEST_EVENT_KEY: required,

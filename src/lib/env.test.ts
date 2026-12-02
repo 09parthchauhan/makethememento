@@ -58,6 +58,45 @@ describe("server environment boundary", () => {
     );
   }
 
+  describe("AUTH_SECRET strength", () => {
+    const secretOfLength = (length: number) => "s".repeat(length);
+
+    test.each([1, 16, 31])("rejects a %i-character AUTH_SECRET", (length) => {
+      expect(() =>
+        validateServerEnv({ ...fixture, AUTH_SECRET: secretOfLength(length) }),
+      ).toThrow("AUTH_SECRET");
+    });
+
+    test.each([32, 33, 64])("accepts a %i-character AUTH_SECRET", (length) => {
+      const AUTH_SECRET = secretOfLength(length);
+      expect(validateServerEnv({ ...fixture, AUTH_SECRET }).AUTH_SECRET).toBe(
+        AUTH_SECRET,
+      );
+    });
+
+    test("does not count surrounding whitespace toward the minimum", () => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          AUTH_SECRET: `  ${secretOfLength(30)}  `,
+        }),
+      ).toThrow("AUTH_SECRET");
+    });
+
+    test("names the variable without printing the rejected secret", () => {
+      const short = "short-private-secret-value";
+      let thrown: unknown;
+      try {
+        validateServerEnv({ ...fixture, AUTH_SECRET: short });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect(String(thrown)).toContain("AUTH_SECRET");
+      expect(String(thrown)).not.toContain(short);
+    });
+  });
+
   test.each([
     ["DATABASE_URL", "https://database.invalid"],
     ["STORAGE_URL", "not-a-url"],
