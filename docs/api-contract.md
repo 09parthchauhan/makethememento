@@ -18,40 +18,236 @@ switches to the real endpoint when the backend pull request merges.
 
 `planned` (agreed, not built) / `mock` (mock data exists) / `live` (merged and working)
 
+## Catalogue model
+
+`Category -> Product -> Sizes`. Each size is one priced option. Combinations go in the size label, for
+example `"12 x 16 in, black frame"`.
+
+Optional templates hold customizer settings. A template with `sizeId: null` applies to every size of its
+product.
+
+The fixed category slugs are:
+
+- `canvas-wall-art`
+- `posters-framed-prints`
+- `home-lifestyle`
+- `personalized-gifts`
+
 ## Endpoints
 
-| Method | Path                     | Purpose                                               | Who                  | Phase | Status  |
-| ------ | ------------------------ | ----------------------------------------------------- | -------------------- | ----- | ------- |
-| GET    | /api/products            | List active products with sizes and sub-products      | Public               | 2a    | planned |
-| GET    | /api/products/[slug]     | One product: sizes, prices, template settings         | Public               | 2a    | planned |
-| POST   | /api/uploads             | Issue a signed upload link for a photo                | Customer or guest    | 3a    | planned |
-| POST   | /api/designs             | Save a design (settings and file keys)                | Customer or guest    | 3b    | planned |
-| GET    | /api/designs/[id]        | Load a saved design and a short-lived preview link    | Owner                | 3b    | planned |
-| POST   | /api/checkout            | Create a pending order and Razorpay order             | Customer or guest    | 4a    | planned |
-| POST   | /api/webhooks/razorpay   | Confirm payment (server to server)                    | Razorpay             | 4b    | planned |
-| GET    | /api/orders              | Order history                                         | Customer             | 5a    | planned |
-| GET    | /api/orders/[id]         | Order detail and status                               | Owner or guest token | 5a    | planned |
-| POST   | /api/contact             | Save a support message                                | Public, rate limited | 5a    | planned |
-| GET    | /api/admin/orders        | List orders by status                                 | Staff, admin         | 5a    | planned |
-| GET    | /api/admin/orders/[id]   | Order detail with address and print-file link         | Staff, admin         | 5a    | planned |
-| PATCH  | /api/admin/orders/[id]   | Update status, CanvasChamp reference, tracking, notes | Staff, admin         | 5a    | planned |
-| PUT    | /api/admin/products/[id] | Create or edit a product and its sizes                | Admin                | 2a    | planned |
+| Method | Path                                            | Purpose                                               | Who                  | Phase | Status  |
+| ------ | ----------------------------------------------- | ----------------------------------------------------- | -------------------- | ----- | ------- |
+| GET    | /api/categories                                 | List categories and their active products             | Public               | 2a    | planned |
+| GET    | `/api/products?category=<slug>`                 | List active products in a category                    | Public               | 2a    | planned |
+| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates    | Public               | 2a    | planned |
+| POST   | /api/uploads                                    | Issue a signed upload link for a photo                | Customer or guest    | 3a    | planned |
+| POST   | /api/designs                                    | Save a design (settings and file keys)                | Customer or guest    | 3b    | planned |
+| GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link    | Owner                | 3b    | planned |
+| POST   | /api/checkout                                   | Create a pending order and Razorpay order             | Customer or guest    | 4a    | planned |
+| POST   | /api/webhooks/razorpay                          | Confirm payment (server to server)                    | Razorpay             | 4b    | planned |
+| GET    | /api/orders                                     | Order history                                         | Customer             | 5a    | planned |
+| GET    | /api/orders/[id]                                | Order detail and status                               | Owner or guest token | 5a    | planned |
+| POST   | /api/contact                                    | Save a support message                                | Public, rate limited | 5a    | planned |
+| GET    | /api/admin/orders                               | List orders by status                                 | Staff, admin         | 5a    | planned |
+| GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link         | Staff, admin         | 5a    | planned |
+| PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes | Staff, admin         | 5a    | planned |
+| GET    | /api/admin/categories                           | List categories, including archived records           | Staff, admin         | 2a    | planned |
+| POST   | /api/admin/categories                           | Create a category                                     | Admin                | 2a    | planned |
+| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                            | Admin                | 2a    | planned |
+| GET    | /api/admin/products                             | List products, including archived records             | Staff, admin         | 2a    | planned |
+| POST   | /api/admin/products                             | Create an inactive product                            | Admin                | 2a    | planned |
+| GET    | /api/admin/products/[id]                        | Get one product, including archived records           | Staff, admin         | 2a    | planned |
+| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                             | Admin                | 2a    | planned |
+| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                 | Admin                | 2a    | planned |
+| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                        | Admin                | 2a    | planned |
+| POST   | /api/admin/products/[id]/templates              | Create a product template                             | Admin                | 2a    | planned |
+| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit a product template                               | Admin                | 2a    | planned |
+| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                    | Admin                | 2a    | planned |
 
-## Shapes (fill in as each endpoint is agreed)
+## Shapes
 
-### GET /api/products
+### Phase 2a public endpoints
+
+These endpoints have no authentication or authorization guard. Archived or unknown products and categories
+return HTTP 404 with error code `not_found`. Public output never includes `active`, timestamps or raw storage
+keys.
+
+#### GET /api/categories
 
 Response:
 
 ```
-{ "products": [ {
-  "id": "uuid", "slug": "string", "name": "string", "description": "string",
-  "productType": "canvas | acrylic | ...", "imageKeys": ["string"],
-  "sizes": [ { "id": "uuid", "label": "12 x 16 in", "widthIn": 12, "heightIn": 16,
-               "priceUsdCents": 4900, "currency": "USD" } ],
-  "variants": [ { "label": "Wall canvas", "thicknessMm": 38, "material": "canvas" } ]
-} ] }
+{
+  "categories": [
+    {
+      "slug": "canvas-wall-art",
+      "name": "string",
+      "description": "string",
+      "products": [
+        {
+          "slug": "string",
+          "name": "string",
+          "imageUrl": "string | null",
+          "fromPriceUsdCents": 4900,
+          "currency": "USD"
+        }
+      ]
+    }
+  ]
+}
 ```
+
+#### GET /api/products?category=&lt;slug&gt;
+
+The `category` query parameter is one of the fixed category slugs.
+
+Response:
+
+```
+{
+  "products": [
+    {
+      "id": "uuid",
+      "slug": "string",
+      "name": "string",
+      "description": "string",
+      "productType": "string",
+      "category": { "slug": "string", "name": "string" },
+      "images": [ { "url": "string", "alt": "string" } ],
+      "sizes": [
+        {
+          "id": "uuid",
+          "label": "12 x 16 in, black frame",
+          "widthIn": 12,
+          "heightIn": 16,
+          "priceUsdCents": 4900,
+          "currency": "USD"
+        }
+      ],
+      "variants": [
+        {
+          "label": "string",
+          "thicknessMm": "number | null",
+          "material": "string | null",
+          "sizeId": "uuid | null"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### GET /api/products/[slug]
+
+Response is one product list item, not wrapped in `products`, plus `templates`:
+
+```
+{
+  "id": "uuid",
+  "slug": "string",
+  "name": "string",
+  "description": "string",
+  "productType": "string",
+  "category": { "slug": "string", "name": "string" },
+  "images": [ { "url": "string", "alt": "string" } ],
+  "sizes": [
+    {
+      "id": "uuid",
+      "label": "12 x 16 in, black frame",
+      "widthIn": 12,
+      "heightIn": 16,
+      "priceUsdCents": 4900,
+      "currency": "USD"
+    }
+  ],
+  "variants": [
+    {
+      "label": "string",
+      "thicknessMm": "number | null",
+      "material": "string | null",
+      "sizeId": "uuid | null"
+    }
+  ],
+  "templates": [
+    {
+      "id": "uuid",
+      "sizeId": "uuid | null",
+      "variantLabel": "string",
+      "templateImageUrl": "string",
+      "printArea": { "x": 0, "y": 0, "width": 1200, "height": 1600 },
+      "bleedPx": 30,
+      "edgeMode": "none | wrap | mirror",
+      "thicknessMm": "number | null",
+      "material": "string | null"
+    }
+  ]
+}
+```
+
+### Phase 2a admin endpoints
+
+#### Access and concurrency
+
+- `GET /api/admin/categories`, `GET /api/admin/products` and `GET /api/admin/products/[id]` use
+  `requireStaffOrAdmin`. Archived records are included.
+- Every Phase 2a admin `POST` and `PATCH` uses `requireAdmin`.
+- Every admin endpoint returns `unauthenticated` (401) or `forbidden` (403) before reading the request body.
+- Every admin write requires a same-origin `Origin` header.
+- Every `PATCH` body includes `expectedUpdatedAt`, containing the record's current `updatedAt` as an ISO 8601
+  UTC string. A stale value returns HTTP 409 with error code `stale_write`.
+- Admin catalogue resources never support `DELETE`. Archiving sets `active` to `false`.
+- Every write inserts an `admin_audit_log` row in the same database transaction.
+
+#### Product writes
+
+`POST /api/admin/products` always creates the product with `active: false`.
+
+`PATCH /api/admin/products/[id]` accepts `categoryId`, `slug`, `name`, `description`, `productType`,
+`sortOrder`, `active` and `imageKeys`, in addition to `expectedUpdatedAt`. `imageKeys` can only reorder or
+remove existing images.
+
+A product can become active only when it has at least one active size, at least one image and an active
+category.
+
+#### Size writes
+
+`POST /api/admin/products/[id]/sizes` and `PATCH /api/admin/products/[id]/sizes/[sizeId]` accept `label`,
+`widthIn`, `heightIn`, `priceUsdCents`, `sortOrder` and `active`. The PATCH body also includes
+`expectedUpdatedAt`. `priceUsdCents` must be an integer from 1 through 1000000.
+
+Archiving the last active size of an active product returns HTTP 409 with error code `rule_violation`.
+
+#### Template writes
+
+`POST /api/admin/products/[id]/templates` and
+`PATCH /api/admin/products/[id]/templates/[templateId]` manage the optional customizer templates. The PATCH
+body includes `expectedUpdatedAt`.
+
+#### Image uploads
+
+`POST /api/admin/products/[id]/images` accepts multipart form data with:
+
+- `file`: one JPEG, PNG or WebP image, at most 8 MB. The server re-encodes the image before storing it.
+- `purpose`: either `"gallery"` or `"template"`.
+
+Gallery images must have a shortest side of at least 1200 px. A product can have at most 10 gallery images.
+
+#### Error codes
+
+All errors use the envelope in [Conventions](#conventions).
+
+| Error code               | HTTP status |
+| ------------------------ | ----------- |
+| `invalid_input`          | 400         |
+| `unauthenticated`        | 401         |
+| `forbidden`              | 403         |
+| `not_found`              | 404         |
+| `slug_taken`             | 409         |
+| `label_taken`            | 409         |
+| `stale_write`            | 409         |
+| `rule_violation`         | 409         |
+| `payload_too_large`      | 413         |
+| `unsupported_media_type` | 415         |
 
 ### POST /api/checkout
 
