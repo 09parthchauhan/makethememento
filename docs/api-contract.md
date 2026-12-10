@@ -20,8 +20,13 @@ switches to the real endpoint when the backend pull request merges.
 
 ## Catalogue model
 
-`Category -> Product -> Sizes`. Each size is one priced option. Combinations go in the size label, for
-example `"12 x 16 in, black frame"`.
+`Category -> Product -> Sizes`. Each size is still one priced option. Its `label` is the display text and
+must be unique per product. Combinations go in the size label, for example `"12 x 16 in, black frame"`.
+A size may also carry `attributes`, a flat map of option name to option value, so the storefront can build
+option selectors instead of parsing the label. For example:
+`{ "shape": "Circle", "pack": "3", "hardware": "With Base" }`.
+
+Price comes only from `priceUsdCents`. The server never calculates a price from `attributes`.
 
 Optional templates hold customizer settings. A template with `sizeId: null` applies to every size of its
 product.
@@ -70,7 +75,7 @@ The fixed category slugs are:
 
 These endpoints have no authentication or authorization guard. Archived or unknown products and categories
 return HTTP 404 with error code `not_found`. Public output never includes `active`, timestamps or raw storage
-keys.
+keys. `attributes` is always present on every public size and is `{}` when empty.
 
 #### GET /api/categories
 
@@ -118,6 +123,7 @@ Response:
         {
           "id": "uuid",
           "label": "12 x 16 in, black frame",
+          "attributes": { "<name>": "string" },
           "widthIn": 12,
           "heightIn": 16,
           "priceUsdCents": 4900,
@@ -154,6 +160,7 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
     {
       "id": "uuid",
       "label": "12 x 16 in, black frame",
+      "attributes": { "<name>": "string" },
       "widthIn": 12,
       "heightIn": 16,
       "priceUsdCents": 4900,
@@ -212,8 +219,16 @@ category.
 #### Size writes
 
 `POST /api/admin/products/[id]/sizes` and `PATCH /api/admin/products/[id]/sizes/[sizeId]` accept `label`,
-`widthIn`, `heightIn`, `priceUsdCents`, `sortOrder` and `active`. The PATCH body also includes
-`expectedUpdatedAt`. `priceUsdCents` must be an integer from 1 through 1000000.
+`widthIn`, `heightIn`, `priceUsdCents`, `sortOrder`, `active` and optional `attributes`. The PATCH body also
+includes `expectedUpdatedAt`. `priceUsdCents` must be an integer from 1 through 1000000.
+
+A PATCH that sends `attributes` replaces the whole map. Attributes have these rules:
+
+- At most 8 entries.
+- Names contain only lowercase letters, digits and underscore, and are 1 to 32 characters long.
+- Values are plain text, 1 to 64 characters long, with no HTML.
+- Values are strings only, never prices or numbers that affect pricing.
+- Invalid attributes return HTTP 400 with error code `invalid_input`.
 
 Archiving the last active size of an active product returns HTTP 409 with error code `rule_violation`.
 
