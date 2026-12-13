@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
 import { env } from "@/lib/env";
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 
 import { withActor, type DbActor } from "./actor";
 import { assertApplicationRole } from "./role";
@@ -56,5 +57,6 @@ export function withDbActor<T>(
   actor: DbActor,
   fn: (tx: DbTransaction) => Promise<T>,
 ): Promise<T> {
+  assertBackendServicesAvailable(process.env);
   return withActor(roleCheckedDatabase(database()), actor, fn);
 }

@@ -3,6 +3,8 @@ import type { Adapter } from "next-auth/adapters";
 import type { EmailConfig } from "next-auth/providers/email";
 import GoogleProvider from "next-auth/providers/google";
 
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
+
 import { EMAIL_LINK_MAX_AGE_SECONDS } from "./email";
 import type { EmailSignInLimitResult } from "./rate-limit";
 import { suppressedEmailDelay } from "./suppressed-delay";
@@ -119,6 +121,7 @@ export function createAuthOptions(deps: AuthOptionsDeps): AuthOptions {
     },
     callbacks: {
       async signIn({ user, account, profile, email: emailParams }) {
+        assertBackendServicesAvailable(process.env);
         try {
           if (account?.provider === "google") {
             const verified =

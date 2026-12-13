@@ -3,6 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 
 import { env } from "@/lib/env";
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 import { withDbActor } from "@/server/db/client";
 
 import { sessionCookieName } from "./auth-options";
@@ -34,6 +35,7 @@ export type StaffOrAdminAuth = {
  * database clock. These checks do not extend the session.
  */
 async function currentSession(): Promise<SessionContext> {
+  assertBackendServicesAvailable(process.env);
   const token = (await cookies()).get(sessionCookieName(env.APP_URL))?.value;
   if (token === undefined || !isGeneratedToken(token)) {
     throw new UnauthenticatedError();

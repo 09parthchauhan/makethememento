@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
 import type { validateServerEnv as ServerEnvValidator } from "./env";
-import { publicEnv, publicEnvSchema } from "./env.public";
+import { publicEnv, publicEnvSchema, validateFrontendEnv } from "./env.public";
+import { resolveRuntimeMode } from "./mock-mode";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
@@ -98,6 +99,32 @@ describe("server environment boundary", () => {
   });
 
   describe("APP_URL scheme by NODE_ENV", () => {
+    test("rejects MOCK_MODE=true in production before server configuration validation", () => {
+      expect(() =>
+        validateServerEnv({ NODE_ENV: "production", MOCK_MODE: "true" }),
+      ).toThrow("MOCK_MODE=true is prohibited when NODE_ENV=production.");
+    });
+
+    test.each(["false", undefined])(
+      "keeps production server validation active when MOCK_MODE is %s",
+      (MOCK_MODE) => {
+        expect(() =>
+          validateServerEnv({
+            ...fixture,
+            APP_URL: "https://store.invalid",
+            NODE_ENV: "production",
+            MOCK_MODE,
+          }),
+        ).not.toThrow();
+        expect(() =>
+          validateServerEnv({
+            NODE_ENV: "production",
+            MOCK_MODE,
+          }),
+        ).toThrow("DATABASE_URL");
+      },
+    );
+
     test.each([
       ["http://store.invalid"],
       ["http://127.0.0.1:3000"],
@@ -215,6 +242,18 @@ describe("server environment boundary", () => {
 });
 
 describe("public environment boundary", () => {
+  test("validates only allowlisted frontend values in development mock mode", () => {
+    const input = {
+      ...fixture,
+      NODE_ENV: "development",
+      MOCK_MODE: "true",
+    };
+    expect(resolveRuntimeMode(input)).toBe("mock");
+    expect(validateFrontendEnv(input)).toEqual({});
+    expect(validateFrontendEnv(input)).not.toHaveProperty("DATABASE_URL");
+    expect(validateFrontendEnv(input)).not.toHaveProperty("AUTH_SECRET");
+  });
+
   test("exposes no server configuration", () => {
     expect(publicEnv).toEqual({});
     expect(publicEnvSchema.safeParse(fixture).success).toBe(false);

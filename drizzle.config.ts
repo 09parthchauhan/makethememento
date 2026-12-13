@@ -1,5 +1,9 @@
 import { defineConfig } from "drizzle-kit";
 
+import { assertOperatorModeDisabled } from "./scripts/operator-mode.mjs";
+
+assertOperatorModeDisabled(process.env.MOCK_MODE);
+
 export default defineConfig({
   dialect: "postgresql",
   schema: "./src/server/db/schema.ts",

@@ -4,6 +4,7 @@ import { cookies, headers } from "next/headers";
 import { Resend } from "resend";
 
 import { env } from "@/lib/env";
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 import { withDbActor, type DbTransaction } from "@/server/db/client";
 
 import { createAuthAdapter } from "./adapter";
@@ -41,6 +42,7 @@ export const authOptions = createAuthOptions({
   emailFrom: env.EMAIL_FROM,
   adapter: createAuthAdapter(runAsSystem),
   sendSignInEmail(params) {
+    assertBackendServicesAvailable(process.env);
     sendEmail ??= createSignInEmailSender({
       emails: new Resend(env.EMAIL_API_KEY).emails,
       from: env.EMAIL_FROM,

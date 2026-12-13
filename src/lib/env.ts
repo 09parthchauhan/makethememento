@@ -2,6 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 
+import { assertBackendServicesAvailable } from "./mock-mode";
+
 const required = z.string().refine((value) => value.trim().length > 0);
 // Signs and encrypts Auth.js values and keys the rate-limit HMACs, so it must
 // be long and random. Surrounding whitespace does not count toward the minimum.
@@ -52,6 +54,10 @@ function isPlainHttpInProduction(input: Record<string, unknown>): boolean {
 }
 
 export function validateServerEnv(input: Record<string, unknown>) {
+  assertBackendServicesAvailable({
+    NODE_ENV: input.NODE_ENV,
+    MOCK_MODE: input.MOCK_MODE,
+  });
   const result = serverEnvSchema.safeParse(input);
   // Zod issues can contain raw input. Report names only, never issue objects.
   const names = new Set(

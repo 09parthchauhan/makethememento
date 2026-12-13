@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { eq } from "drizzle-orm";
 
 import { env } from "@/lib/env";
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 import type { DbActor } from "@/server/db/actor";
 import { withDbActor } from "@/server/db/client";
 import { designs } from "@/server/db/schema";
@@ -57,8 +58,10 @@ const fileLocation = {
 } as const satisfies Record<DesignFileKind, { bucket: string; column: string }>;
 
 export function createStorageService(injectedClient?: StorageClient) {
+  assertBackendServicesAvailable(process.env);
   let client = injectedClient;
   function storage(): StorageClient {
+    assertBackendServicesAvailable(process.env);
     client ??= createClient(env.STORAGE_URL, env.STORAGE_KEY, {
       auth: {
         persistSession: false,
@@ -71,6 +74,7 @@ export function createStorageService(injectedClient?: StorageClient) {
 
   return {
     async signedDesignUrl(actor: DbActor, input: unknown): Promise<string> {
+      assertBackendServicesAvailable(process.env);
       const parsed = signedDesignLinkSchema.safeParse(input);
       if (!parsed.success) throw new StorageError("invalid_input");
       const { designId, kind, expiresIn } = parsed.data;
@@ -121,6 +125,7 @@ export function createStorageService(injectedClient?: StorageClient) {
     },
 
     productImageUrl(bucket: string, key: string): string {
+      assertBackendServicesAvailable(process.env);
       const parsed = productImageSchema.safeParse({ bucket, key });
       if (!parsed.success) throw new StorageError("invalid_input");
       try {

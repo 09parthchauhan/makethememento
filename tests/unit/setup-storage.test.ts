@@ -14,7 +14,11 @@ vi.mock("@supabase/supabase-js", () => ({
   },
 }));
 
-const environment = {
+const environment: {
+  STORAGE_URL: string;
+  STORAGE_KEY: string;
+  MOCK_MODE?: string;
+} = {
   STORAGE_URL: "https://storage.example.test",
   STORAGE_KEY: "synthetic-setup-key",
 };
@@ -75,6 +79,16 @@ describe("storage setup with fake clients only", () => {
         },
       }),
     ).rejects.toBeInstanceOf(StorageSetupError);
+    expect(f.factory).not.toHaveBeenCalled();
+    expect(f.actions).toEqual([]);
+    expect(f.output).toEqual([]);
+  });
+
+  test("refuses mock mode before confirming or creating a Supabase client", async () => {
+    const f = fixture();
+    await expect(
+      f.run(["--confirm"], { ...environment, MOCK_MODE: "true" }),
+    ).rejects.toThrow("Operator commands require MOCK_MODE to be disabled.");
     expect(f.factory).not.toHaveBeenCalled();
     expect(f.actions).toEqual([]);
     expect(f.output).toEqual([]);

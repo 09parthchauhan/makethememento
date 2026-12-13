@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   createSignInEmailSender,
@@ -11,6 +11,10 @@ const FROM = "Store <no-reply@email.invalid>";
 const ADDRESS = "someone@example.test";
 const LINK =
   'https://store.invalid/api/auth/callback/email?token=abc&email=someone%40example.test&x="<b>';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function fakeEmails(result: { error: unknown } | Error = { error: null }) {
   const sent: SignInEmailMessage[] = [];
@@ -27,6 +31,22 @@ function fakeEmails(result: { error: unknown } | Error = { error: null }) {
 }
 
 describe("sign-in email", () => {
+  test("blocks provider email calls in development mock mode", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("MOCK_MODE", "true");
+    const { emails } = fakeEmails();
+
+    await expect(
+      createSignInEmailSender({ emails, from: FROM })({
+        identifier: ADDRESS,
+        url: LINK,
+      }),
+    ).rejects.toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+    expect(emails.send).not.toHaveBeenCalled();
+  });
+
   test("email links expire after 15 minutes", () => {
     expect(EMAIL_LINK_MAX_AGE_SECONDS).toBe(15 * 60);
   });

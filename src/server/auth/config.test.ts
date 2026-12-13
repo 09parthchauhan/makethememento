@@ -1,9 +1,21 @@
-import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 
 import { generateToken } from "./tokens";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
+const resendFactory = vi.hoisted(() => vi.fn());
+const redisFactory = vi.hoisted(() => vi.fn());
+vi.mock("resend", () => ({ Resend: resendFactory }));
+vi.mock("@upstash/redis", () => ({ Redis: redisFactory }));
 vi.mock("@/lib/env", () => ({
   env: {
     APP_URL: "https://store.invalid",
@@ -42,7 +54,30 @@ beforeEach(() => {
   vi.stubEnv("NEXTAUTH_URL", "https://attacker.invalid");
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("auth configuration from the environment", () => {
+  test("initializes complete Auth.js configuration in mock mode without service clients", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("MOCK_MODE", "true");
+    resendFactory.mockClear();
+    redisFactory.mockClear();
+    vi.resetModules();
+
+    const { authOptions } = await import("./config");
+
+    expect(authOptions.providers.map((provider) => provider.id)).toEqual([
+      "google",
+      "email",
+    ]);
+    expect(authOptions.adapter).toBeDefined();
+    expect(resendFactory).not.toHaveBeenCalled();
+    expect(redisFactory).not.toHaveBeenCalled();
+    expect(withDbActor).not.toHaveBeenCalled();
+  });
+
   test("derives NEXTAUTH_URL from APP_URL so links never follow the Host header", async () => {
     await import("./config");
     expect(process.env.NEXTAUTH_URL).toBe("https://store.invalid");

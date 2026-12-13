@@ -2,6 +2,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { storageBuckets } from "../src/server/storage/buckets.ts";
+import {
+  assertOperatorModeDisabled,
+  OPERATOR_MODE_ERROR,
+} from "./operator-mode.mjs";
 
 export class StorageSetupError extends Error {
   constructor() {
@@ -32,6 +36,7 @@ export async function setupStorage({
   createStorageClient: factory = createStorageClient,
   log = console.log,
 } = {}) {
+  assertOperatorModeDisabled(environment.MOCK_MODE);
   if (!argv.includes("--confirm")) throw new StorageSetupError();
 
   // Never retain raw URL, credential or provider errors as an Error cause.
@@ -87,7 +92,11 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   setupStorage({ argv: process.argv.slice(2) }).catch(() => {
-    console.error("storage refused");
+    console.error(
+      process.env.MOCK_MODE === "true"
+        ? OPERATOR_MODE_ERROR
+        : "storage refused",
+    );
     process.exitCode = 1;
   });
 }

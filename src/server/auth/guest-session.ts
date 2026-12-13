@@ -3,6 +3,7 @@ import "server-only";
 import { cookies } from "next/headers";
 
 import { env } from "@/lib/env";
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 
 import { generateToken, hashToken, isGeneratedToken } from "./tokens";
 
@@ -33,6 +34,7 @@ function sessionFor(token: string): GuestSession {
  * safe in Server Components.
  */
 export async function getGuestSession(): Promise<GuestSession | null> {
+  assertBackendServicesAvailable(process.env);
   const value = (await cookies()).get(cookieName())?.value;
   return value !== undefined && isGeneratedToken(value)
     ? sessionFor(value)
@@ -45,6 +47,7 @@ export async function getGuestSession(): Promise<GuestSession | null> {
  * Server Actions, so call it only from those.
  */
 export async function ensureGuestSession(): Promise<GuestSession> {
+  assertBackendServicesAvailable(process.env);
   const existing = await getGuestSession();
   if (existing) return existing;
   const token = generateToken();

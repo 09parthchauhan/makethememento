@@ -8,6 +8,7 @@ import type {
 } from "next-auth/adapters";
 import { z } from "zod";
 
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 import type { DbTransaction } from "@/server/db/client";
 import {
   accounts,
@@ -67,9 +68,13 @@ function only<T>(rows: T[]): T {
  * most 12 hours after sign-in.
  */
 export function createAuthAdapter(run: SystemRunner) {
+  const guardedRun: SystemRunner = (fn) => {
+    assertBackendServicesAvailable(process.env);
+    return run(fn);
+  };
   return {
     createUser(user: Omit<AdapterUser, "id">): Promise<AdapterUser> {
-      return run(async (tx) =>
+      return guardedRun(async (tx) =>
         toAdapterUser(
           only(
             await tx
@@ -86,8 +91,9 @@ export function createAuthAdapter(run: SystemRunner) {
     },
 
     getUser(id: string): Promise<AdapterUser | null> {
+      assertBackendServicesAvailable(process.env);
       if (!uuid.safeParse(id).success) return Promise.resolve(null);
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const [row] = await tx
           .select(customerColumns)
           .from(customers)
@@ -97,7 +103,7 @@ export function createAuthAdapter(run: SystemRunner) {
     },
 
     getUserByEmail(email: string): Promise<AdapterUser | null> {
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const [row] = await tx
           .select(customerColumns)
           .from(customers)
@@ -113,7 +119,7 @@ export function createAuthAdapter(run: SystemRunner) {
       AdapterAccount,
       "provider" | "providerAccountId"
     >): Promise<AdapterUser | null> {
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const [row] = await tx
           .select(customerColumns)
           .from(accounts)
@@ -132,7 +138,7 @@ export function createAuthAdapter(run: SystemRunner) {
     updateUser(
       user: Partial<AdapterUser> & Pick<AdapterUser, "id">,
     ): Promise<AdapterUser> {
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const rows =
           user.emailVerified === undefined
             ? await tx
@@ -152,7 +158,7 @@ export function createAuthAdapter(run: SystemRunner) {
 
     /** Stores the provider identity only. Google tokens are not needed. */
     async linkAccount(account: AdapterAccount): Promise<void> {
-      await run((tx) =>
+      await guardedRun((tx) =>
         tx.insert(accounts).values({
           userId: account.userId,
           type: account.type,
@@ -167,7 +173,7 @@ export function createAuthAdapter(run: SystemRunner) {
       userId: string;
       expires: Date;
     }): Promise<AdapterSession> {
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const row = only(
           await tx
             .insert(sessions)
@@ -198,8 +204,9 @@ export function createAuthAdapter(run: SystemRunner) {
     getSessionAndUser(
       sessionToken: string,
     ): Promise<{ session: AdapterSession; user: AdapterUser } | null> {
+      assertBackendServicesAvailable(process.env);
       if (!isGeneratedToken(sessionToken)) return Promise.resolve(null);
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const context = await loadSessionContext(tx, hashToken(sessionToken));
         if (!context || !isSessionLive(context)) return null;
         return {
@@ -216,9 +223,10 @@ export function createAuthAdapter(run: SystemRunner) {
     updateSession(
       session: Partial<AdapterSession> & Pick<AdapterSession, "sessionToken">,
     ): Promise<AdapterSession | null> {
+      assertBackendServicesAvailable(process.env);
       const { expires } = session;
       if (!expires) return Promise.resolve(null);
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const [row] = await tx
           .update(sessions)
           .set({
@@ -241,7 +249,7 @@ export function createAuthAdapter(run: SystemRunner) {
     },
 
     async deleteSession(sessionToken: string): Promise<void> {
-      await run((tx) =>
+      await guardedRun((tx) =>
         tx
           .delete(sessions)
           .where(eq(sessions.sessionTokenHash, hashToken(sessionToken))),
@@ -252,7 +260,7 @@ export function createAuthAdapter(run: SystemRunner) {
     async createVerificationToken(
       token: VerificationToken,
     ): Promise<VerificationToken> {
-      await run((tx) =>
+      await guardedRun((tx) =>
         tx.insert(verificationTokens).values({
           identifier: token.identifier,
           token: token.token,
@@ -270,7 +278,7 @@ export function createAuthAdapter(run: SystemRunner) {
       identifier: string;
       token: string;
     }): Promise<VerificationToken | null> {
-      return run(async (tx) => {
+      return guardedRun(async (tx) => {
         const [row] = await tx
           .delete(verificationTokens)
           .where(

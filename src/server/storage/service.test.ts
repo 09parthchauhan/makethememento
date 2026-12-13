@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { DbActor } from "@/server/db/actor";
 import { withDbActor } from "@/server/db/client";
@@ -23,6 +23,7 @@ vi.mock("@supabase/supabase-js", () => ({
     throw new Error("Unexpected real storage client");
   }),
 }));
+const { createClient } = await import("@supabase/supabase-js");
 
 const id = "11111111-1111-4111-8111-111111111111";
 const otherId = "22222222-2222-4222-8222-222222222222";
@@ -55,6 +56,34 @@ const service = createStorageService(client);
 
 beforeEach(() => {
   vi.mocked(withDbActor).mockResolvedValue(stored);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+test("blocks storage calls in development mock mode before database or provider access", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("MOCK_MODE", "true");
+
+  expect(() => createStorageService(client)).toThrow(
+    "Backend services are unavailable while MOCK_MODE=true in development.",
+  );
+
+  await expect(
+    service.signedDesignUrl(customer, {
+      designId: id,
+      kind: "preview",
+      expiresIn: 60,
+    }),
+  ).rejects.toThrow(
+    "Backend services are unavailable while MOCK_MODE=true in development.",
+  );
+  expect(() => service.productImageUrl("product-images", "photo.jpg")).toThrow(
+    "Backend services are unavailable while MOCK_MODE=true in development.",
+  );
+  expect(withDbActor).not.toHaveBeenCalled();
+  expect(createClient).not.toHaveBeenCalled();
 });
 
 async function safeError(operation: Promise<unknown>, code: string) {
