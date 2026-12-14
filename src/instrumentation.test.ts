@@ -28,6 +28,7 @@ test("does not load Node-only configuration in another runtime", async () => {
 test("validates only public configuration in development mock mode", async () => {
   vi.stubEnv("NEXT_RUNTIME", "nodejs");
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-development-server");
   vi.stubEnv("MOCK_MODE", "true");
   const exit = vi.spyOn(process, "exit").mockImplementation(() => {
     throw new Error("unexpected process exit");
@@ -68,9 +69,25 @@ test("rejects production mock mode in the Edge runtime without loading server co
   );
 });
 
+test("rejects Edge mock mode when the resolved phase is not the development server", async () => {
+  vi.stubEnv("NEXT_RUNTIME", "edge");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-production-server");
+  vi.stubEnv("MOCK_MODE", "true");
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  await expect(register()).rejects.toThrow(
+    "MOCK_MODE=true is only allowed during the Next.js development server phase.",
+  );
+  expect(error).toHaveBeenCalledWith(
+    "MOCK_MODE=true is only allowed during the Next.js development server phase.",
+  );
+});
+
 test("cached instrumentation evaluates the current environment on every registration", async () => {
   vi.stubEnv("NEXT_RUNTIME", "edge");
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-development-server");
   vi.stubEnv("MOCK_MODE", "true");
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -83,6 +100,7 @@ test("cached instrumentation evaluates the current environment on every registra
   await expect(register()).resolves.toBeUndefined();
 
   vi.stubEnv("NODE_ENV", "production");
+  vi.stubEnv("NEXT_PHASE", "phase-production-server");
   vi.stubEnv("MOCK_MODE", "true");
   await expect(register()).rejects.toThrow(
     "MOCK_MODE=true is prohibited when NODE_ENV=production.",

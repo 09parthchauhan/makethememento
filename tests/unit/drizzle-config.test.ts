@@ -31,4 +31,56 @@ describe("Drizzle configuration mode guard", () => {
       dbCredentials: { url: databaseUrl },
     });
   });
+
+  test.each([
+    "postgresql://user:local@db.invalid:5432/store",
+    "postgresql://user:local@db.INVALID:5432/store",
+    "postgresql://user:local@127.0.0.1:1/store",
+  ])(
+    "refuses placeholder database URL %s before Drizzle receives it",
+    async (databaseUrl) => {
+      vi.stubEnv("DATABASE_URL", databaseUrl);
+
+      await expect(import("../../drizzle.config")).rejects.toThrow(
+        "Drizzle commands refuse placeholder DATABASE_URL values.",
+      );
+    },
+  );
+
+  test("loads a valid database URL", async () => {
+    const databaseUrl = "postgresql://user:local@localhost:5432/store_test";
+    vi.stubEnv("DATABASE_URL", databaseUrl);
+
+    const { default: config } = await import("../../drizzle.config");
+
+    expect(config).toMatchObject({ dbCredentials: { url: databaseUrl } });
+  });
+
+  test.each([
+    ["true", "MOCK_MODE=true is prohibited when NODE_ENV=production."],
+    ["TRUE", "MOCK_MODE must be unset, empty, or false in production."],
+    ["1", "MOCK_MODE must be unset, empty, or false in production."],
+  ])(
+    "rejects production MOCK_MODE value %s before Drizzle configuration",
+    async (MOCK_MODE, error) => {
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("MOCK_MODE", MOCK_MODE);
+
+      await expect(import("../../drizzle.config")).rejects.toThrow(error);
+    },
+  );
+
+  test.each(["", "false"])(
+    "allows production operator configuration when MOCK_MODE is %j",
+    async (MOCK_MODE) => {
+      const databaseUrl = "postgresql://user:local@localhost:5432/store_test";
+      vi.stubEnv("NODE_ENV", "production");
+      vi.stubEnv("MOCK_MODE", MOCK_MODE);
+      vi.stubEnv("DATABASE_URL", databaseUrl);
+
+      const { default: config } = await import("../../drizzle.config");
+
+      expect(config).toMatchObject({ dbCredentials: { url: databaseUrl } });
+    },
+  );
 });

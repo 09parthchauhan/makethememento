@@ -71,6 +71,7 @@ describe("database client", () => {
 
   test("blocks database calls in development mock mode before creating a pool", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
     vi.stubEnv("MOCK_MODE", "true");
     const { client, postgres } = await loadClient();
 

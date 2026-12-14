@@ -74,12 +74,17 @@ error but retain a listening process.
 does not define any public variables. No `NEXT_PUBLIC_` variables were invented.
 
 For frontend development without service credentials, set `MOCK_MODE=true`
-only while `NODE_ENV=development`. Startup then validates only the allowlisted
-frontend environment (currently empty) and does not load backend configuration.
-Database, auth, and storage entry points refuse calls with a descriptive error;
-they never return simulated success. Startup fails if `MOCK_MODE=true` is set
-in production. Leaving `MOCK_MODE` unset or setting it to `false` preserves the
-full backend environment validation.
+only while running the actual Next.js development server. Startup confirms this
+using Next.js's resolved server phase; setting `NODE_ENV=development` alone,
+including when starting a production build, does not enable mock mode. Startup
+then validates only the allowlisted frontend environment (currently empty) and
+does not load backend configuration. Database, auth, email, Redis and storage
+operations refuse calls with a descriptive error; they never return simulated
+success. The real Auth.js configuration cannot be imported in mock mode, so
+`/api/auth/*` routes fail there by design: authentication services must remain
+unavailable. Production rejects `MOCK_MODE=true` and unsupported non-empty
+values. An unset, empty, or exact `false` value preserves full backend
+environment validation.
 
 The user approved fake, process-local configuration for offline verification.
 `scripts/verification-env.mjs` replaces all 17 app variables only in its child

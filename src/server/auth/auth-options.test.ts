@@ -84,6 +84,7 @@ afterEach(() => {
 describe("auth options: configuration", () => {
   test("allows configuration construction but blocks auth operations in development mock mode", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
     vi.stubEnv("MOCK_MODE", "true");
     const optionsDeps = deps();
     const options = createAuthOptions(optionsDeps);
@@ -104,6 +105,7 @@ describe("auth options: configuration", () => {
 
   test("blocks database-backed auth adapter calls in mock mode", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
     vi.stubEnv("MOCK_MODE", "true");
     const run: SystemRunner = async <T>(
       _fn: (tx: DbTransaction) => Promise<T>,

@@ -33,6 +33,7 @@ function fakeEmails(result: { error: unknown } | Error = { error: null }) {
 describe("sign-in email", () => {
   test("blocks provider email calls in development mock mode", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
     vi.stubEnv("MOCK_MODE", "true");
     const { emails } = fakeEmails();
 

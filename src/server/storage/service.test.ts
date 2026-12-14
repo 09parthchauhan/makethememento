@@ -64,6 +64,7 @@ afterEach(() => {
 
 test("blocks storage calls in development mock mode before database or provider access", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-development-server");
   vi.stubEnv("MOCK_MODE", "true");
 
   expect(() => createStorageService(client)).toThrow(

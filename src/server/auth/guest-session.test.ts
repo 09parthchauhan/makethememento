@@ -43,6 +43,7 @@ afterEach(() => {
 
 test("blocks guest authentication calls in development mock mode", async () => {
   vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-development-server");
   vi.stubEnv("MOCK_MODE", "true");
   const { getGuestSession, ensureGuestSession } =
     await import("./guest-session");

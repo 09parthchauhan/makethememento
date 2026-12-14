@@ -57,6 +57,8 @@ export function validateServerEnv(input: Record<string, unknown>) {
   assertBackendServicesAvailable({
     NODE_ENV: input.NODE_ENV,
     MOCK_MODE: input.MOCK_MODE,
+    NEXT_PHASE: input.NEXT_PHASE,
+    NEXT_RUNTIME: input.NEXT_RUNTIME,
   });
   const result = serverEnvSchema.safeParse(input);
   // Zod issues can contain raw input. Report names only, never issue objects.

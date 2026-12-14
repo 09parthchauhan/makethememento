@@ -61,6 +61,7 @@ afterEach(() => {
 describe("auth configuration from the environment", () => {
   test("initializes complete Auth.js configuration in mock mode without service clients", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
     vi.stubEnv("MOCK_MODE", "true");
     resendFactory.mockClear();
     redisFactory.mockClear();

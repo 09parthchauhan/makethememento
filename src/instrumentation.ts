@@ -18,8 +18,7 @@ export async function register() {
     const message =
       error instanceof Error &&
       (error.message.startsWith("Invalid server environment variables:") ||
-        error.message ===
-          "MOCK_MODE=true is prohibited when NODE_ENV=production.")
+        error.message.startsWith("MOCK_MODE"))
         ? error.message
         : "Server environment initialization failed.";
     console.error(message);

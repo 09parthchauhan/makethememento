@@ -246,6 +246,7 @@ describe("public environment boundary", () => {
     const input = {
       ...fixture,
       NODE_ENV: "development",
+      NEXT_PHASE: "phase-development-server",
       MOCK_MODE: "true",
     };
     expect(resolveRuntimeMode(input)).toBe("mock");

@@ -53,7 +53,7 @@ const acrylic = {
 export async function seedDevelopmentDatabase(
   environment: Record<string, string | undefined> = process.env,
 ): Promise<void> {
-  assertOperatorModeDisabled(environment.MOCK_MODE);
+  assertOperatorModeDisabled(environment);
   const sql = postgres(localDatabaseUrl(environment.DATABASE_URL), {
     max: 1,
     prepare: false,

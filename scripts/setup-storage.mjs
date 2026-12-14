@@ -36,7 +36,7 @@ export async function setupStorage({
   createStorageClient: factory = createStorageClient,
   log = console.log,
 } = {}) {
-  assertOperatorModeDisabled(environment.MOCK_MODE);
+  assertOperatorModeDisabled(environment);
   if (!argv.includes("--confirm")) throw new StorageSetupError();
 
   // Never retain raw URL, credential or provider errors as an Error cause.
