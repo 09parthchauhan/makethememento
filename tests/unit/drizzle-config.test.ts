@@ -35,9 +35,8 @@ describe("Drizzle configuration mode guard", () => {
   test.each([
     "postgresql://user:local@db.invalid:5432/store",
     "postgresql://user:local@db.INVALID:5432/store",
-    "postgresql://user:local@127.0.0.1:1/store",
   ])(
-    "refuses placeholder database URL %s before Drizzle receives it",
+    "refuses placeholder hostname %s before Drizzle receives it",
     async (databaseUrl) => {
       vi.stubEnv("DATABASE_URL", databaseUrl);
 
@@ -46,6 +45,34 @@ describe("Drizzle configuration mode guard", () => {
       );
     },
   );
+
+  test("refuses the exact placeholder host and port 127.0.0.1:1", async () => {
+    vi.stubEnv("DATABASE_URL", "postgresql://user:local@127.0.0.1:1/store");
+
+    await expect(import("../../drizzle.config")).rejects.toThrow(
+      "Drizzle commands refuse placeholder DATABASE_URL values.",
+    );
+  });
+
+  test.each([
+    "postgresql://user:local@127.0.0.1:15432/store_test",
+    "postgresql://user:pass.invalid@db.example:5432/store_test",
+  ])("preserves non-placeholder database URL %s", async (databaseUrl) => {
+    vi.stubEnv("DATABASE_URL", databaseUrl);
+
+    const { default: config } = await import("../../drizzle.config");
+
+    expect(config).toMatchObject({ dbCredentials: { url: databaseUrl } });
+  });
+
+  test("leaves malformed URLs to the existing Drizzle validation path", async () => {
+    const databaseUrl = "not-a-valid-url";
+    vi.stubEnv("DATABASE_URL", databaseUrl);
+
+    const { default: config } = await import("../../drizzle.config");
+
+    expect(config).toMatchObject({ dbCredentials: { url: databaseUrl } });
+  });
 
   test("loads a valid database URL", async () => {
     const databaseUrl = "postgresql://user:local@localhost:5432/store_test";

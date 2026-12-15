@@ -5,13 +5,29 @@ import { assertOperatorModeDisabled } from "./scripts/operator-mode.mjs";
 assertOperatorModeDisabled(process.env);
 
 const databaseUrl = process.env.DATABASE_URL;
-const normalizedDatabaseUrl = databaseUrl?.toLowerCase();
-if (
-  normalizedDatabaseUrl &&
-  (normalizedDatabaseUrl.includes(".invalid") ||
-    normalizedDatabaseUrl.includes("127.0.0.1:1"))
-) {
-  throw new Error("Drizzle commands refuse placeholder DATABASE_URL values.");
+if (databaseUrl) {
+  let parsedDatabaseUrl: URL | undefined;
+  try {
+    parsedDatabaseUrl = new URL(databaseUrl);
+  } catch {
+    // Malformed values continue to Drizzle's existing validation path.
+  }
+
+  if (parsedDatabaseUrl) {
+    const hostname = parsedDatabaseUrl.hostname
+      .toLowerCase()
+      .replace(/\.$/, "");
+    const placeholderHostname =
+      hostname === "invalid" || hostname.endsWith(".invalid");
+    const placeholderLoopback =
+      hostname === "127.0.0.1" && parsedDatabaseUrl.port === "1";
+
+    if (placeholderHostname || placeholderLoopback) {
+      throw new Error(
+        "Drizzle commands refuse placeholder DATABASE_URL values.",
+      );
+    }
+  }
 }
 
 export default defineConfig({
