@@ -479,6 +479,39 @@ describe("catalogue constraints", () => {
     await expectPgError(db.execute(statement), SQLSTATE.checkViolation);
   });
 
+  test.each([0, -1, 1_000_001])(
+    "rejects a size price of %i cents",
+    async (cents) => {
+      await expectPgError(
+        db.execute(
+          sql`update product_sizes set price_usd_cents = ${cents} where id = ${c.sizeId}`,
+        ),
+        SQLSTATE.checkViolation,
+      );
+    },
+  );
+
+  test.each([1, 1_000_000])(
+    "accepts a size price of %i cents",
+    async (cents) => {
+      await db.execute(
+        sql`update product_sizes set price_usd_cents = ${cents} where id = ${c.sizeId}`,
+      );
+    },
+  );
+
+  test.each(CATALOGUE_TABLES)(
+    "rejects a negative sort order in %s",
+    async (table) => {
+      await expectPgError(
+        db.execute(
+          sql`update ${sql.identifier(table)} set sort_order = -1 where id = ${firstId(table)}`,
+        ),
+        SQLSTATE.checkViolation,
+      );
+    },
+  );
+
   test("rejects a product slug with underscores", async () => {
     await expectPgError(
       db.execute(
