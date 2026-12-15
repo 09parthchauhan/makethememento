@@ -226,6 +226,29 @@ function updateOne(table: CatalogueTable): SQL {
   }
 }
 
+/** The column updateOne() targets, read back as text. */
+function readBack(table: CatalogueTable): SQL {
+  switch (table) {
+    case "categories":
+      return sql`select name as value from categories where id = ${c.categoryId}`;
+    case "products":
+      return sql`select name as value from products where id = ${c.productId}`;
+    case "product_sizes":
+      return sql`select price_usd_cents::text as value from product_sizes where id = ${c.sizeId}`;
+    case "product_templates":
+      return sql`select variant_label as value from product_templates where id = ${c.templateId}`;
+  }
+}
+
+/**
+ * Reads as the owner inside the same (rolled back) transaction, so it sees
+ * any change the statements before it made.
+ */
+async function ownerReadInTx<T>(tx: TestTx, query: SQL): Promise<T[]> {
+  await tx.execute(sql`reset role`);
+  return appRows<T>(tx, query);
+}
+
 function firstId(table: CatalogueTable): string {
   const [id] = catalogueIds(table);
   if (!id) {
@@ -763,10 +786,13 @@ describe("catalogue writes", () => {
   );
 
   test.each(writeCases)("%s cannot update %s", async (_label, table, actor) => {
-    const changed = await asApp(db, actor(), (tx) =>
-      appRows<{ id: string }>(tx, updateOne(table)),
-    );
-    expect(changed).toEqual([]);
+    const before = await ownerRows<{ value: string }>(readBack(table));
+    const result = await asApp(db, actor(), async (tx) => ({
+      changed: await appRows<{ id: string }>(tx, updateOne(table)),
+      after: await ownerReadInTx<{ value: string }>(tx, readBack(table)),
+    }));
+    expect(before).toHaveLength(1);
+    expect(result).toEqual({ changed: [], after: before });
   });
 
   test.each(
@@ -786,13 +812,32 @@ describe("catalogue writes", () => {
 
   test.each(
     ["anon", "authenticated"].flatMap((role) =>
-      CATALOGUE_TABLES.map((table) => [role, table] as const),
+      [...CATALOGUE_TABLES, "admin_audit_log" as const].flatMap((table) =>
+        (["select", "insert", "update", "delete"] as const).map(
+          (operation) => [role, operation, table] as const,
+        ),
+      ),
     ),
-  )("Supabase role %s cannot write %s", async (role, table) => {
+  )("Supabase role %s cannot %s %s", async (role, operation, table) => {
+    const target = sql.identifier(table);
+    const statement = () => {
+      switch (operation) {
+        case "select":
+          return sql`select id from ${target} limit 1`;
+        case "insert":
+          return table === "admin_audit_log"
+            ? auditInsert(s.admin.id, "admin")
+            : insertInto(table);
+        case "update":
+          return sql`update ${target} set id = id where false`;
+        case "delete":
+          return sql`delete from ${target} where false`;
+      }
+    };
     await expectPgError(
       db.transaction(async (tx) => {
         await tx.execute(sql.raw(`set local role ${role}`));
-        await tx.execute(insertInto(table));
+        await tx.execute(statement());
       }),
       SQLSTATE.insufficientPrivilege,
     );
@@ -888,18 +933,18 @@ describe("size attributes", () => {
     ["guest", guest],
     ["customer", customer],
   ] as const)("%s cannot change a size's attributes", async (_label, actor) => {
-    const changed = await asApp(db, actor(), (tx) =>
-      appRows<{ id: string }>(
+    const result = await asApp(db, actor(), async (tx) => ({
+      changed: await appRows<{ id: string }>(
         tx,
         sql`update product_sizes set attributes = ${JSON.stringify(newAttributes)}::jsonb
             where id = ${c.sizeId} returning id`,
       ),
-    );
-    expect(changed).toEqual([]);
-    const [row] = await ownerRows<{ attributes: unknown }>(
-      sql`select attributes from product_sizes where id = ${c.sizeId}`,
-    );
-    expect(row?.attributes).toEqual({});
+      after: await ownerReadInTx<{ attributes: unknown }>(
+        tx,
+        sql`select attributes from product_sizes where id = ${c.sizeId}`,
+      ),
+    }));
+    expect(result).toEqual({ changed: [], after: [{ attributes: {} }] });
   });
 });
 
@@ -915,11 +960,11 @@ function auditInsert(adminUserId: string, actorRole: "admin" | "staff"): SQL {
   `;
 }
 
-async function auditCount(): Promise<number> {
-  const [row] = await ownerRows<{ count: number }>(
-    sql`select count(*)::int as count from admin_audit_log`,
+async function auditActions(): Promise<string[]> {
+  const rows = await ownerRows<{ action: string }>(
+    sql`select action from admin_audit_log order by created_at`,
   );
-  return row?.count ?? -1;
+  return rows.map((row) => row.action);
 }
 
 describe("admin audit log", () => {
@@ -1033,7 +1078,41 @@ describe("admin audit log", () => {
       asApp(db, actor(), (tx) => tx.execute(sql`delete from admin_audit_log`)),
       SQLSTATE.insufficientPrivilege,
     );
-    expect(await auditCount()).toBe(1);
+    expect(await auditActions()).toEqual(["size.update"]);
+  });
+
+  test.each([
+    ["no actor", noActor],
+    ["public", publicActor],
+    ["guest", guest],
+    ["customer", customer],
+    ["system", system],
+  ] as const)("%s cannot read the log", async (_label, actor) => {
+    await db.execute(auditInsert(s.admin.id, "admin"));
+    const seen = await asApp(db, actor(), (tx) =>
+      appRows<{ id: string }>(tx, sql`select id from admin_audit_log`),
+    );
+    expect(seen).toEqual([]);
+  });
+
+  test.each([
+    [
+      "set session_replication_role",
+      sql`set local session_replication_role = replica`,
+    ],
+    [
+      "disable the trigger",
+      sql`alter table admin_audit_log disable trigger admin_audit_log_append_only`,
+    ],
+    [
+      "drop the trigger",
+      sql`drop trigger admin_audit_log_append_only on admin_audit_log`,
+    ],
+  ])("mm_app cannot %s", async (_label, statement) => {
+    await expectPgError(
+      asApp(db, admin(), (tx) => tx.execute(statement)),
+      SQLSTATE.insufficientPrivilege,
+    );
   });
 
   test("the table owner cannot update or delete entries either", async () => {
@@ -1046,7 +1125,30 @@ describe("admin audit log", () => {
       db.execute(sql`delete from admin_audit_log`),
       RAISE_EXCEPTION,
     );
-    expect(await auditCount()).toBe(1);
+    expect(await auditActions()).toEqual(["size.update"]);
+  });
+
+  test.each([
+    [
+      "MERGE ... DELETE",
+      sql`merge into admin_audit_log a using (select id from admin_audit_log) s
+          on a.id = s.id when matched then delete`,
+    ],
+    [
+      "MERGE ... UPDATE",
+      sql`merge into admin_audit_log a using (select id from admin_audit_log) s
+          on a.id = s.id when matched then update set action = 'size.create'`,
+    ],
+    [
+      "INSERT ... ON CONFLICT DO UPDATE",
+      sql`insert into admin_audit_log (id, admin_user_id, actor_role, action, entity_type, changes)
+          select id, admin_user_id, actor_role, 'size.create', entity_type, changes from admin_audit_log
+          on conflict (id) do update set action = excluded.action`,
+    ],
+  ])("the owner's %s is refused by the trigger", async (_label, statement) => {
+    await db.execute(auditInsert(s.admin.id, "admin"));
+    await expectPgError(db.execute(statement), RAISE_EXCEPTION);
+    expect(await auditActions()).toEqual(["size.update"]);
   });
 
   test("the owner's trigger fires even when no row matches", async () => {
