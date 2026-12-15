@@ -1148,7 +1148,7 @@
         },
         "product_sizes_price_check": {
           "name": "product_sizes_price_check",
-          "value": "\"product_sizes\".\"price_usd_cents\" >= 0"
+          "value": "\"product_sizes\".\"price_usd_cents\" between 1 and 1000000"
         },
         "product_sizes_currency_check": {
           "name": "product_sizes_currency_check",
@@ -1157,6 +1157,10 @@
         "product_sizes_attributes_check": {
           "name": "product_sizes_attributes_check",
           "value": "jsonb_typeof(\"product_sizes\".\"attributes\") = 'object'"
+        },
+        "product_sizes_sort_order_check": {
+          "name": "product_sizes_sort_order_check",
+          "value": "\"product_sizes\".\"sort_order\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -1347,6 +1351,10 @@
         "product_templates_thickness_check": {
           "name": "product_templates_thickness_check",
           "value": "\"product_templates\".\"thickness_mm\" > 0"
+        },
+        "product_templates_sort_order_check": {
+          "name": "product_templates_sort_order_check",
+          "value": "\"product_templates\".\"sort_order\" >= 0"
         }
       },
       "isRLSEnabled": false
@@ -1510,6 +1518,10 @@
         "products_slug_check": {
           "name": "products_slug_check",
           "value": "\"products\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        },
+        "products_sort_order_check": {
+          "name": "products_sort_order_check",
+          "value": "\"products\".\"sort_order\" >= 0"
         }
       },
       "isRLSEnabled": false

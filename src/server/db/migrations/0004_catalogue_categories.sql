@@ -78,6 +78,13 @@ CREATE UNIQUE INDEX "product_templates_product_size_variant_key" ON "product_tem
 CREATE INDEX "products_category_sort_idx" ON "products" USING btree ("category_id","sort_order");--> statement-breakpoint
 ALTER TABLE "product_sizes" ADD CONSTRAINT "product_sizes_attributes_check" CHECK (jsonb_typeof("product_sizes"."attributes") = 'object');--> statement-breakpoint
 ALTER TABLE "products" ADD CONSTRAINT "products_slug_check" CHECK ("products"."slug" ~ '^[a-z0-9]+(-[a-z0-9]+)*$');--> statement-breakpoint
+-- A price must be 1 to 1,000,000 cents; existing rows outside that range
+-- make the migration fail.
+ALTER TABLE "product_sizes" DROP CONSTRAINT "product_sizes_price_check";--> statement-breakpoint
+ALTER TABLE "product_sizes" ADD CONSTRAINT "product_sizes_sort_order_check" CHECK ("product_sizes"."sort_order" >= 0);--> statement-breakpoint
+ALTER TABLE "product_sizes" ADD CONSTRAINT "product_sizes_price_check" CHECK ("product_sizes"."price_usd_cents" between 1 and 1000000);--> statement-breakpoint
+ALTER TABLE "product_templates" ADD CONSTRAINT "product_templates_sort_order_check" CHECK ("product_templates"."sort_order" >= 0);--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "products_sort_order_check" CHECK ("products"."sort_order" >= 0);--> statement-breakpoint
 CREATE POLICY "admin_audit_log_admin_select" ON "admin_audit_log" AS PERMISSIVE FOR SELECT TO "mm_app" USING ((select current_setting('app.actor', true)) in ('admin'));--> statement-breakpoint
 CREATE POLICY "admin_audit_log_insert" ON "admin_audit_log" AS PERMISSIVE FOR INSERT TO "mm_app" WITH CHECK ("admin_audit_log"."admin_user_id" = (select nullif(current_setting('app.admin_user_id', true), '')::uuid) and (((select current_setting('app.actor', true)) in ('admin') and "admin_audit_log"."actor_role" = 'admin') or ((select current_setting('app.actor', true)) in ('staff') and "admin_audit_log"."actor_role" = 'staff')));--> statement-breakpoint
 CREATE POLICY "categories_visible_select" ON "categories" AS PERMISSIVE FOR SELECT TO "mm_app" USING ("categories"."active" and (select current_setting('app.actor', true)) in ('public', 'guest', 'customer'));--> statement-breakpoint

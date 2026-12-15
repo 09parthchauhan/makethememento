@@ -95,6 +95,7 @@ export const products = pgTable(
   },
   (t) => [
     check("products_slug_check", slugFormat(t.slug)),
+    nonNegative("products_sort_order_check", t.sortOrder),
     index("products_category_sort_idx").on(t.categoryId, t.sortOrder),
     // The categories subquery is itself filtered by categories' RLS, so a
     // product in an archived category is hidden from storefront actors.
@@ -155,7 +156,12 @@ export const productSizes = pgTable(
       "product_sizes_dimensions_check",
       sql`${t.widthIn} > 0 and ${t.heightIn} > 0`,
     ),
-    nonNegative("product_sizes_price_check", t.priceUsdCents),
+    // $0 is never a valid price; the upper bound matches the Zod validator.
+    check(
+      "product_sizes_price_check",
+      sql`${t.priceUsdCents} between 1 and 1000000`,
+    ),
+    nonNegative("product_sizes_sort_order_check", t.sortOrder),
     usdOnly("product_sizes_currency_check", t.currency),
     check(
       "product_sizes_attributes_check",
@@ -210,6 +216,7 @@ export const productTemplates = pgTable(
       t.variantLabel,
     ),
     nonNegative("product_templates_bleed_check", t.bleedPx),
+    nonNegative("product_templates_sort_order_check", t.sortOrder),
     check("product_templates_thickness_check", sql`${t.thicknessMm} > 0`),
     // Storefront actors also need the template's size, when it has one, to
     // be visible: product_sizes' RLS hides archived sizes from them.
