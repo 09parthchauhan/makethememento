@@ -191,6 +191,19 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
 }
 ```
 
+#### Rules for the frontend
+
+1. Attribute names are stable lowercase keys. The frontend generates display labels and decides selector order.
+   The API does not guarantee JSON key order. Sizes are returned in `sortOrder`.
+2. Price-affecting choices are sizes; their options appear in size `attributes`. Build selectors from size
+   attributes only. `variants` describe the physical build (`material`, `thicknessMm`) for the customizer and
+   print file, one per template configuration. They are not a pricing dimension. A customer-selectable material
+   or thickness must also be a size attribute.
+3. `templates[].printArea` values `x`, `y`, `width` and `height`, plus `bleedPx`, are pixels of the original
+   `templateImageUrl` image at natural size. The origin is the top-left.
+4. Every template's `variantLabel` exactly matches the `label` of one `variants` entry with the same `sizeId`.
+   The match is case-sensitive. `sizeId: null` means the template applies to every size of the product.
+
 ### Phase 2a admin endpoints
 
 #### Access and concurrency
