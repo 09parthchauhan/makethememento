@@ -95,9 +95,10 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
 12. When unsure, ask. Do not guess requirements.
 13. Never delete existing code or user work because of a skill instruction.
     If tests were written after code, add the missing tests instead.
-14. Never use `db.insert(orders)` or `db.insert(contactMessages)` as the app
-    role: drizzle lists every column on insert and the column-level grants
-    reject it. Always use `insertOrder()` and `insertContactMessage()` from
+14. Never use `db.insert(orders)`, `db.insert(contactMessages)` or
+    `db.insert(adminAuditLog)` as the app role: drizzle lists every column on
+    insert and the column-level grants reject it. Always use `insertOrder()`,
+    `insertContactMessage()` and `insertAdminAuditEntry()` from
     `src/server/db/insert.ts`.
 
 ## Coding and testing

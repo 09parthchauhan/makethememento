@@ -54,15 +54,24 @@ The database has the tables below, plus the Auth.js tables (accounts, sessions a
 | customer\_id | Empty for guest checkout |
 | name, line1, line2, city, state, postal\_code, country, phone | Shipping details |
 
+### categories
+
+| Field | Notes |
+| --- | --- |
+| slug, name | Unique; four fixed launch categories, admins may add more |
+| description, sort\_order | Shown on the storefront, in sort order |
+| active | Hides a category and its products without deleting them |
+
 ### products
 
 | Field | Notes |
 | --- | --- |
+| category\_id | The one category the product belongs to |
 | slug | Unique, used in the page address |
 | name, description | Shown on the product page |
 | product\_type | For example canvas or acrylic; picks the preview template |
 | image\_keys | Addresses of product images in storage |
-| active | Hides a product without deleting it |
+| active, sort\_order | Hides a product without deleting it; order within its category |
 
 ### product\_sizes
 
@@ -71,6 +80,8 @@ The database has the tables below, plus the Auth.js tables (accounts, sessions a
 | product\_id | Links to the product |
 | label, width\_in, height\_in | For example 12 x 16 in; used for the resolution check |
 | price\_usd\_cents | Price for this size |
+| attributes | Option name to value (for example shape or pack) for storefront selectors; never used to calculate a price |
+| active, sort\_order | Archives a size without deleting it; display order |
 
 ### designs
 
@@ -128,6 +139,17 @@ The database has the tables below, plus the Auth.js tables (accounts, sessions a
 | product\_id, variant\_label | The product and its sub-product, for example wall canvas or gallery-wrap canvas |
 | template\_image\_key | The product image the customer's photo is placed on in the preview |
 | print\_area, bleed\_px, edge\_mode | Where the photo goes, the extra print margin, and whether canvas edges wrap or mirror |
+| product\_size\_id | Optional size of the same product; empty means the template applies to every size |
+| active, sort\_order | Archives a template without deleting it; display order |
+
+### admin\_audit\_log
+
+| Field | Notes |
+| --- | --- |
+| admin\_user\_id, actor\_role | The staff member or admin who made the change |
+| action, entity\_type, entity\_id | What changed, for example size.update on one product size |
+| changes | Changed fields with old and new values; never personal data |
+| created\_at | Set by the database; entries are never changed or deleted |
 
 ### webhook\_events
 

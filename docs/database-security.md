@@ -65,8 +65,9 @@ database returns nothing.
 
 Actor summary:
 
-- **public**: reads active products with their sizes and templates; may send
-  a contact message.
+- **public**: reads active categories, and active products in an active
+  category with their active sizes and templates; may send a contact
+  message. Guests and customers see the same catalogue.
 - **customer**: reads and manages their own profile (read-only), addresses,
   designs; opens pending orders and adds items to them; sees a guest order
   when they also hold its link token.
@@ -74,13 +75,17 @@ Actor summary:
   matching their link token, and only that order.
 - **staff**: reads all orders, items, payments, designs and customers;
   updates order status and fulfilment details; writes status history and
-  notes under their own id; reads and replies to contact messages. Cannot
-  change products, prices, roles or payments.
-- **admin**: everything staff can do, plus product and admin-user
-  management.
+  notes under their own id; reads and replies to contact messages; reads the
+  whole catalogue including archived rows; may append admin audit entries
+  under their own id with `actor_role` staff but never read the log. Cannot
+  change categories, products, sizes, templates, prices, roles or payments.
+- **admin**: everything staff can do, plus category, product, size, template
+  and admin-user management, and reading the admin audit log. Audit entries
+  must carry the admin's own id and `actor_role` admin.
 - **system**: background jobs, the verified webhook and the Auth.js adapter.
   Records payments and webhook events, confirms orders, manages Auth.js
-  tables. Cannot create products or pose as staff in status history.
+  tables. Reads the whole catalogue. Cannot write the catalogue or the admin
+  audit log, or pose as staff in status history.
   Authentication also uses it: the Auth.js adapter and the sign-in flag lookup
   (`loadSignInFlags`) run as `system`, and the request guards in
   `src/server/auth/guards.ts` load the session as `system` before returning
@@ -118,8 +123,41 @@ Actor summary:
   never be repointed at another design's storage objects.
 - `order_items`, `order_status_history`, `order_notes`: SELECT and INSERT
   only. History and notes are never updated or deleted.
+- Catalogue (migration `0005_catalogue_privileges.sql`): SELECT and INSERT on
+  `categories`, `products`, `product_sizes` and `product_templates`, and
+  column-level UPDATE only (UPDATE was revoked first):
+  - `categories`: `slug`, `name`, `description`, `sort_order`, `active`,
+    `updated_at`.
+  - `products`: `category_id`, `slug`, `name`, `description`,
+    `product_type`, `image_keys`, `active`, `sort_order`, `updated_at`.
+  - `product_sizes`: `label`, `width_in`, `height_in`, `price_usd_cents`,
+    `attributes`, `active`, `sort_order`, `updated_at`.
+  - `product_templates`: `product_size_id`, `variant_label`,
+    `template_image_key`, `print_area`, `bleed_px`, `edge_mode`,
+    `thickness_mm`, `material`, `active`, `sort_order`, `updated_at`.
+
+  `id`, `created_at`, `currency` and a size's or template's `product_id`
+  never change. Policies still limit every write to the admin actor; staff
+  and every other actor are refused. Archiving sets `active = false`.
+  A template's `(product_id, product_size_id)` is a composite foreign key to
+  `product_sizes(product_id, id)`, so a template can never point at another
+  product's size; a null size means every size.
+
+- `product_sizes.attributes` is `jsonb`, never null, defaults to `{}` and
+  must be a JSON object (check constraint). Entry count and name and value
+  limits are enforced by the Zod validators, not the database.
+- `admin_audit_log`: SELECT (policy: admin only), and INSERT only on
+  `admin_user_id`, `actor_role`, `action`, `entity_type`, `entity_id` and
+  `changes`; `id` and `created_at` always come from their defaults. There is
+  no UPDATE or DELETE grant, and a statement-level BEFORE UPDATE OR DELETE
+  trigger raises an exception for everyone, the table owner included. There
+  is deliberately no TRUNCATE trigger (the integration test reset truncates
+  as the owner). `action` is checked as `entity.verb`, `entity_type` as
+  lowercase words, and `changes` must be a JSON object of at most 16 KiB.
+  Entries are kept indefinitely and never hold personal data.
 - DELETE exists only on `accounts`, `sessions`, `verification_tokens`,
-  `addresses` and `designs`. Orders, payments and history are never deleted.
+  `addresses` and `designs`. Orders, payments, history, the catalogue and
+  the audit log are never deleted.
 
 ## What the database does not enforce
 
@@ -138,12 +176,14 @@ Actor summary:
 
 Drizzle's insert builder always lists every column, using `default` for the
 omitted ones, and Postgres requires INSERT privilege on every listed column.
-That makes `db.insert(orders)` and `db.insert(contactMessages)` fail for
-`mm_app` by design. Always use `insertOrder()` and `insertContactMessage()`
-from `src/server/db/insert.ts`, which list exactly the granted columns.
+That makes `db.insert(orders)`, `db.insert(contactMessages)` and
+`db.insert(adminAuditLog)` fail for `mm_app` by design. Always use
+`insertOrder()`, `insertContactMessage()` and `insertAdminAuditEntry()` from
+`src/server/db/insert.ts`, which list exactly the granted columns.
 `insertOrder()` returns the generated `id`, `order_number`, `status` and
 timestamps (owners may read their own order back); `insertContactMessage()`
-returns nothing because senders may not read messages back.
+returns nothing because senders may not read messages back, and
+`insertAdminAuditEntry()` returns nothing because staff may not read the log.
 
 Money is integer USD cents (`currency` is checked to be exactly `USD`), and
 guest session ids, order lookup tokens and Auth.js session tokens are stored
@@ -155,8 +195,16 @@ only as SHA-256 hex digests, enforced by check constraints.
   `pnpm db:generate` / `pnpm db:migrate`. Review generated SQL before
   applying it. New tables must get policies and FORCE ROW LEVEL SECURITY;
   extend migration `0002`'s pattern.
+- Migration `0004_catalogue_categories.sql` inserts the four launch
+  categories with fixed ids and assigns existing `canvas` and `acrylic`
+  products to `canvas-wall-art`. Any other `product_type` makes the whole
+  migration fail and change nothing, so check the product count read-only
+  before applying it to a shared database. The backfill lifts FORCE ROW LEVEL
+  SECURITY on `products` for its own statements only, inside the migration
+  transaction.
 - The development seed is `pnpm db:seed` with a localhost `DATABASE_URL`. It
-  inserts two synthetic products and refuses remote databases.
+  inserts five synthetic products, at least one per category, and refuses
+  remote databases.
 - Integration tests rebuild a disposable database whose name must end in
   `_test`, set by `TEST_DATABASE_URL` in the environment or `.env.local`:
   `pnpm test:integration`. CI runs the same suite against a `postgres:17`
