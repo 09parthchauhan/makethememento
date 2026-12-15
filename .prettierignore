@@ -7,7 +7,6 @@ test-results/
 pnpm-lock.yaml
 skills-lock.json
 next-env.d.ts
-.factory/skills/caveman/
 .factory/skills/vercel-react-best-practices/
 .factory/skills/vercel-composition-patterns/
 .factory/skills/supabase-postgres-best-practices/
