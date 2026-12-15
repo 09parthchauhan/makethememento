@@ -45,6 +45,7 @@ describe("unique constraints", () => {
   test("product slug is unique", async () => {
     await expectPgError(
       db.insert(products).values({
+        categoryId: s.category.id,
         slug: s.activeProduct.slug,
         name: "Duplicate",
         description: "",

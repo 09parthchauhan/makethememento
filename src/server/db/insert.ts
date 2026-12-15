@@ -1,14 +1,14 @@
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { orderStatus } from "./schema";
+import { adminRole, orderStatus } from "./schema";
 
 /**
  * Explicit-column inserts for tables whose column-level grants exclude
  * default-only or sensitive columns. Drizzle's own insert builder lists
  * every column (omitted ones as `default`), which those grants always
  * reject, so these helpers are the only way the application inserts into
- * orders and contact_messages.
+ * orders, contact_messages and admin_audit_log.
  */
 
 /** Minimal transaction surface the helpers need (drizzle transactions fit). */
@@ -92,5 +92,54 @@ export async function insertContactMessage(
   await tx.execute(sql`
     insert into "contact_messages" ("name", "email", "message")
     values (${input.name}, ${input.email}, ${input.message})
+  `);
+}
+
+const auditEntrySchema = z.strictObject({
+  adminUserId: z.uuid(),
+  actorRole: z.enum(adminRole.enumValues),
+  // Mirrors the admin_audit_log check constraints.
+  action: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
+  entityType: z.string().regex(/^[a-z_]+$/),
+  entityId: z.uuid().nullish(),
+  changes: z.record(z.string(), z.unknown()),
+});
+
+export type InsertAdminAuditEntryInput = {
+  adminUserId: string;
+  actorRole: (typeof adminRole.enumValues)[number];
+  /** `entity.verb`, for example `size.update`. */
+  action: string;
+  entityType: string;
+  entityId?: string | null;
+  /** Changed field names and values. Never personal data. */
+  changes: Record<string, unknown>;
+};
+
+/** Thrown for a malformed audit entry. The message never repeats the input. */
+export class InvalidAuditEntryError extends Error {
+  constructor() {
+    super("Invalid admin audit entry.");
+    this.name = "InvalidAuditEntryError";
+  }
+}
+
+/**
+ * Appends an admin_audit_log row and returns nothing. id and created_at come
+ * only from their defaults (the column grant excludes them), and there is no
+ * RETURNING clause because staff may write entries but never read the log.
+ */
+export async function insertAdminAuditEntry(
+  tx: SqlExecutor,
+  input: InsertAdminAuditEntryInput,
+): Promise<void> {
+  const parsed = auditEntrySchema.safeParse(input);
+  if (!parsed.success) {
+    throw new InvalidAuditEntryError();
+  }
+  const entry = parsed.data;
+  await tx.execute(sql`
+    insert into "admin_audit_log" ("admin_user_id", "actor_role", "action", "entity_type", "entity_id", "changes")
+    values (${entry.adminUserId}, ${entry.actorRole}, ${entry.action}, ${entry.entityType}, ${entry.entityId ?? null}, ${JSON.stringify(entry.changes)}::jsonb)
   `);
 }

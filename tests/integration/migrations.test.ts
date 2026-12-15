@@ -1,4 +1,13 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 
 import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, test } from "vitest";
@@ -29,6 +38,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   (typeof ALL_TABLES)[number],
   readonly string[]
 > = {
+  // UPDATE on the catalogue tables is column-level (migration 0005).
+  categories: APPEND_ONLY,
   customers: READ_WRITE,
   accounts: READ_WRITE_DELETE,
   sessions: READ_WRITE_DELETE,
@@ -36,9 +47,9 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   // SELECT is column-level: the two-factor secret is never readable.
   admin_users: INSERT_UPDATE,
   addresses: READ_WRITE_DELETE,
-  products: READ_WRITE,
-  product_sizes: READ_WRITE,
-  product_templates: READ_WRITE,
+  products: APPEND_ONLY,
+  product_sizes: APPEND_ONLY,
+  product_templates: APPEND_ONLY,
   // UPDATE is column-level: file keys, size and identity never change.
   designs: ["SELECT", "INSERT", "DELETE"],
   // INSERT is column-level: order_number, created_at and updated_at come
@@ -51,6 +62,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   order_notes: APPEND_ONLY,
   // INSERT is column-level: a message never carries an order link.
   contact_messages: ["SELECT"],
+  // INSERT is column-level: id and created_at come only from their defaults.
+  admin_audit_log: ["SELECT"],
 };
 
 async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
@@ -68,6 +81,38 @@ describe("migrations from an empty database", () => {
     expect(journal.entries.length).toBeGreaterThan(0);
     expect(applied?.count).toBe(journal.entries.length);
   });
+
+  test("leave drizzle-kit generate with no pending schema changes", () => {
+    // Generate into a scratch copy so a pending change can never leave a new
+    // migration file in the repository.
+    const out = mkdtempSync(join(tmpdir(), "mm-drizzle-"));
+    try {
+      cpSync("src/server/db/migrations", out, { recursive: true });
+      const before = readdirSync(out, { recursive: true }).sort();
+      const result = spawnSync(
+        process.execPath,
+        [
+          resolve("node_modules/drizzle-kit/bin.cjs"),
+          "generate",
+          "--dialect=postgresql",
+          "--schema=./src/server/db/schema.ts",
+          // drizzle-kit prefixes the path with ./, so it must be relative.
+          `--out=${relative(process.cwd(), out)}`,
+        ],
+        {
+          encoding: "utf8",
+          env: { PATH: process.env.PATH ?? "", NODE_ENV: "test" },
+          timeout: 60_000,
+        },
+      );
+      const output = `${result.stdout}\n${result.stderr}`;
+      expect(result.status, output).toBe(0);
+      expect(output).toContain("No schema changes");
+      expect(readdirSync(out, { recursive: true }).sort()).toEqual(before);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   test("create exactly the architecture tables in public", async () => {
     const tables = await rows<{ name: string }>(
@@ -181,6 +226,19 @@ describe("mm_app role", () => {
     [
       "orders",
       ["canvaschamp_ref", "carrier", "status", "tracking_number", "updated_at"],
+    ],
+    [
+      "product_sizes",
+      [
+        "active",
+        "attributes",
+        "height_in",
+        "label",
+        "price_usd_cents",
+        "sort_order",
+        "updated_at",
+        "width_in",
+      ],
     ],
   ])("can update only the planned columns of %s", async (table, expected) => {
     const columns = await rows<{ name: string; canUpdate: boolean }>(sql`
