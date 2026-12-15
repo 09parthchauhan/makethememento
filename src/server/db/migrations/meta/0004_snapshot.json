@@ -1326,7 +1326,7 @@
           "to": [
             "mm_app"
           ],
-          "using": "exists (select 1 from \"products\" where \"products\".\"id\" = \"product_templates\".\"product_id\") and (\"product_templates\".\"active\" or (select current_setting('app.actor', true)) in ('staff', 'admin', 'system'))"
+          "using": "exists (select 1 from \"products\" where \"products\".\"id\" = \"product_templates\".\"product_id\") and ((select current_setting('app.actor', true)) in ('staff', 'admin', 'system') or (\"product_templates\".\"active\" and (\"product_templates\".\"product_size_id\" is null or exists (select 1 from \"product_sizes\" where \"product_sizes\".\"id\" = \"product_templates\".\"product_size_id\"))))"
         },
         "product_templates_admin_all": {
           "name": "product_templates_admin_all",

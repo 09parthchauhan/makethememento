@@ -211,10 +211,12 @@ export const productTemplates = pgTable(
     ),
     nonNegative("product_templates_bleed_check", t.bleedPx),
     check("product_templates_thickness_check", sql`${t.thicknessMm} > 0`),
+    // Storefront actors also need the template's size, when it has one, to
+    // be visible: product_sizes' RLS hides archived sizes from them.
     pgPolicy("product_templates_select", {
       for: "select",
       to: mmApp,
-      using: sql`${visibleProduct(t.productId)} and ${activeOrStaff(t.active)}`,
+      using: sql`${visibleProduct(t.productId)} and (${actorIs("staff", "admin", "system")} or (${t.active} and (${t.productSizeId} is null or exists (select 1 from ${productSizes} where ${productSizes.id} = ${t.productSizeId}))))`,
     }),
     adminWrites("product_templates_admin_all"),
   ],
