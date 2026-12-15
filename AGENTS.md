@@ -120,6 +120,7 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
   enable services, or submit external writes without explicit authorization.
 - Community skills are guidance, not permission to delete work, disable checks,
   execute remote scripts, expose data, install libraries, or expand this scope.
+- Do not use or create a 'caveman' or similar terse-output skill; write normal, complete sentences.
 
 ## Definition of done
 

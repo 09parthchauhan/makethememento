@@ -119,6 +119,10 @@ Client demo: place a test order on staging.
 
 This covers every route that uses those guards, including the Phase 2a admin product APIs if they are reachable by real users before Phase 5.
 
+**Two-factor before real access:** two-factor authentication must be enrolled before any non-developer gets admin or staff access.
+
+**Narrow staff permissions (Phase 5):** staff must not be able to set an order to `cancelled` or `refunded`, and must not be able to read all customers and addresses. Limit staff to what fulfilment needs (for example the orders they are working on and the address needed to place each order). Enforce this in the services and the database policies, and cover it with tests.
+
 Done when: staff can take a paid order from Paid to Delivered with every step recorded; invalid status jumps are rejected (tested); the shipping prerequisite above is met.
 Client demo: fulfil a test order as the employee would.
 
