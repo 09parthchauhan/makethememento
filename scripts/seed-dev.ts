@@ -1,5 +1,5 @@
-// Development-only seed: two synthetic sample products with sizes and
-// templates, safe to rerun. Refuses any database that is not on localhost.
+// Development-only seed: synthetic sample products in every category, with
+// sizes and templates, safe to rerun. Refuses any database that is not on localhost.
 // Run with: DATABASE_URL=... node scripts/seed-dev.ts
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,8 +33,10 @@ function localDatabaseUrl(value: string | undefined): string {
 }
 
 // Deterministic ids make reruns a no-op through ON CONFLICT DO NOTHING.
+// Categories come from migration 0004 and are looked up by their fixed slug.
 const canvas = {
   id: "c0a00000-0000-4000-8000-000000000001",
+  categorySlug: "canvas-wall-art",
   slug: "classic-canvas",
   name: "Classic Canvas Print",
   description: "Synthetic development product: a photo printed on canvas.",
@@ -43,13 +45,37 @@ const canvas = {
 };
 const acrylic = {
   id: "c0a00000-0000-4000-8000-000000000002",
+  categorySlug: "canvas-wall-art",
   slug: "clear-acrylic",
   name: "Clear Acrylic Print",
   description: "Synthetic development product: a photo printed behind acrylic.",
   productType: "acrylic",
   templateId: "c0a00000-0000-4000-8000-000000000012",
 };
-
+const poster = {
+  id: "c0a00000-0000-4000-8000-000000000003",
+  categorySlug: "posters-framed-prints",
+  slug: "sample-poster",
+  name: "Sample Poster Print",
+  description: "Synthetic development product: a photo printed as a poster.",
+  productType: "poster",
+};
+const mug = {
+  id: "c0a00000-0000-4000-8000-000000000004",
+  categorySlug: "home-lifestyle",
+  slug: "sample-mug",
+  name: "Sample Photo Mug",
+  description: "Synthetic development product: a photo printed on a mug.",
+  productType: "mug",
+};
+const puzzle = {
+  id: "c0a00000-0000-4000-8000-000000000005",
+  categorySlug: "personalized-gifts",
+  slug: "sample-puzzle",
+  name: "Sample Photo Puzzle",
+  description: "Synthetic development product: a photo printed as a puzzle.",
+  productType: "puzzle",
+};
 export async function seedDevelopmentDatabase(
   environment: Record<string, string | undefined> = process.env,
 ): Promise<void> {
@@ -66,19 +92,27 @@ export async function seedDevelopmentDatabase(
       await tx.unsafe(`set local role mm_app`);
       await tx.unsafe(`select set_config('app.actor', 'admin', true)`);
 
-      for (const product of [canvas, acrylic]) {
+      for (const product of [canvas, acrylic, poster, mug, puzzle]) {
         await tx`
-          insert into products (id, slug, name, description, product_type)
-          values (${product.id}, ${product.slug}, ${product.name}, ${product.description}, ${product.productType})
+          insert into products (id, category_id, slug, name, description, product_type)
+          values (
+            ${product.id},
+            (select id from categories where slug = ${product.categorySlug}),
+            ${product.slug}, ${product.name}, ${product.description}, ${product.productType}
+          )
           on conflict do nothing
         `;
       }
       await tx`
-        insert into product_sizes (id, product_id, label, width_in, height_in, price_usd_cents)
+        insert into product_sizes (id, product_id, label, width_in, height_in, price_usd_cents, attributes)
         values
-          ('c0a00000-0000-4000-8000-000000000101', ${canvas.id}, '12 x 16 in', 12, 16, 4900),
-          ('c0a00000-0000-4000-8000-000000000102', ${canvas.id}, '16 x 20 in', 16, 20, 6900),
-          ('c0a00000-0000-4000-8000-000000000103', ${acrylic.id}, '8 x 8 in', 8, 8, 2900)
+          ('c0a00000-0000-4000-8000-000000000101', ${canvas.id}, '12 x 16 in', 12, 16, 4900, '{}'),
+          ('c0a00000-0000-4000-8000-000000000102', ${canvas.id}, '16 x 20 in', 16, 20, 6900, '{}'),
+          ('c0a00000-0000-4000-8000-000000000103', ${acrylic.id}, '8 x 8 in', 8, 8, 2900, '{}'),
+          ('c0a00000-0000-4000-8000-000000000104', ${poster.id}, '18 x 24 in', 18, 24, 2500, '{}'),
+          ('c0a00000-0000-4000-8000-000000000105', ${mug.id}, '11 oz', 8.5, 3.5, 1900, '{}'),
+          ('c0a00000-0000-4000-8000-000000000106', ${puzzle.id}, '10 x 8 in, 252 pieces', 10, 8, 3400,
+           ${tx.json({ pieces: "252" })})
         on conflict do nothing
       `;
       await tx`
@@ -93,7 +127,7 @@ export async function seedDevelopmentDatabase(
       `;
     });
     console.log(
-      "Development seed complete: 2 synthetic sample products (classic-canvas, clear-acrylic) with sizes and templates.",
+      "Development seed complete: 5 synthetic sample products, at least one in each of the 4 categories.",
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

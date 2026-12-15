@@ -73,8 +73,9 @@ describe("development seed guard", () => {
     );
     expect(sql.begin).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
     expect(query.unsafe).toHaveBeenCalledTimes(2);
-    expect(query).toHaveBeenCalledTimes(4);
-    expect(statements).toHaveLength(6);
+    // Five products (one or more per category), then sizes, then templates.
+    expect(query).toHaveBeenCalledTimes(7);
+    expect(statements).toHaveLength(9);
     expect(sql.end).toHaveBeenCalledExactlyOnceWith();
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining("Development seed complete"),
