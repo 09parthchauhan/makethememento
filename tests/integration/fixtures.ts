@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import {
   addresses,
   adminUsers,
+  categories,
   contactMessages,
   customers,
   designs,
@@ -22,6 +23,7 @@ import {
 import type { TestDb } from "./db";
 
 export const ALL_TABLES = [
+  "categories",
   "customers",
   "accounts",
   "sessions",
@@ -39,6 +41,35 @@ export const ALL_TABLES = [
   "order_status_history",
   "order_notes",
   "contact_messages",
+  "admin_audit_log",
+] as const;
+
+/** The four categories migration 0004 inserts, restored after each reset. */
+export const FIXED_CATEGORIES = [
+  {
+    id: "c47e9000-0000-4000-8000-000000000001",
+    slug: "canvas-wall-art",
+    name: "Canvas & Wall Art",
+    sortOrder: 1,
+  },
+  {
+    id: "c47e9000-0000-4000-8000-000000000002",
+    slug: "posters-framed-prints",
+    name: "Posters & Framed Prints",
+    sortOrder: 2,
+  },
+  {
+    id: "c47e9000-0000-4000-8000-000000000003",
+    slug: "home-lifestyle",
+    name: "Home & Lifestyle",
+    sortOrder: 3,
+  },
+  {
+    id: "c47e9000-0000-4000-8000-000000000004",
+    slug: "personalized-gifts",
+    name: "Personalized Gifts",
+    sortOrder: 4,
+  },
 ] as const;
 
 /** Synthetic SHA-256 hex digest, standing in for hashed cookie or link tokens. */
@@ -59,6 +90,7 @@ export async function resetData(db: TestDb): Promise<void> {
   await db.execute(
     sql.raw(`truncate table ${ALL_TABLES.join(", ")} restart identity cascade`),
   );
+  await db.insert(categories).values([...FIXED_CATEGORIES]);
 }
 
 function first<T>(rows: T[]): T {
@@ -109,16 +141,35 @@ export async function seedScenario(db: TestDb) {
     throw new Error("address fixtures missing");
   }
 
+  const category = first(
+    await db
+      .select()
+      .from(categories)
+      .where(eq(categories.slug, "canvas-wall-art")),
+  );
+  const archivedCategory = first(
+    await db
+      .insert(categories)
+      .values({
+        slug: "archived-category",
+        name: "Archived category",
+        active: false,
+      })
+      .returning(),
+  );
+
   const [activeProduct, inactiveProduct] = await db
     .insert(products)
     .values([
       {
+        categoryId: category.id,
         slug: "sample-canvas",
         name: "Sample canvas",
         description: "Synthetic test product",
         productType: "canvas",
       },
       {
+        categoryId: category.id,
         slug: "hidden-acrylic",
         name: "Hidden acrylic",
         description: "Inactive synthetic product",
@@ -153,6 +204,19 @@ export async function seedScenario(db: TestDb) {
   if (!activeSize || !inactiveSize) {
     throw new Error("size fixtures missing");
   }
+  const archivedSize = first(
+    await db
+      .insert(productSizes)
+      .values({
+        productId: activeProduct.id,
+        label: "30 x 40 in",
+        widthIn: 30,
+        heightIn: 40,
+        priceUsdCents: 12900,
+        active: false,
+      })
+      .returning(),
+  );
 
   const [activeTemplate, inactiveTemplate] = await db
     .insert(productTemplates)
@@ -174,6 +238,18 @@ export async function seedScenario(db: TestDb) {
   if (!activeTemplate || !inactiveTemplate) {
     throw new Error("template fixtures missing");
   }
+  const archivedTemplate = first(
+    await db
+      .insert(productTemplates)
+      .values({
+        productId: activeProduct.id,
+        variantLabel: "Retired canvas",
+        templateImageKey: "templates/retired-canvas.png",
+        printArea: { x: 0, y: 0, width: 1200, height: 1600 },
+        active: false,
+      })
+      .returning(),
+  );
 
   const designFields = {
     productSizeId: activeSize.id,
@@ -290,6 +366,10 @@ export async function seedScenario(db: TestDb) {
     admin,
     staff,
     otherStaff,
+    category,
+    archivedCategory,
+    archivedSize,
+    archivedTemplate,
     addressA,
     addressB,
     activeProduct,

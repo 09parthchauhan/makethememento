@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  foreignKey,
+  index,
   integer,
   jsonb,
   numeric,
@@ -10,6 +12,7 @@ import {
   pgTable,
   text,
   unique,
+  uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
@@ -34,10 +37,49 @@ const adminWrites = (name: string) =>
     withCheck: actorIs("admin"),
   });
 
+const slugFormat = (column: AnyPgColumn) =>
+  sql`${column} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`;
+
+// Archived rows (active = false) stay readable for staff, admins and jobs.
+const activeOrStaff = (active: AnyPgColumn) =>
+  sql`(${active} or ${actorIs("staff", "admin", "system")})`;
+
+export const categories = pgTable(
+  "categories",
+  {
+    id: id(),
+    slug: text("slug").notNull().unique(),
+    name: text("name").notNull().unique(),
+    description: text("description").notNull().default(""),
+    sortOrder: integer("sort_order").notNull().default(0),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    check("categories_slug_check", slugFormat(t.slug)),
+    nonNegative("categories_sort_order_check", t.sortOrder),
+    pgPolicy("categories_visible_select", {
+      for: "select",
+      to: mmApp,
+      using: sql`${t.active} and ${actorIs("public", "guest", "customer")}`,
+    }),
+    pgPolicy("categories_staff_select", {
+      for: "select",
+      to: mmApp,
+      using: actorIs("staff", "admin", "system"),
+    }),
+    adminWrites("categories_admin_all"),
+  ],
+);
+
 export const products = pgTable(
   "products",
   {
     id: id(),
+    categoryId: uuid("category_id")
+      .notNull()
+      .references(() => categories.id, { onDelete: "restrict" }),
     slug: text("slug").notNull().unique(),
     name: text("name").notNull(),
     description: text("description").notNull(),
@@ -47,14 +89,19 @@ export const products = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     active: boolean("active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
+    check("products_slug_check", slugFormat(t.slug)),
+    index("products_category_sort_idx").on(t.categoryId, t.sortOrder),
+    // The categories subquery is itself filtered by categories' RLS, so a
+    // product in an archived category is hidden from storefront actors.
     pgPolicy("products_active_select", {
       for: "select",
       to: mmApp,
-      using: sql`${t.active} and ${actorIs("public", "guest", "customer")}`,
+      using: sql`${t.active} and ${actorIs("public", "guest", "customer")} and exists (select 1 from ${categories} where ${categories.id} = ${t.categoryId})`,
     }),
     pgPolicy("products_staff_select", {
       for: "select",
@@ -90,21 +137,34 @@ export const productSizes = pgTable(
     }).notNull(),
     priceUsdCents: integer("price_usd_cents").notNull(),
     currency: currency(),
+    /** Option name to display value; never used to calculate a price. */
+    attributes: jsonb("attributes")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    active: boolean("active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique("product_sizes_product_label_key").on(t.productId, t.label),
+    // Target of the templates' composite foreign key.
+    unique("product_sizes_product_id_id_key").on(t.productId, t.id),
     check(
       "product_sizes_dimensions_check",
       sql`${t.widthIn} > 0 and ${t.heightIn} > 0`,
     ),
     nonNegative("product_sizes_price_check", t.priceUsdCents),
     usdOnly("product_sizes_currency_check", t.currency),
+    check(
+      "product_sizes_attributes_check",
+      sql`jsonb_typeof(${t.attributes}) = 'object'`,
+    ),
     pgPolicy("product_sizes_select", {
       for: "select",
       to: mmApp,
-      using: visibleProduct(t.productId),
+      using: sql`${visibleProduct(t.productId)} and ${activeOrStaff(t.active)}`,
     }),
     adminWrites("product_sizes_admin_all"),
   ],
@@ -117,6 +177,8 @@ export const productTemplates = pgTable(
     productId: uuid("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "restrict" }),
+    /** Null means the template applies to every size of the product. */
+    productSizeId: uuid("product_size_id"),
     variantLabel: text("variant_label").notNull(),
     templateImageKey: text("template_image_key").notNull(),
     printArea: jsonb("print_area").notNull(),
@@ -128,12 +190,23 @@ export const productTemplates = pgTable(
       mode: "number",
     }),
     material: text("material"),
+    active: boolean("active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    unique("product_templates_product_variant_key").on(
+    // Composite key: a template can only point at a size of its own product.
+    foreignKey({
+      name: "product_templates_product_size_fk",
+      columns: [t.productId, t.productSizeId],
+      foreignColumns: [productSizes.productId, productSizes.id],
+    }).onDelete("restrict"),
+    // A null size is folded to the nil UUID so "every size" templates are
+    // unique per label too (NULLs never collide in a plain unique index).
+    uniqueIndex("product_templates_product_size_variant_key").on(
       t.productId,
+      sql`coalesce(${t.productSizeId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
       t.variantLabel,
     ),
     nonNegative("product_templates_bleed_check", t.bleedPx),
@@ -141,7 +214,7 @@ export const productTemplates = pgTable(
     pgPolicy("product_templates_select", {
       for: "select",
       to: mmApp,
-      using: visibleProduct(t.productId),
+      using: sql`${visibleProduct(t.productId)} and ${activeOrStaff(t.active)}`,
     }),
     adminWrites("product_templates_admin_all"),
   ],

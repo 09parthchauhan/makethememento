@@ -38,6 +38,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   (typeof ALL_TABLES)[number],
   readonly string[]
 > = {
+  // UPDATE on the catalogue tables is column-level (migration 0005).
+  categories: APPEND_ONLY,
   customers: READ_WRITE,
   accounts: READ_WRITE_DELETE,
   sessions: READ_WRITE_DELETE,
@@ -45,9 +47,9 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   // SELECT is column-level: the two-factor secret is never readable.
   admin_users: INSERT_UPDATE,
   addresses: READ_WRITE_DELETE,
-  products: READ_WRITE,
-  product_sizes: READ_WRITE,
-  product_templates: READ_WRITE,
+  products: APPEND_ONLY,
+  product_sizes: APPEND_ONLY,
+  product_templates: APPEND_ONLY,
   // UPDATE is column-level: file keys, size and identity never change.
   designs: ["SELECT", "INSERT", "DELETE"],
   // INSERT is column-level: order_number, created_at and updated_at come
@@ -60,6 +62,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   order_notes: APPEND_ONLY,
   // INSERT is column-level: a message never carries an order link.
   contact_messages: ["SELECT"],
+  // INSERT is column-level: id and created_at come only from their defaults.
+  admin_audit_log: ["SELECT"],
 };
 
 async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
@@ -222,6 +226,19 @@ describe("mm_app role", () => {
     [
       "orders",
       ["canvaschamp_ref", "carrier", "status", "tracking_number", "updated_at"],
+    ],
+    [
+      "product_sizes",
+      [
+        "active",
+        "attributes",
+        "height_in",
+        "label",
+        "price_usd_cents",
+        "sort_order",
+        "updated_at",
+        "width_in",
+      ],
     ],
   ])("can update only the planned columns of %s", async (table, expected) => {
     const columns = await rows<{ name: string; canUpdate: boolean }>(sql`

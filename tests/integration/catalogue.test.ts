@@ -2,6 +2,8 @@ import { sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
 import type { DbActor } from "@/server/db/actor";
+import { insertAdminAuditEntry } from "@/server/db/insert";
+import { adminAuditLog } from "@/server/db/schema";
 
 import {
   asApp,
@@ -424,9 +426,7 @@ describe("catalogue schema", () => {
       /UNIQUE INDEX .*COALESCE\(product_size_id, '00000000-0000-0000-0000-000000000000'::uuid\), variant_label\)/,
     );
     expect(byName.product_templates_product_variant_key).toBeUndefined();
-    expect(byName.admin_audit_log_created_at_idx).toContain(
-      "(created_at DESC)",
-    );
+    expect(byName.admin_audit_log_created_at_idx).toContain("(created_at DESC");
     expect(byName.admin_audit_log_entity_idx).toContain(
       "(entity_type, entity_id)",
     );
@@ -848,6 +848,36 @@ describe("admin audit log", () => {
     });
     expect(seen).toHaveLength(1);
     expect(seen[0]?.action).toBe("size.update");
+  });
+
+  test("insertAdminAuditEntry works for staff, who cannot read entries back", async () => {
+    await asApp(db, staff(), (tx) =>
+      insertAdminAuditEntry(tx, {
+        adminUserId: s.staff.id,
+        actorRole: "staff",
+        action: "order.update",
+        entityType: "order",
+        entityId: s.orderA.id,
+        changes: { status: { from: "paid", to: "sent_to_canvaschamp" } },
+      }),
+    );
+  });
+
+  // Drizzle lists every column on insert, so the column grant always rejects
+  // it. Only insertAdminAuditEntry() may write the log.
+  test("drizzle's own insert into admin_audit_log always fails for mm_app", async () => {
+    await expectPgError(
+      asApp(db, admin(), (tx) =>
+        tx.insert(adminAuditLog).values({
+          adminUserId: s.admin.id,
+          actorRole: "admin",
+          action: "size.update",
+          entityType: "product_size",
+          changes: {},
+        }),
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
   });
 
   test("staff write entries under their own id but can never read the log", async () => {

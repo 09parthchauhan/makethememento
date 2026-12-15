@@ -171,6 +171,7 @@ describe("public visitors", () => {
     await expectPgError(
       asApp(db, publicActor, (tx) =>
         tx.insert(products).values({
+          categoryId: s.category.id,
           slug: "public-made",
           name: "Public made",
           description: "",
@@ -530,6 +531,7 @@ describe("staff", () => {
     await expectPgError(
       asApp(db, staff(), (tx) =>
         tx.insert(products).values({
+          categoryId: s.category.id,
           slug: "staff-made",
           name: "Staff made",
           description: "",
@@ -655,6 +657,7 @@ describe("admins", () => {
   test("can manage products and admin users", async () => {
     const result = await asApp(db, admin(), async (tx) => {
       await tx.insert(products).values({
+        categoryId: s.category.id,
         slug: "admin-made",
         name: "Admin made",
         description: "",
@@ -839,6 +842,7 @@ describe("system jobs", () => {
     await expectPgError(
       asApp(db, systemActor, (tx) =>
         tx.insert(products).values({
+          categoryId: s.category.id,
           slug: "job-made",
           name: "Job made",
           description: "",

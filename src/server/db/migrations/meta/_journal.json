@@ -29,6 +29,20 @@
       "when": 1796207024101,
       "tag": "0003_designs_update_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797319610343,
+      "tag": "0004_catalogue_categories",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797319630015,
+      "tag": "0005_catalogue_privileges",
+      "breakpoints": true
     }
   ]
 }

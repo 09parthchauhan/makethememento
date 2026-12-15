@@ -6,6 +6,7 @@ import { afterAll, describe, expect, test } from "vitest";
 
 import { connectAsOwner } from "./db";
 import { requireTestDatabaseUrl } from "./database-url";
+import { FIXED_CATEGORIES } from "./fixtures";
 
 // Runs the real seed script against the rebuilt *_test database.
 const { db, close } = connectAsOwner();
@@ -26,7 +27,7 @@ function runSeed(databaseUrl: string) {
 }
 
 describe("development seed script", () => {
-  test("inserts two sample products with sizes and templates, twice safely", async () => {
+  test("inserts sample products in every category with sizes and templates, twice safely", async () => {
     const url = requireTestDatabaseUrl();
     const password = new URL(url).password;
 
@@ -97,5 +98,36 @@ describe("development seed script", () => {
       },
       { slug: "clear-acrylic", variantLabel: "Standard", material: "acrylic" },
     ]);
+
+    const seeded = (await db.execute(sql`
+      select p.slug, c.slug as category from products p join categories c on c.id = p.category_id
+      where p.id::text like 'c0a00000-%' order by p.slug
+    `)) as unknown as { slug: string; category: string }[];
+    expect(seeded).toEqual([
+      { slug: "classic-canvas", category: "canvas-wall-art" },
+      { slug: "clear-acrylic", category: "canvas-wall-art" },
+      { slug: "sample-mug", category: "home-lifestyle" },
+      { slug: "sample-poster", category: "posters-framed-prints" },
+      { slug: "sample-puzzle", category: "personalized-gifts" },
+    ]);
+
+    // Other test files may leave their own categories behind; check the
+    // four launch categories the migration ships.
+    const fixedSlugs = sql.join(
+      FIXED_CATEGORIES.map((category) => sql`${category.slug}`),
+      sql`, `,
+    );
+    const emptyCategories = (await db.execute(sql`
+      select c.slug from categories c
+      where c.slug in (${fixedSlugs})
+        and not exists (select 1 from products p where p.category_id = c.id)
+    `)) as unknown as { slug: string }[];
+    expect(emptyCategories).toEqual([]);
+
+    const puzzleSizes = (await db.execute(sql`
+      select s.attributes from product_sizes s join products p on p.id = s.product_id
+      where p.slug = 'sample-puzzle'
+    `)) as unknown as { attributes: unknown }[];
+    expect(puzzleSizes).toEqual([{ attributes: { pieces: "252" } }]);
   }, 120_000);
 });
