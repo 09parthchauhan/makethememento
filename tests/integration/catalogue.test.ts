@@ -90,6 +90,12 @@ async function seedCatalogue() {
   const sizedTemplateId = await template(productId, sizeId, "Standard");
   const archivedTemplateId = await template(productId, null, "Old", false);
   const hiddenTemplateId = await template(hiddenProductId, null, "Standard");
+  // Active itself, but attached to an archived size.
+  const archivedSizeTemplateId = await template(
+    productId,
+    archivedSizeId,
+    "Archived size",
+  );
   return {
     categoryId,
     archivedCategoryId,
@@ -106,6 +112,7 @@ async function seedCatalogue() {
     sizedTemplateId,
     archivedTemplateId,
     hiddenTemplateId,
+    archivedSizeTemplateId,
   };
 }
 
@@ -182,6 +189,7 @@ function catalogueIds(table: CatalogueTable): string[] {
         c.sizedTemplateId,
         c.archivedTemplateId,
         c.hiddenTemplateId,
+        c.archivedSizeTemplateId,
       ];
   }
 }
@@ -650,6 +658,50 @@ describe("catalogue visibility", () => {
         [...catalogueIds(table)].sort(),
       );
     }
+  });
+
+  test.each([
+    ["public", publicActor],
+    ["guest", guest],
+    ["customer", customer],
+  ] as const)(
+    "%s sees no template attached to an archived size",
+    async (_label, actor) => {
+      expect(
+        await visibleIds(actor(), "product_templates", [
+          c.archivedSizeTemplateId,
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  test("staff still see a template attached to an archived size", async () => {
+    expect(
+      await visibleIds(staff(), "product_templates", [
+        c.archivedSizeTemplateId,
+      ]),
+    ).toEqual([c.archivedSizeTemplateId]);
+  });
+
+  test("a template on a size that becomes archived disappears from the storefront", async () => {
+    const seen = await asApp(db, publicActor(), async (tx) => {
+      const before = await appRows<{ id: string }>(
+        tx,
+        sql`select id from product_templates where id = ${c.sizedTemplateId}`,
+      );
+      // Archive the size as the owner inside the same transaction.
+      await tx.execute(sql`reset role`);
+      await tx.execute(
+        sql`update product_sizes set active = false where id = ${c.sizeId}`,
+      );
+      await tx.execute(sql`set local role mm_app`);
+      const after = await appRows<{ id: string }>(
+        tx,
+        sql`select id from product_templates where id = ${c.sizedTemplateId}`,
+      );
+      return { before, after };
+    });
+    expect(seen).toEqual({ before: [{ id: c.sizedTemplateId }], after: [] });
   });
 });
 
