@@ -19,7 +19,12 @@ export class StorageSetupError extends Error {}
 
 export function setupStorage(options?: {
   argv?: readonly string[];
-  environment?: { STORAGE_URL?: string; STORAGE_KEY?: string };
+  environment?: {
+    NODE_ENV?: string;
+    STORAGE_URL?: string;
+    STORAGE_KEY?: string;
+    MOCK_MODE?: string;
+  };
   createStorageClient?: (
     url: string,
     key: string,

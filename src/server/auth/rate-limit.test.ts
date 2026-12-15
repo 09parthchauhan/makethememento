@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
   clientIp,
@@ -9,6 +9,10 @@ import {
 } from "./rate-limit";
 
 const SECRET = "verification-only-auth-not-a-real-secret";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function fakeLimiter(result: LimitResult | Error = { success: true }) {
   const keys: string[] = [];
@@ -37,6 +41,26 @@ function setup(
 }
 
 describe("email sign-in rate limit", () => {
+  test("blocks rate-limit operations in development mock mode", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
+    vi.stubEnv("MOCK_MODE", "true");
+    const { check } = setup();
+
+    await expect(
+      check({ email: "someone@example.test", ip: "203.0.113.7" }),
+    ).rejects.toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+    const limiters = createUpstashLimiters({
+      url: "https://redis.invalid",
+      token: "fake",
+    });
+    expect(() => limiters.perEmail.limit("synthetic-key")).toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+  });
+
   test("allows a request when both the email and IP limits allow it", async () => {
     const { check } = setup();
     await expect(

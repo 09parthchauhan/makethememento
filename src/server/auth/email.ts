@@ -1,3 +1,5 @@
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
+
 /** Email sign-in links work once and expire after this many seconds. */
 export const EMAIL_LINK_MAX_AGE_SECONDS = 15 * 60;
 
@@ -51,6 +53,7 @@ export function createSignInEmailSender({
     identifier: string;
     url: string;
   }): Promise<void> {
+    assertBackendServicesAvailable(process.env);
     // A line break in the recipient could add mail headers (for example Bcc)
     // downstream, so refuse it before anything reaches the provider.
     if (/[\r\n]/.test(identifier)) throw new SignInEmailError();

@@ -1,5 +1,7 @@
 import type { Account, Profile, User } from "next-auth";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+
+import type { DbTransaction } from "@/server/db/client";
 
 import {
   createAuthOptions,
@@ -7,7 +9,7 @@ import {
   type AuthOptionsDeps,
   type SignInFlags,
 } from "./auth-options";
-import { createAuthAdapter } from "./adapter";
+import { createAuthAdapter, type SystemRunner } from "./adapter";
 import { EMAIL_LINK_MAX_AGE_SECONDS } from "./email";
 import {
   SUPPRESSED_EMAIL_DELAY_MS,
@@ -75,7 +77,51 @@ const person = (email = "someone@example.test"): User => ({
   email,
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("auth options: configuration", () => {
+  test("allows configuration construction but blocks auth operations in development mock mode", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
+    vi.stubEnv("MOCK_MODE", "true");
+    const optionsDeps = deps();
+    const options = createAuthOptions(optionsDeps);
+    const callback = options.callbacks?.signIn;
+    if (!callback) throw new Error("signIn callback missing");
+
+    await expect(
+      callback({
+        user: person(),
+        account: googleAccount,
+        profile: googleProfile(),
+      }),
+    ).rejects.toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+    expect(optionsDeps.signInFlags).not.toHaveBeenCalled();
+  });
+
+  test("blocks database-backed auth adapter calls in mock mode", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
+    vi.stubEnv("MOCK_MODE", "true");
+    const run: SystemRunner = async <T>(
+      _fn: (tx: DbTransaction) => Promise<T>,
+    ): Promise<T> => {
+      void _fn;
+      throw new Error("The auth adapter runner must not be called.");
+    };
+
+    const adapter = createAuthAdapter(run);
+    expect(() =>
+      adapter.getUser("00000000-0000-4000-8000-000000000001"),
+    ).toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+  });
+
   test("offers only Google and email-link sign-in", () => {
     const ids = createAuthOptions(deps()).providers.map((p) => p.id);
     expect(ids).toEqual(["google", "email"]);

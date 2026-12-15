@@ -15,6 +15,8 @@ assert.ok(
 const names = Object.keys(verificationEnv);
 const base = { ...process.env, NEXT_TELEMETRY_DISABLED: "1" };
 for (const name of names) delete base[name];
+delete base.MOCK_MODE;
+delete base.NEXT_PHASE;
 
 async function freePort() {
   const server = createServer();
@@ -74,7 +76,7 @@ async function launch(mode, variables) {
 for (const missing of [null, ...names]) {
   const variables = missing === null ? {} : { ...verificationEnv };
   if (missing) delete variables[missing];
-  const run = await launch("start", variables);
+  const run = await launch("start", { NODE_ENV: "production", ...variables });
   try {
     const [code, signal] = await run.closed;
     assert.equal(signal, null, "Startup timed out rather than failing");
@@ -89,7 +91,7 @@ console.log(
   `PASS: production startup exits 1 for all missing configuration and each of ${names.length} omitted variables.`,
 );
 
-const dev = await launch("dev", {});
+const dev = await launch("dev", { NODE_ENV: "development" });
 try {
   const [code, signal] = await dev.closed;
   assert.equal(signal, null, "Development startup timed out");
@@ -100,7 +102,84 @@ try {
 }
 console.log("PASS: development startup exits 1 for missing configuration.");
 
-const live = await launch("start", verificationEnv);
+const devMock = await launch("dev", {
+  NODE_ENV: "development",
+  MOCK_MODE: "true",
+});
+try {
+  const state = await Promise.race([
+    devMock.ready,
+    devMock.closed.then(() => "exit"),
+  ]);
+  assert.equal(
+    state,
+    "ready",
+    "MOCK_MODE=true must start only in the actual Next.js development-server phase",
+  );
+  const response = await fetch(`http://127.0.0.1:${devMock.port}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+} finally {
+  await devMock.cleanup();
+}
+console.log(
+  "PASS: development mock mode starts in the actual Next.js development-server phase.",
+);
+
+for (const [mockMode, expected] of [
+  ["true", /MOCK_MODE=true is prohibited when NODE_ENV=production\./],
+  ["TRUE", /MOCK_MODE must be unset, empty, or false in production\./],
+  ["1", /MOCK_MODE must be unset, empty, or false in production\./],
+]) {
+  const run = await launch("start", {
+    ...verificationEnv,
+    NODE_ENV: "production",
+    MOCK_MODE: mockMode,
+  });
+  try {
+    const [code, signal] = await run.closed;
+    assert.equal(
+      signal,
+      null,
+      "Startup timed out rather than rejecting mock mode",
+    );
+    assert.equal(code, 1, `Production MOCK_MODE=${mockMode} must fail startup`);
+    assert.match(run.output(), expected);
+  } finally {
+    await run.cleanup();
+  }
+  console.log(`PASS: production startup rejects MOCK_MODE=${mockMode}.`);
+}
+
+const builtMock = await launch("start", {
+  NODE_ENV: "development",
+  MOCK_MODE: "true",
+});
+try {
+  const [code, signal] = await builtMock.closed;
+  assert.equal(signal, null, "Built server startup timed out");
+  assert.equal(
+    code,
+    1,
+    "A production-built server must not activate mock mode",
+  );
+  assert.match(
+    builtMock.output(),
+    /MOCK_MODE=true is only allowed during the Next.js development server phase\./,
+  );
+} finally {
+  await builtMock.cleanup();
+}
+console.log(
+  "PASS: a production-built server cannot activate mock mode with NODE_ENV=development.",
+);
+
+const live = await launch("start", {
+  ...verificationEnv,
+  NODE_ENV: "production",
+  MOCK_MODE: "false",
+});
 try {
   const state = await Promise.race([
     live.ready,

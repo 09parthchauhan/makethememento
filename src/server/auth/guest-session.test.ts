@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
@@ -35,6 +35,26 @@ const validToken = "A".repeat(43);
 beforeEach(() => {
   jar.clear();
   appUrl.value = "https://store.invalid";
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+test("blocks guest authentication calls in development mock mode", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("NEXT_PHASE", "phase-development-server");
+  vi.stubEnv("MOCK_MODE", "true");
+  const { getGuestSession, ensureGuestSession } =
+    await import("./guest-session");
+
+  await expect(getGuestSession()).rejects.toThrow(
+    "Backend services are unavailable while MOCK_MODE=true in development.",
+  );
+  await expect(ensureGuestSession()).rejects.toThrow(
+    "Backend services are unavailable while MOCK_MODE=true in development.",
+  );
+  expect(set).not.toHaveBeenCalled();
 });
 
 describe("getGuestSession", () => {

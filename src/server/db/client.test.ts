@@ -1,6 +1,6 @@
 import { type SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { DbActor } from "./actor";
 
@@ -59,10 +59,29 @@ beforeEach(() => {
   delete (globalThis as { __mmDatabase?: unknown }).__mmDatabase;
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("database client", () => {
   test("does not open a connection pool on import", async () => {
     const { postgres } = await loadClient();
     expect(postgres).not.toHaveBeenCalled();
+  });
+
+  test("blocks database calls in development mock mode before creating a pool", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("NEXT_PHASE", "phase-development-server");
+    vi.stubEnv("MOCK_MODE", "true");
+    const { client, postgres } = await loadClient();
+
+    expect(() =>
+      client.withDbActor({ kind: "public" }, async () => "must not run"),
+    ).toThrow(
+      "Backend services are unavailable while MOCK_MODE=true in development.",
+    );
+    expect(postgres).not.toHaveBeenCalled();
+    expect(fakeDb.transaction).not.toHaveBeenCalled();
   });
 
   test("creates one pool from DATABASE_URL without prepared statements", async () => {

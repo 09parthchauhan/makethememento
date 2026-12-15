@@ -61,21 +61,36 @@ and required checks must be configured in GitHub after a remote exists.
 
 ## Environment boundaries
 
-`.env.example` lists exactly the 14 architecture variables plus the 3 approved
-Phase 1b additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`),
-all with empty values, and `TEST_DATABASE_URL` for integration tests, which the
-application never reads.
-All are server-only. `src/lib/env.ts` imports `server-only`, uses Zod, rejects
-missing/blank values and malformed URLs, and reports invalid names without raw
-input. Instrumentation imports it during server initialization and exits 1 on
-failure. Next.js can otherwise log a hook error but retain a listening process.
+`.env.example` lists the 14 architecture variables plus the 3 approved Phase 1b
+additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`), all with empty
+values. It also lists the optional server-only `MOCK_MODE` switch and
+`TEST_DATABASE_URL` for integration tests, which the application never reads.
+The 17 service variables are server-only. `src/lib/env.ts` imports
+`server-only`, uses Zod, rejects missing/blank values and malformed URLs, and
+reports invalid names without raw input. Instrumentation imports it during
+server initialization and exits 1 on failure. Next.js can otherwise log a hook
+error but retain a listening process.
 `src/lib/env.public.ts` exposes an empty, strict public schema: the architecture
 does not define any public variables. No `NEXT_PUBLIC_` variables were invented.
+
+For frontend development without service credentials, set `MOCK_MODE=true`
+only while running the actual Next.js development server. Startup confirms this
+using Next.js's resolved server phase; setting `NODE_ENV=development` alone,
+including when starting a production build, does not enable mock mode. Startup
+then validates only the allowlisted frontend environment (currently empty) and
+does not load backend configuration. Database, auth, email, Redis and storage
+operations refuse calls with a descriptive error; they never return simulated
+success. The real Auth.js configuration cannot be imported in mock mode, so
+`/api/auth/*` routes fail there by design: authentication services must remain
+unavailable. Production rejects `MOCK_MODE=true` and unsupported non-empty
+values. An unset, empty, or exact `false` value preserves full backend
+environment validation.
 
 The user approved fake, process-local configuration for offline verification.
 `scripts/verification-env.mjs` replaces all 17 app variables only in its child
 process. `.invalid` hosts and non-secret markers cannot configure real services.
-There is no production fallback and no env-validation skip switch.
+This helper remains separate from development mock mode and is only for offline
+setup verification. It does not enable mock storefront data.
 Validation requires `AUTH_SECRET` of at least 32 characters and, when
 `NODE_ENV` is `production` (`next build`, `next start`), an `https:` `APP_URL`;
 local development and tests may keep plain-HTTP localhost. The helper therefore

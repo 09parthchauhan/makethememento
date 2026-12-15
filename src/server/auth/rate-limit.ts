@@ -4,6 +4,8 @@ import { isIP } from "node:net";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
 
+import { assertBackendServicesAvailable } from "@/lib/mock-mode";
+
 export type LimitResult = { success: boolean; reason?: string };
 export type Limiter = { limit(key: string): Promise<LimitResult> };
 export type EmailSignInLimitResult = "allowed" | "limited" | "unavailable";
@@ -26,21 +28,30 @@ export function createUpstashLimiters({
   url: string;
   token: string;
 }): { perEmail: Limiter; perIp: Limiter } {
-  const redis = new Redis({ url, token });
+  let redis: Redis | undefined;
   const build = (
     prefix: string,
     {
       requests,
       window,
     }: (typeof EMAIL_SIGN_IN_LIMITS)[keyof typeof EMAIL_SIGN_IN_LIMITS],
-  ) =>
-    new Ratelimit({
-      redis,
-      limiter: Ratelimit.slidingWindow(requests, window),
-      prefix,
-      timeout: LIMITER_TIMEOUT_MS,
-      analytics: false,
-    });
+  ): Limiter => {
+    let limiter: Ratelimit | undefined;
+    return {
+      limit(key) {
+        assertBackendServicesAvailable(process.env);
+        redis ??= new Redis({ url, token });
+        limiter ??= new Ratelimit({
+          redis,
+          limiter: Ratelimit.slidingWindow(requests, window),
+          prefix,
+          timeout: LIMITER_TIMEOUT_MS,
+          analytics: false,
+        });
+        return limiter.limit(key);
+      },
+    };
+  };
   return {
     perEmail: build("mm:rl:signin-email", EMAIL_SIGN_IN_LIMITS.perEmail),
     perIp: build("mm:rl:signin-ip", EMAIL_SIGN_IN_LIMITS.perIp),
@@ -71,6 +82,7 @@ export function createEmailSignInLimiter({
     email: string;
     ip: string | null;
   }): Promise<EmailSignInLimitResult> {
+    assertBackendServicesAvailable(process.env);
     try {
       const [byEmail, byIp] = await Promise.all([
         perEmail.limit(key("email", email.trim().toLowerCase())),
