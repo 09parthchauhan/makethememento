@@ -66,8 +66,9 @@ database returns nothing.
 Actor summary:
 
 - **public**: reads active categories, and active products in an active
-  category with their active sizes and templates; may send a contact
-  message. Guests and customers see the same catalogue.
+  category with their active sizes and templates (a template tied to an
+  archived size is hidden too; a template with no size stays visible); may
+  send a contact message. Guests and customers see the same catalogue.
 - **customer**: reads and manages their own profile (read-only), addresses,
   designs; opens pending orders and adds items to them; sees a guest order
   when they also hold its link token.
@@ -146,13 +147,20 @@ Actor summary:
 - `product_sizes.attributes` is `jsonb`, never null, defaults to `{}` and
   must be a JSON object (check constraint). Entry count and name and value
   limits are enforced by the Zod validators, not the database.
+- Catalogue check constraints: `product_sizes.price_usd_cents` is between
+  1 and 1,000,000 (one cent to $10,000), and `sort_order` is zero or more
+  on `categories`, `products`, `product_sizes` and `product_templates`.
 - `admin_audit_log`: SELECT (policy: admin only), and INSERT only on
   `admin_user_id`, `actor_role`, `action`, `entity_type`, `entity_id` and
   `changes`; `id` and `created_at` always come from their defaults. There is
   no UPDATE or DELETE grant, and a statement-level BEFORE UPDATE OR DELETE
-  trigger raises an exception for everyone, the table owner included. There
-  is deliberately no TRUNCATE trigger (the integration test reset truncates
-  as the owner). `action` is checked as `entity.verb`, `entity_type` as
+  trigger raises an exception for every UPDATE, DELETE, `MERGE` and
+  `INSERT ... ON CONFLICT DO UPDATE`, by the app role or the table owner.
+  The trigger stops mistakes, not a determined owner: the owner can still
+  TRUNCATE the table (there is deliberately no TRUNCATE trigger, because the
+  integration test reset truncates as the owner), disable the trigger, or
+  drop the table, and a superuser can skip it with
+  `session_replication_role = replica`. `mm_app` can do none of these. `action` is checked as `entity.verb`, `entity_type` as
   lowercase words, and `changes` must be a JSON object of at most 16 KiB.
   Entries are kept indefinitely and never hold personal data.
 - DELETE exists only on `accounts`, `sessions`, `verification_tokens`,
