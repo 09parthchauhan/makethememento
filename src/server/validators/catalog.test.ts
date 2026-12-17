@@ -279,6 +279,15 @@ describe("public output schemas", () => {
     expect(parsed.sizes[0]?.attributes).toEqual({});
   });
 
+  test("a multi-entry attributes map passes through unchanged", () => {
+    const attributes = { shape: "Circle", pack: "3" };
+    const parsed = publicProductSchema.parse({
+      ...leakyProduct(),
+      sizes: [{ ...leakySize(), attributes }],
+    });
+    expect(parsed.sizes[0]?.attributes).toEqual(attributes);
+  });
+
   test("an empty attributes map stays empty", () => {
     const parsed = publicProductSchema.parse({
       ...leakyProduct(),

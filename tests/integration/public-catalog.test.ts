@@ -482,6 +482,64 @@ describe("archived rows never appear in a public response", () => {
   });
 });
 
+describe("size attributes", () => {
+  type Sized = { id: string; attributes: unknown }[];
+  const attributes = { shape: "Circle", pack: "3" };
+
+  async function sizesFrom(path: string): Promise<Sized> {
+    const { status, body } = await get(path);
+    expect(status).toBe(200);
+    const parsed = body as
+      { sizes: Sized } | { products: { slug: string; sizes: Sized }[] };
+    if ("products" in parsed) {
+      const product = parsed.products.find((p) => p.slug === "sample-canvas");
+      if (!product) throw new Error("sample-canvas missing from the list");
+      return product.sizes;
+    }
+    return parsed.sizes;
+  }
+
+  test.each([
+    ["GET /api/products", "/api/products?category=canvas-wall-art"],
+    ["GET /api/products/[slug]", "/api/products/sample-canvas"],
+  ])(
+    "%s returns a seeded size's attributes, and {} on the others",
+    async (_label, path) => {
+      await db
+        .update(productSizes)
+        .set({ attributes })
+        .where(eq(productSizes.id, s.activeSize.id));
+      const sizes = await sizesFrom(path);
+      const byId = new Map(sizes.map((size) => [size.id, size.attributes]));
+      expect(byId.get(s.activeSize.id)).toEqual(attributes);
+      expect(byId.get(extra.size8x10)).toEqual({ shape: "Rectangle" });
+      expect(byId.get(extra.size24x36)).toEqual({});
+      for (const size of sizes) {
+        expect(size).toHaveProperty("attributes");
+        expect(size.attributes).not.toBeNull();
+      }
+    },
+  );
+
+  test.each([
+    ["GET /api/products", "/api/products?category=personalized-gifts"],
+    ["GET /api/products/[slug]", "/api/products/photo-puzzle"],
+  ])(
+    "%s always includes attributes as {} when the size has none",
+    async (_label, path) => {
+      const { body } = await get(path);
+      const parsed = body as
+        { sizes: Sized } | { products: { sizes: Sized }[] };
+      const sizes =
+        "products" in parsed
+          ? parsed.products.flatMap((p) => p.sizes)
+          : parsed.sizes;
+      expect(sizes).toHaveLength(1);
+      expect(sizes[0]).toHaveProperty("attributes", {});
+    },
+  );
+});
+
 describe("prices", () => {
   test("equal database cents with currency USD for every size", async () => {
     const dbSizes = await db
