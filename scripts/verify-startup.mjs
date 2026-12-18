@@ -220,11 +220,14 @@ try {
   assert.ok(!html.includes("verification-only-"));
   const second = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   assert.notEqual(second.headers.get("content-security-policy"), policy);
-  const notFound = await fetch(`${url}/api/products`, {
+  // Rejected by input validation before any database access, so this needs
+  // no database and still proves the public route is served with headers.
+  const badQuery = await fetch(`${url}/api/products?category=unknown`, {
     signal: AbortSignal.timeout(10_000),
   });
-  assert.equal(notFound.status, 404, "Product APIs must remain unimplemented");
-  assert.equal(notFound.headers.get("x-frame-options"), "DENY");
+  assert.equal(badQuery.status, 400, "Public product API must validate input");
+  assert.equal(badQuery.headers.get("x-frame-options"), "DENY");
+  assert.equal((await badQuery.json()).error?.code, "invalid_input");
   const providers = await fetch(`${url}/api/auth/providers`, {
     signal: AbortSignal.timeout(10_000),
   });
@@ -268,7 +271,7 @@ try {
   assert.ok(asset.headers.get("content-security-policy"));
   assert.doesNotMatch(live.output(), /\bwarn(?:ing)?\b/i);
   console.log(
-    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, auth endpoints, and absent API features.",
+    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, auth endpoints, and public catalogue input validation.",
   );
 } finally {
   await live.cleanup();
