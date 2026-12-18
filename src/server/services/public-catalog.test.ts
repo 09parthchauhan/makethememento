@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { withDbActor } from "@/server/db/client";
 
 import { CatalogError } from "./catalog-errors";
-import { createPublicCatalogService, type CatalogRows } from "./public-catalog";
+import {
+  createPublicCatalogService,
+  type CatalogRows,
+  type CategorySummaryRows,
+} from "./public-catalog";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({
@@ -18,7 +22,9 @@ vi.mock("@/server/db/client", () => ({ withDbActor: vi.fn() }));
 const ids = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const rows: CatalogRows = {
+// One fixture serves every loader: the category summaries read `prices`,
+// the product reads read `sizes` and `templates`.
+const rows: CatalogRows & CategorySummaryRows = {
   categories: [
     {
       id: ids(1),
@@ -57,6 +63,7 @@ const rows: CatalogRows = {
     },
   ],
   templates: [],
+  prices: [{ productId: ids(10), fromPriceUsdCents: 4900 }],
 };
 
 const productImageUrl = vi.fn(
@@ -203,14 +210,57 @@ describe("failures", () => {
     expect(String(error)).not.toContain("password");
   });
 
-  test("an unusable image key becomes a typed data_failure", async () => {
+  test("an unusable image key on the detail page becomes a typed data_failure", async () => {
     productImageUrl.mockImplementationOnce(() => {
       throw new Error("bad key");
     });
-    await expect(service.listProducts("canvas-wall-art")).rejects.toMatchObject(
-      {
-        code: "data_failure",
-      },
-    );
+    await expect(service.getProduct("sample-canvas")).rejects.toMatchObject({
+      code: "data_failure",
+    });
   });
+});
+
+describe("lists skip a product with corrupt data", () => {
+  const second = {
+    ...rows.products[0],
+    id: ids(11),
+    slug: "second-canvas",
+    imageKeys: [],
+    sortOrder: 1,
+  } as CatalogRows["products"][number];
+  const withSecond = {
+    ...rows,
+    products: [...rows.products, second],
+    sizes: [
+      ...rows.sizes,
+      { ...rows.sizes[0], id: ids(101), productId: ids(11) },
+    ] as CatalogRows["sizes"],
+    prices: [...rows.prices, { productId: ids(11), fromPriceUsdCents: 2900 }],
+  };
+
+  test.each([
+    ["listProducts", () => service.listProducts("canvas-wall-art")],
+    ["listCategories", () => service.listCategories()],
+  ])(
+    "%s skips it, keeps the rest and logs only the product id",
+    async (_name, run) => {
+      dbActor.mockResolvedValue(withSecond);
+      productImageUrl.mockImplementationOnce(() => {
+        throw new Error("bad key secret-value");
+      });
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const result = (await run()) as unknown[];
+      const text = JSON.stringify(result);
+      expect(text).toContain("second-canvas");
+      expect(text).not.toContain('"sample-canvas"');
+      expect(log.mock.calls).toEqual([
+        [
+          JSON.stringify({
+            event: "catalog_product_skipped",
+            productId: ids(10),
+          }),
+        ],
+      ]);
+    },
+  );
 });

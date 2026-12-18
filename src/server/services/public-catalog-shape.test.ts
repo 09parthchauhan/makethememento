@@ -3,8 +3,8 @@ import { describe, expect, test, vi } from "vitest";
 import {
   buildPublicCategories,
   buildPublicProducts,
-  lowestPriceUsdCents,
   type CategoryRow,
+  type PriceRow,
   type ProductRow,
   type SizeRow,
   type TemplateRow,
@@ -86,71 +86,6 @@ function build(rows: {
     imageUrl,
   );
 }
-
-describe("lowestPriceUsdCents", () => {
-  test("returns the lowest price among the sizes", () => {
-    expect(
-      lowestPriceUsdCents([
-        { priceUsdCents: 12900 },
-        { priceUsdCents: 2900 },
-        { priceUsdCents: 4900 },
-      ]),
-    ).toBe(2900);
-  });
-
-  test("returns the only price for one size", () => {
-    expect(lowestPriceUsdCents([{ priceUsdCents: 1 }])).toBe(1);
-  });
-
-  test("returns null when there are no sizes", () => {
-    expect(lowestPriceUsdCents([])).toBeNull();
-  });
-});
-
-describe("fromPriceUsdCents", () => {
-  test("is the lowest active size price, ignoring archived sizes", () => {
-    const products = build({
-      sizes: [
-        size({ id: ids(101), label: "A", priceUsdCents: 9900 }),
-        size({ id: ids(102), label: "B", priceUsdCents: 3900 }),
-        size({
-          id: ids(103),
-          label: "Archived",
-          priceUsdCents: 100,
-          active: false,
-        }),
-      ],
-    });
-    const [summary] =
-      buildPublicCategories([category()], products)[0]?.products ?? [];
-    expect(summary?.fromPriceUsdCents).toBe(3900);
-    expect(summary?.currency).toBe("USD");
-  });
-
-  test("is not influenced by sizes of other products", () => {
-    const products = build({
-      products: [
-        product(),
-        product({ id: ids(11), slug: "other", name: "Other" }),
-      ],
-      sizes: [
-        size({ id: ids(101), priceUsdCents: 5000 }),
-        size({
-          id: ids(102),
-          productId: ids(11),
-          label: "x",
-          priceUsdCents: 100,
-        }),
-      ],
-    });
-    const summaries = buildPublicCategories([category()], products)[0]
-      ?.products;
-    expect(summaries?.map((p) => [p.slug, p.fromPriceUsdCents])).toEqual([
-      ["sample-canvas", 5000],
-      ["other", 100],
-    ]);
-  });
-});
 
 describe("buildPublicProducts", () => {
   test("hides inactive products, products in inactive categories and archived sizes", () => {
@@ -409,6 +344,34 @@ describe("buildPublicProducts", () => {
     expect(() => build({ templates: [template({ printArea: {} })] })).toThrow();
   });
 
+  test.each([
+    ["an invalid print area", { templates: [template({ printArea: {} })] }],
+    ["a non-string attribute", { sizes: [size({ attributes: { pack: 3 } })] }],
+    ["an unusable image key", { products: [product({ imageKeys: ["BAD"] })] }],
+  ])(
+    "with onInvalidProduct, skips a product with %s and keeps the rest",
+    (_label, broken) => {
+      const onInvalidProduct = vi.fn();
+      const url = (key: string) => {
+        if (key === "BAD") throw new Error("unusable key");
+        return imageUrl(key);
+      };
+      const good = product({ id: ids(11), slug: "good", sortOrder: 1 });
+      const goodSize = size({ id: ids(150), productId: ids(11), label: "g" });
+      const rows = {
+        categories: [category()],
+        products: [...(broken.products ?? [product()]), good],
+        sizes: [...(broken.sizes ?? [size()]), goodSize],
+        templates: broken.templates ?? [],
+      };
+      const products = buildPublicProducts(rows, url, { onInvalidProduct });
+      expect(products.map((p) => p.slug)).toEqual(["good"]);
+      expect(onInvalidProduct).toHaveBeenCalledExactlyOnceWith(ids(10));
+      // Without the callback the same rows still fail the whole build.
+      expect(() => buildPublicProducts(rows, url)).toThrow();
+    },
+  );
+
   test("never leaks internal fields", () => {
     const [p] = build({
       products: [product({ imageKeys: ["products/a.webp"] })],
@@ -428,56 +391,132 @@ describe("buildPublicProducts", () => {
   });
 });
 
+const price = (productId: string, cents: number): PriceRow => ({
+  productId,
+  fromPriceUsdCents: cents,
+});
+
 describe("buildPublicCategories", () => {
-  test("lists categories in sort order with their products and image", () => {
-    const products = build({
-      categories: [
-        category({
-          id: ids(2),
-          slug: "home-lifestyle",
-          name: "Home",
-          sortOrder: 3,
-        }),
-        category({ id: ids(1), sortOrder: 1 }),
-      ],
-      products: [
-        product({ imageKeys: ["products/a.webp"] }),
-        product({ id: ids(11), slug: "mug", categoryId: ids(2) }),
-      ],
-      sizes: [
-        size(),
-        size({
-          id: ids(101),
-          productId: ids(11),
-          label: "m",
-          priceUsdCents: 1500,
-        }),
-      ],
-    });
+  test("uses each product's own lowest price row, in USD", () => {
     const categories = buildPublicCategories(
-      [
-        category({
-          id: ids(2),
-          slug: "home-lifestyle",
-          name: "Home",
-          sortOrder: 3,
-        }),
-        category({ id: ids(1), sortOrder: 1 }),
-        category({
-          id: ids(3),
-          slug: "personalized-gifts",
-          name: "Gifts",
-          sortOrder: 4,
-        }),
-        category({
-          id: ids(4),
-          slug: "posters-framed-prints",
-          name: "Archived",
-          sortOrder: 2,
-          active: false,
-        }),
+      {
+        categories: [category()],
+        products: [
+          product(),
+          product({ id: ids(11), slug: "other", name: "Other", sortOrder: 1 }),
+        ],
+        prices: [price(ids(11), 100), price(ids(10), 3900)],
+      },
+      imageUrl,
+    );
+    expect(
+      categories[0]?.products.map((p) => [
+        p.slug,
+        p.fromPriceUsdCents,
+        p.currency,
+      ]),
+    ).toEqual([
+      ["sample-canvas", 3900, "USD"],
+      ["other", 100, "USD"],
+    ]);
+  });
+
+  test("omits a product with no price row, an inactive product and one in an inactive category", () => {
+    const categories = buildPublicCategories(
+      {
+        categories: [
+          category(),
+          category({ id: ids(2), slug: "home-lifestyle", active: false }),
+        ],
+        products: [
+          product(),
+          product({ id: ids(11), slug: "no-price" }),
+          product({ id: ids(12), slug: "archived", active: false }),
+          product({ id: ids(13), slug: "archived-cat", categoryId: ids(2) }),
+        ],
+        prices: [
+          price(ids(10), 4900),
+          price(ids(12), 100),
+          price(ids(13), 100),
+        ],
+      },
+      imageUrl,
+    );
+    expect(categories.map((c) => c.slug)).toEqual(["canvas-wall-art"]);
+    expect(categories[0]?.products.map((p) => p.slug)).toEqual([
+      "sample-canvas",
+    ]);
+  });
+
+  test("builds the summary image from the first key only, through the URL builder", () => {
+    const url = vi.fn((key: string) => `https://storage.invalid/${key}`);
+    const [first] = buildPublicCategories(
+      {
+        categories: [category()],
+        products: [product({ imageKeys: ["products/a.webp", "products/b"] })],
+        prices: [price(ids(10), 4900)],
+      },
+      url,
+    );
+    expect(first?.products[0]?.imageUrl).toBe(
+      "https://storage.invalid/products/a.webp",
+    );
+    expect(url).toHaveBeenCalledExactlyOnceWith("products/a.webp");
+  });
+
+  test("with onInvalidProduct, skips a product whose summary cannot be built", () => {
+    const onInvalidProduct = vi.fn();
+    const url = (key: string) => {
+      if (key === "BAD") throw new Error("unusable key");
+      return `https://storage.invalid/${key}`;
+    };
+    const rows = {
+      categories: [category()],
+      products: [
+        product({ imageKeys: ["BAD"] }),
+        product({ id: ids(11), slug: "bad-price", sortOrder: 1 }),
+        product({ id: ids(12), slug: "good", sortOrder: 2 }),
       ],
-      products,
+      prices: [price(ids(10), 4900), price(ids(11), 0), price(ids(12), 1500)],
+    };
+    const [first] = buildPublicCategories(rows, url, { onInvalidProduct });
+    expect(first?.products.map((p) => p.slug)).toEqual(["good"]);
+    expect(onInvalidProduct.mock.calls).toEqual([[ids(10)], [ids(11)]]);
+    expect(() => buildPublicCategories(rows, url)).toThrow();
+  });
+
+  test("lists categories in sort order with their products and image", () => {
+    const categories = buildPublicCategories(
+      {
+        categories: [
+          category({
+            id: ids(2),
+            slug: "home-lifestyle",
+            name: "Home",
+            sortOrder: 3,
+          }),
+          category({ id: ids(1), sortOrder: 1 }),
+          category({
+            id: ids(3),
+            slug: "personalized-gifts",
+            name: "Gifts",
+            sortOrder: 4,
+          }),
+          category({
+            id: ids(4),
+            slug: "posters-framed-prints",
+            name: "Archived",
+            sortOrder: 2,
+            active: false,
+          }),
+        ],
+        products: [
+          product({ imageKeys: ["products/a.webp"] }),
+          product({ id: ids(11), slug: "mug", categoryId: ids(2) }),
+        ],
+        prices: [price(ids(10), 4900), price(ids(11), 1500)],
+      },
+      imageUrl,
     );
     expect(categories.map((c) => c.slug)).toEqual([
       "canvas-wall-art",

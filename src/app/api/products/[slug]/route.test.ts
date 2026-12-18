@@ -100,12 +100,12 @@ describe("GET /api/products/[slug]", () => {
   });
 
   test.each(["Bad_Slug", "a/b", "..", "UPPER", "-x", "a".repeat(201)])(
-    "answers 400 invalid_input for the malformed slug %j without calling the service",
+    "answers 404 not_found for the malformed slug %j without calling the service",
     async (slug) => {
       const response = await call(slug);
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(404);
       expect(await response.json()).toEqual({
-        error: { code: "invalid_input", message: expect.any(String) },
+        error: { code: "not_found", message: expect.any(String) },
       });
       expect(service.getProduct).not.toHaveBeenCalled();
     },
