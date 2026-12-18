@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, min } from "drizzle-orm";
 
 import { withDbActor, type DbTransaction } from "@/server/db/client";
 import {
@@ -25,9 +25,10 @@ import {
   buildPublicCategories,
   buildPublicProducts,
   type CatalogRows,
+  type CategorySummaryRows,
 } from "./public-catalog-shape";
 
-export type { CatalogRows } from "./public-catalog-shape";
+export type { CatalogRows, CategorySummaryRows } from "./public-catalog-shape";
 
 const PUBLIC_ACTOR = { kind: "public" } as const;
 const PRODUCT_IMAGES_BUCKET = "product-images";
@@ -117,7 +118,11 @@ async function loadChildren(
   return { categories: categoryRows, products: productRows, sizes, templates };
 }
 
-async function loadAll(tx: DbTransaction): Promise<CatalogRows> {
+/**
+ * Category summaries need only each product's lowest active price, so the
+ * database computes it instead of returning every size and template.
+ */
+async function loadSummaries(tx: DbTransaction): Promise<CategorySummaryRows> {
   const categoryRows = await tx
     .select(categoryColumns)
     .from(categories)
@@ -128,7 +133,32 @@ async function loadAll(tx: DbTransaction): Promise<CatalogRows> {
     .from(products)
     .where(eq(products.active, true))
     .orderBy(asc(products.sortOrder), asc(products.id));
-  return loadChildren(tx, categoryRows, productRows);
+  if (productRows.length === 0) {
+    return { categories: categoryRows, products: [], prices: [] };
+  }
+  const priceRows = await tx
+    .select({
+      productId: productSizes.productId,
+      fromPriceUsdCents: min(productSizes.priceUsdCents),
+    })
+    .from(productSizes)
+    .where(
+      and(
+        inArray(
+          productSizes.productId,
+          productRows.map((product) => product.id),
+        ),
+        eq(productSizes.active, true),
+      ),
+    )
+    .groupBy(productSizes.productId);
+  return {
+    categories: categoryRows,
+    products: productRows,
+    prices: priceRows.flatMap(({ productId, fromPriceUsdCents }) =>
+      fromPriceUsdCents === null ? [] : [{ productId, fromPriceUsdCents }],
+    ),
+  };
 }
 
 async function loadByCategory(
@@ -184,12 +214,21 @@ export type PublicCatalogDeps = {
 export function createPublicCatalogService(deps: PublicCatalogDeps) {
   const imageUrl = (key: string) =>
     deps.productImageUrl(PRODUCT_IMAGES_BUCKET, key);
+  // Lists skip a product whose stored data cannot form a valid public shape.
+  // The log carries the product id only: never the data or the error.
+  const listOptions = {
+    onInvalidProduct(productId: string) {
+      console.error(
+        JSON.stringify({ event: "catalog_product_skipped", productId }),
+      );
+    },
+  };
 
-  async function read<T>(
-    load: (tx: DbTransaction) => Promise<CatalogRows>,
-    shape: (rows: CatalogRows) => T,
+  async function read<R, T>(
+    load: (tx: DbTransaction) => Promise<R>,
+    shape: (rows: R) => T,
   ): Promise<T> {
-    let rows: CatalogRows;
+    let rows: R;
     try {
       rows = await withDbActor(PUBLIC_ACTOR, load);
     } catch {
@@ -205,11 +244,8 @@ export function createPublicCatalogService(deps: PublicCatalogDeps) {
 
   return {
     listCategories(): Promise<PublicCategory[]> {
-      return read(loadAll, (rows) =>
-        buildPublicCategories(
-          rows.categories,
-          buildPublicProducts(rows, imageUrl),
-        ),
+      return read(loadSummaries, (rows) =>
+        buildPublicCategories(rows, imageUrl, listOptions),
       );
     },
 
@@ -221,8 +257,8 @@ export function createPublicCatalogService(deps: PublicCatalogDeps) {
             (row) => row.slug === category && row.active,
           );
           if (!found) throw new CatalogError("not_found");
-          return buildPublicProducts(rows, imageUrl).map((product) =>
-            publicProductSchema.parse(product),
+          return buildPublicProducts(rows, imageUrl, listOptions).map(
+            (product) => publicProductSchema.parse(product),
           );
         },
       );

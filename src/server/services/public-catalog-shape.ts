@@ -1,8 +1,10 @@
 import {
   publicCategorySchema,
   publicProductDetailSchema,
+  publicProductSummarySchema,
   type PublicCategory,
   type PublicProductDetail,
+  type PublicProductSummary,
 } from "@/server/validators/catalog";
 
 // Pure: turns catalogue rows into the public response shapes. It re-applies
@@ -59,6 +61,12 @@ export type TemplateRow = {
   sortOrder: number;
 };
 
+/** Lowest active size price of one product, computed by the database. */
+export type PriceRow = {
+  productId: string;
+  fromPriceUsdCents: number;
+};
+
 export type CatalogRows = {
   categories: CategoryRow[];
   products: ProductRow[];
@@ -66,18 +74,20 @@ export type CatalogRows = {
   templates: TemplateRow[];
 };
 
-/** Lowest price in cents, or null when there are no sizes. */
-export function lowestPriceUsdCents(
-  sizes: readonly { priceUsdCents: number }[],
-): number | null {
-  let lowest: number | null = null;
-  for (const size of sizes) {
-    if (lowest === null || size.priceUsdCents < lowest) {
-      lowest = size.priceUsdCents;
-    }
-  }
-  return lowest;
-}
+export type CategorySummaryRows = {
+  categories: CategoryRow[];
+  products: ProductRow[];
+  prices: PriceRow[];
+};
+
+/**
+ * Without `onInvalidProduct`, a product whose data cannot form a valid public
+ * shape fails the whole build. With it, that product is reported by id and
+ * left out, so one corrupt row cannot take down a whole list.
+ */
+export type BuildOptions = {
+  onInvalidProduct?: (productId: string) => void;
+};
 
 type Ordered = { sortOrder: number; id: string };
 
@@ -96,6 +106,44 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string) {
   return groups;
 }
 
+/** Active products in an active category, in category order then product order. */
+function visibleProducts(
+  categoryRows: readonly CategoryRow[],
+  productRows: readonly ProductRow[],
+) {
+  const categories = new Map(
+    categoryRows.filter((c) => c.active).map((c) => [c.id, c]),
+  );
+  const visible = productRows.flatMap((product) => {
+    const category = categories.get(product.categoryId);
+    return product.active && category ? [{ product, category }] : [];
+  });
+  return visible.sort(
+    (a, b) => byOrder(a.category, b.category) || byOrder(a.product, b.product),
+  );
+}
+
+function buildEach<T, R>(
+  items: readonly T[],
+  productId: (item: T) => string,
+  build: (item: T) => R | null,
+  options: BuildOptions,
+): R[] {
+  const result: R[] = [];
+  for (const item of items) {
+    let built: R | null;
+    try {
+      built = build(item);
+    } catch (error) {
+      if (!options.onInvalidProduct) throw error;
+      options.onInvalidProduct(productId(item));
+      continue;
+    }
+    if (built !== null) result.push(built);
+  }
+  return result;
+}
+
 /**
  * Visible products in category order, then product order. A product with no
  * active size has no price to show, so it is left out.
@@ -103,10 +151,8 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string) {
 export function buildPublicProducts(
   rows: CatalogRows,
   imageUrl: (key: string) => string,
+  options: BuildOptions = {},
 ): PublicProductDetail[] {
-  const categories = new Map(
-    rows.categories.filter((c) => c.active).map((c) => [c.id, c]),
-  );
   const sizes = groupBy(
     rows.sizes.filter((size) => size.active),
     (size) => size.productId,
@@ -116,29 +162,22 @@ export function buildPublicProducts(
     (template) => template.productId,
   );
 
-  const visible = rows.products.flatMap((product) => {
-    const category = categories.get(product.categoryId);
-    return product.active && category ? [{ product, category }] : [];
-  });
-  visible.sort(
-    (a, b) => byOrder(a.category, b.category) || byOrder(a.product, b.product),
-  );
+  return buildEach(
+    visibleProducts(rows.categories, rows.products),
+    ({ product }) => product.id,
+    ({ product, category }) => {
+      const productSizes = [...(sizes.get(product.id) ?? [])].sort(byOrder);
+      if (productSizes.length === 0) return null;
+      const sizeIds = new Set(productSizes.map((size) => size.id));
+      const productTemplates = [...(templates.get(product.id) ?? [])]
+        .filter(
+          (template) =>
+            template.productSizeId === null ||
+            sizeIds.has(template.productSizeId),
+        )
+        .sort(byOrder);
 
-  const result: PublicProductDetail[] = [];
-  for (const { product, category } of visible) {
-    const productSizes = [...(sizes.get(product.id) ?? [])].sort(byOrder);
-    if (productSizes.length === 0) continue;
-    const sizeIds = new Set(productSizes.map((size) => size.id));
-    const productTemplates = [...(templates.get(product.id) ?? [])]
-      .filter(
-        (template) =>
-          template.productSizeId === null ||
-          sizeIds.has(template.productSizeId),
-      )
-      .sort(byOrder);
-
-    result.push(
-      publicProductDetailSchema.parse({
+      return publicProductDetailSchema.parse({
         id: product.id,
         slug: product.slug,
         name: product.name,
@@ -175,19 +214,47 @@ export function buildPublicProducts(
           thicknessMm: template.thicknessMm,
           material: template.material,
         })),
-      }),
-    );
-  }
-  return result;
+      });
+    },
+    options,
+  );
 }
 
-/** Active categories in order, each with its products (from buildPublicProducts). */
+/**
+ * Active categories in order, each with summaries of its visible products.
+ * A product without a price row has no active size and is left out. Only the
+ * fields a summary returns are checked, so data it never shows (templates,
+ * size attributes) cannot hide a product here.
+ */
 export function buildPublicCategories(
-  categories: readonly CategoryRow[],
-  products: readonly PublicProductDetail[],
+  rows: CategorySummaryRows,
+  imageUrl: (key: string) => string,
+  options: BuildOptions = {},
 ): PublicCategory[] {
-  const bySlug = groupBy(products, (product) => product.category.slug);
-  return categories
+  const prices = new Map(
+    rows.prices.map((row) => [row.productId, row.fromPriceUsdCents]),
+  );
+  const summaries = buildEach(
+    visibleProducts(rows.categories, rows.products),
+    ({ product }) => product.id,
+    ({ product, category }) => {
+      const fromPrice = prices.get(product.id);
+      if (fromPrice === undefined) return null;
+      const [firstKey] = product.imageKeys;
+      const summary: PublicProductSummary = publicProductSummarySchema.parse({
+        slug: product.slug,
+        name: product.name,
+        imageUrl: firstKey === undefined ? null : imageUrl(firstKey),
+        fromPriceUsdCents: fromPrice,
+        currency: "USD",
+      });
+      return { categoryId: category.id, summary };
+    },
+    options,
+  );
+  const byCategory = groupBy(summaries, (item) => item.categoryId);
+
+  return rows.categories
     .filter((category) => category.active)
     .sort(byOrder)
     .map((category) =>
@@ -195,20 +262,9 @@ export function buildPublicCategories(
         slug: category.slug,
         name: category.name,
         description: category.description,
-        products: (bySlug.get(category.slug) ?? []).flatMap((product) => {
-          const fromPrice = lowestPriceUsdCents(product.sizes);
-          return fromPrice === null
-            ? []
-            : [
-                {
-                  slug: product.slug,
-                  name: product.name,
-                  imageUrl: product.images[0]?.url ?? null,
-                  fromPriceUsdCents: fromPrice,
-                  currency: "USD",
-                },
-              ];
-        }),
+        products: (byCategory.get(category.id) ?? []).map(
+          (item) => item.summary,
+        ),
       }),
     );
 }

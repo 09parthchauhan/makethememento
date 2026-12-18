@@ -327,9 +327,12 @@ describe("GET /api/categories lowest price from SQL", () => {
 
     // A 2,000-size product whose cheapest size is archived, with templates,
     // plus 58 more products spread across the categories.
-    const prices = Array.from({ length: 2000 }, (_, i) => ({
-      priceUsdCents: 4000 + ((i * 7919) % 2000),
-    }));
+    const prices: { priceUsdCents: number; active?: boolean }[] = Array.from(
+      { length: 2000 },
+      (_, i) => ({
+        priceUsdCents: 4000 + ((i * 7919) % 2000),
+      }),
+    );
     prices.push({ priceUsdCents: 100, active: false });
     const big = await addProduct("big-canvas", "canvas-wall-art", prices, {
       imageKeys: ["products/big/1.webp", "products/big/2.webp"],

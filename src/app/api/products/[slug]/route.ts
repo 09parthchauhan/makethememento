@@ -12,7 +12,8 @@ export async function GET(
 ) {
   void request;
   const params = productSlugParamsSchema.safeParse(await context.params);
-  if (!params.success) return apiError("invalid_input");
+  // A malformed slug can never name an existing product: same answer as unknown.
+  if (!params.success) return apiError("not_found");
   try {
     const product = await publicCatalog().getProduct(params.data.slug);
     return Response.json(publicProductDetailSchema.parse(product));

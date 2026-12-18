@@ -105,7 +105,8 @@ export const publicProductDetailSchema = publicProductSchema.extend({
   templates: z.array(publicTemplateSchema),
 });
 
-const publicProductSummarySchema = z.object({
+/** One product of a GET /api/categories category. */
+export const publicProductSummarySchema = z.object({
   slug: z.string(),
   name: z.string(),
   imageUrl: z.string().nullable(),
@@ -132,4 +133,5 @@ export const publicProductsResponseSchema = z.object({
 export type PublicSize = z.infer<typeof publicSizeSchema>;
 export type PublicProduct = z.infer<typeof publicProductSchema>;
 export type PublicProductDetail = z.infer<typeof publicProductDetailSchema>;
+export type PublicProductSummary = z.infer<typeof publicProductSummarySchema>;
 export type PublicCategory = z.infer<typeof publicCategorySchema>;

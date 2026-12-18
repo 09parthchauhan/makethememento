@@ -344,7 +344,12 @@ describe("buildPublicProducts", () => {
     expect(() => build({ templates: [template({ printArea: {} })] })).toThrow();
   });
 
-  test.each([
+  type Broken = {
+    products?: ProductRow[];
+    sizes?: SizeRow[];
+    templates?: TemplateRow[];
+  };
+  test.each<[string, Broken]>([
     ["an invalid print area", { templates: [template({ printArea: {} })] }],
     ["a non-string attribute", { sizes: [size({ attributes: { pack: 3 } })] }],
     ["an unusable image key", { products: [product({ imageKeys: ["BAD"] })] }],
