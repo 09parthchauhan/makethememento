@@ -271,7 +271,7 @@ try {
   assert.ok(asset.headers.get("content-security-policy"));
   assert.doesNotMatch(live.output(), /\bwarn(?:ing)?\b/i);
   console.log(
-    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, auth endpoints, and absent API features.",
+    "PASS: HTTP, headers, unique unspoofable CSP/script nonces, static assets, auth endpoints, and public catalogue input validation.",
   );
 } finally {
   await live.cleanup();
