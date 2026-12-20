@@ -135,3 +135,22 @@ export type PublicProduct = z.infer<typeof publicProductSchema>;
 export type PublicProductDetail = z.infer<typeof publicProductDetailSchema>;
 export type PublicProductSummary = z.infer<typeof publicProductSummarySchema>;
 export type PublicCategory = z.infer<typeof publicCategorySchema>;
+
+export const auditEntities = [
+  "category",
+  "product",
+  "size",
+  "template",
+] as const;
+export type AuditEntity = (typeof auditEntities)[number];
+
+/** Every action Phase 2a admin writes may record in admin_audit_log. */
+export const auditActionSchema = z.enum([
+  ...auditEntities.flatMap((entity) =>
+    (["create", "update", "archive", "restore"] as const).map(
+      (verb) => `${entity}.${verb}` as const,
+    ),
+  ),
+  "product.images_update",
+]);
+export type AuditAction = z.infer<typeof auditActionSchema>;
