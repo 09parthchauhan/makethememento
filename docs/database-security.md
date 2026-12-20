@@ -130,7 +130,10 @@ Actor summary:
   - `categories`: `slug`, `name`, `description`, `sort_order`, `active`,
     `updated_at`.
   - `products`: `category_id`, `slug`, `name`, `description`,
-    `product_type`, `image_keys`, `active`, `sort_order`, `updated_at`.
+    `product_type`, `image_keys`, `active`, `sort_order`, `updated_at`,
+    and `purchase_mode` (added by migration
+    `0006_products_purchase_mode.sql`, which revokes UPDATE and grants
+    the full list again).
   - `product_sizes`: `label`, `width_in`, `height_in`, `price_usd_cents`,
     `attributes`, `active`, `sort_order`, `updated_at`.
   - `product_templates`: `product_size_id`, `variant_label`,
@@ -143,6 +146,29 @@ Actor summary:
   A template's `(product_id, product_size_id)` is a composite foreign key to
   `product_sizes(product_id, id)`, so a template can never point at another
   product's size; a null size means every size.
+
+- `products.purchase_mode` is `text`, never null, defaults to `buy` and
+  is checked to be `buy` or `quote` (`products_purchase_mode_check`).
+  Products that existed before migration 0006 became `buy`. Two AFTER ROW
+  triggers keep the rule "a quote product never has an active size" for
+  every role, the table owner included, and raise `check_violation`
+  (23514) with the guard's name as the constraint:
+  - `product_sizes_buy_product_only`: inserting an active size, or
+    updating a size's `active` or `product_id` so that it is active, is
+    refused unless its product is `buy`. It locks the product row
+    `FOR SHARE`, so it serializes with a concurrent mode switch.
+  - `products_quote_without_active_sizes`: changing `purchase_mode` to
+    `quote` is refused while the product has an active size. Archived sizes
+    may stay.
+
+  The triggers run after row-level security has allowed the write, so a
+  refused actor still gets its permission error; only the admin actor or an
+  owner that bypasses RLS reaches them, and both can see every product and
+  size. Like the audit-log trigger, they stop mistakes, not a determined
+  owner (who can disable them, or skip them with
+  `session_replication_role = replica` as a superuser). Their functions are
+  revoked from PUBLIC. Row-level security policies are unchanged: an active
+  quote product in an active category is publicly visible without any size.
 
 - `product_sizes.attributes` is `jsonb`, never null, defaults to `{}` and
   must be a JSON object (check constraint). Entry count and name and value
@@ -211,8 +237,12 @@ only as SHA-256 hex digests, enforced by check constraints.
   SECURITY on `products` for its own statements only, inside the migration
   transaction.
 - The development seed is `pnpm db:seed` with a localhost `DATABASE_URL`. It
-  inserts five synthetic products, at least one per category, and refuses
-  remote databases.
+  inserts six synthetic products, at least one per category: five `buy`
+  products with sizes and one `quote` statue with an image and no sizes. It
+  refuses remote databases.
+- Migration `0006_products_purchase_mode.sql` adds the column with its
+  default, so existing products become `buy` without any row-level backfill;
+  it needs no change to forced row-level security.
 - Integration tests rebuild a disposable database whose name must end in
   `_test`, set by `TEST_DATABASE_URL` in the environment or `.env.local`:
   `pnpm test:integration`. CI runs the same suite against a `postgres:17`
