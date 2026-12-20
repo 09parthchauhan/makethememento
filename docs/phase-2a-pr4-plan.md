@@ -1,10 +1,11 @@
 # Phase 2a PR 4 plan: admin catalogue API
 
-Branch: `phase-2a-catalogue-admin-api`, from up-to-date `main` after the `docs/phase-2a-admin-contract` PR
-merges. Status: APPROVED decisions below; build not started. A fresh build session must read, in order:
-root `AGENTS.md`, `docs/phase-2a-plan.md`, `docs/api-contract.md` (section "Phase 2a admin endpoints"),
-`docs/database-security.md`, then this file. If this file and the contract differ, the contract wins; stop
-and ask instead of guessing.
+Branches: split into two PRs, from up-to-date `main` after the `docs/phase-2a-admin-contract` PR merges:
+PR 4a (`phase-2a-catalogue-admin-api`, commits 1–8) and PR 4b (`phase-2a-catalogue-admin-api-2`, commits
+9–14, after PR 4a merges). Status: APPROVED decisions below; build not started. A fresh build session must
+read, in order: root `AGENTS.md`, `docs/phase-2a-plan.md`, `docs/api-contract.md` (section "Phase 2a admin
+endpoints"), `docs/database-security.md`, then this file. If this file and the contract differ, the
+contract wins; stop and ask instead of guessing.
 
 Scope: the admin catalogue JSON API only. No schema, migration, storage, image upload (PR 5) or UI work.
 Never run anything against Supabase or a shared database, and never read `.env.local`.
@@ -19,11 +20,14 @@ Never run anything against Supabase or a shared database, and never read `.env.l
    (archives) and `expectedUpdatedAt`.
 3. Bounds: `printArea` integers, `x, y >= 0`, `width, height >= 1`, `x + width <= 2400`,
    `y + height <= 2400`; `bleedPx` 0..300.
-4. Limits: name <= 120 (min 1); description <= 5000; size label 1..120; variantLabel 1..80; material 1..60;
-   productType `^[a-z0-9_-]{1,40}$`; sortOrder 0..10000; priceUsdCents integer 1..1,000,000; widthIn,
-   heightIn, thicknessMm > 0, <= 9999.99, at most 2 decimals (matches `numeric(6,2)`).
-5. Text fields (names, descriptions, labels, variantLabel, material, attribute values) reject `<`, `>` and
-   control characters U+0000-U+001F and U+007F.
+4. Limits: name <= 120 (min 1); description 0..2000 characters AND at most 6000 UTF-8 bytes (empty
+   allowed; old and new text together must fit the 16 KiB `admin_audit_log.changes` limit); size label
+   1..120; variantLabel 1..80; material 1..60; productType `^[a-z0-9_-]{1,40}$`; sortOrder 0..10000;
+   priceUsdCents integer 1..1,000,000; widthIn, heightIn, thicknessMm > 0, <= 9999.99, at most 2 decimals
+   (matches `numeric(6,2)`).
+5. Text fields reject `<`, `>` and control characters U+0000-U+001F and U+007F everywhere. `description`
+   may contain `\n` (U+000A) line breaks (`\r` and all other control characters are still rejected). All
+   other text fields (`name`, `label`, `variantLabel`, `material`, attribute values) stay single-line.
 6. Activation invariant always holds. 409 `rule_violation` for: activating without an active size, an image
    and an active category; moving an active product to an archived category; removing the last image of an
    active product; archiving the last active size of an active product; archiving a category that has an
@@ -39,8 +43,8 @@ Never run anything against Supabase or a shared database, and never read `.env.l
 10. `updated_at` on every update is
     `greatest(date_trunc('milliseconds', clock_timestamp()), updated_at + interval '1 millisecond')`;
     staleness is compared at millisecond precision. Add a same-millisecond test and a worst-case audit-size
-    test. `edgeMode` is required on admin input. End-to-end activation tests seed `image_keys` directly
-    until PR 5.
+    test (if it fails, fall back to auditing long text as length plus sha256). `edgeMode` is required on
+    admin input. End-to-end activation tests seed `image_keys` directly until PR 5.
 11. Response shapes, status codes and no-op behaviour exactly as in `docs/api-contract.md`.
 
 ## 2. Files
@@ -114,19 +118,22 @@ PATCH, inside one transaction:
 Test commits come first and may use `git commit --no-verify`; every feature commit runs the hooks. During
 work run only the tests of changed files.
 
+### PR 4a: `phase-2a-catalogue-admin-api` (commits 1–8)
+
 1. `test(http): same-origin, request body and admin error codes` (--no-verify). Same origin passes;
    different scheme, host or port fails; missing, `null`, garbage Origin fails; `APP_URL` with a trailing
-   slash or path still matches. Wrong or missing Content-Type gives 415; `application/json; charset=utf-8`
-   passes; Content-Length 65,537 gives 413 without reading; a chunked 70 KB body gives 413; invalid JSON
-   gives 400; unknown key gives 400; non-UUID id gives 404. Every new code has the right status and fixed
-   message; unknown errors give 500 and log the event code only.
+   slash or path still matches. Wrong or missing Content-Type gives 415 (checked before 413);
+   `application/json; charset=utf-8` passes; Content-Length 65,537 gives 413 without reading; a chunked
+   70 KB body gives 413; invalid JSON gives 400; unknown key gives 400; non-UUID id gives 404. Every new
+   code has the right status and fixed message; unknown errors give 500 and log the event code only.
 2. `feat(http): same-origin check, admin request helpers and error codes`.
 3. `test(audit): audit diff and atomic writes` (--no-verify). Unit: only changed fields; equal arrays and
    objects give nothing; reordered imageKeys give a change; action picker gives archive, restore,
    images_update and update correctly; empty changes skip the insert. Integration: create writes the row and
    the audit row; a forced `insertAdminAuditEntry` failure rolls back the row; a no-op PATCH writes no audit
-   row and keeps `updated_at`; `admin_user_id` and `actor_role` match the admin; worst-case audit size
-   (all text fields at maximum length, see risk R1).
+   row and keeps `updated_at`; `admin_user_id` and `actor_role` match the admin; worst-case audit-size test
+   (maximum-length non-ASCII description changing, plus `name`, `slug`, `productType` and `imageKeys`
+   changing in the same PATCH; if it fails, fall back to auditing long text as length plus sha256, see R1).
 4. `feat(audit): auditChanges, action picker and writeAudit`.
 5. `test(categories)` (--no-verify). Route: 401 and 403 returned with the body never read; staff PATCH gives
    403 and the service is not called; staff GET works; cross-origin PATCH gives 403; `slug` in the body gives
@@ -138,16 +145,20 @@ work run only the tests of changed files.
 6. `feat(categories): admin category list and edit`.
 7. `test(products)` (--no-verify). POST rejects `active`, `imageKeys`, `id`, `currency`, `createdAt`;
    product is created inactive; unknown `categoryId` gives 400; slug conflict gives `slug_taken`; name over
-   120, description over 5000, text with `<` or a control character, bad productType, sortOrder 10001 all
-   give 400. Activation without an active size, without an image, or in an archived category gives 409;
-   with all three (image_keys seeded) succeeds and writes `product.restore`. Active product moved to an
-   archived category, or last image removed, gives 409. imageKeys reorder and remove work and write
-   `product.images_update`; an added key gives 409; a duplicate gives 400. List filters `category` and
-   `status`; extra or repeated parameter gives 400; unknown well-formed slug gives an empty list;
-   `fromPriceUsdCents` null without active sizes. Detail includes archived sizes and templates. Staff POST
-   and PATCH give 403 and create no row and no audit row; stale write gives 409; forced audit failure rolls
-   back the product.
+   120, description over 2000 characters or over 6000 UTF-8 bytes, empty description allowed, `\n` allowed
+   in description and rejected in single-line text fields, `<`, `>`, `\r` or other control characters
+   rejected everywhere, bad productType, sortOrder 10001 all give 400. Activation without an active size,
+   without an image, or in an archived category gives 409; with all three (image_keys seeded) succeeds and
+   writes `product.restore`. Active product moved to an archived category, or last image removed, gives 409.
+   imageKeys reorder and remove work and write `product.images_update`; an added key gives 409; a duplicate
+   gives 400. List filters `category` and `status`; extra or repeated parameter gives 400; unknown
+   well-formed slug gives an empty list; `fromPriceUsdCents` null without active sizes. Detail includes
+   archived sizes and templates and returns raw keys to staff too. Staff POST and PATCH give 403 and create
+   no row and no audit row; stale write gives 409; forced audit failure rolls back the product.
 8. `feat(products): admin product list, detail, create and edit`.
+
+### PR 4b: `phase-2a-catalogue-admin-api-2` (commits 9–14, after PR 4a merges)
+
 9. `test(sizes)` (--no-verify). Price 0, 1,000,001, 12.5, `"100"` and missing give 400; 1 and 1,000,000
    pass; `currency` gives 400. widthIn 0, 10000 and 1.234 give 400. Attributes: 9 entries, uppercase or
    33-character name, empty or 65-character value, `<b>`, a control character, a number value all give 400;
@@ -171,16 +182,18 @@ work run only the tests of changed files.
     same-origin check.
 14. `docs: mark Phase 2a admin catalogue endpoints live`.
 
-Before opening the PR: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`,
+Before opening each PR: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm test`,
 `pnpm test:integration` (local `_test` database only) and `pnpm build` with `scripts/verification-env.mjs`.
 
 ## 5. Risks and merged-code constraints
 
-- R1 (blocking for commit 7): audit size versus description limit. `admin_audit_log.changes` must be at most
-  16 KiB (`pg_column_size`, measured before compression). Zod `max(5000)` counts UTF-16 units; 5000
-  three-byte characters are 15,000 bytes, so a description update (`from` + `to`) is about 30 KB and a
-  product create is close to 16 KB. The worst-case test will fail. The backend owner must choose before
-  commit 7: a byte limit on description, or auditing long text as length plus SHA-256 instead of the text.
+- R1: audit size versus description limit. `admin_audit_log.changes` must be at most 16 KiB
+  (`pg_column_size`, measured before compression). Because a product PATCH writes both the old and new
+  description in `changes`, `description` is capped at 2000 characters AND 6000 UTF-8 bytes (so `from` +
+  `to` is at most 12,000 bytes, leaving room for JSON framing and other changed fields). Commit 3 adds a
+  worst-case audit-size test (maximum-length non-ASCII description changing, plus `name`, `slug`,
+  `productType` and `imageKeys` changing in the same PATCH); if that test fails, fall back to auditing long
+  text as length plus sha256 instead of the raw text.
 - R2: no admin 2FA enforcement. `requireStaffOrAdmin` reports `twoFactorVerified` but does not refuse.
   No real admin accounts until enrolment exists (`ROADMAP.md`).
 - R3: `updated_at` has no trigger; drizzle `$onUpdate` uses the app clock. Always set it explicitly with
@@ -196,14 +209,15 @@ Before opening the PR: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnpm
 - R9: no product created through the API can be activated until PR 5 adds image upload.
 - R10: `docs/architecture.md` still describes the removed combined `PUT /api/admin/products/[id]`.
 
-## 6. Items to confirm (proposed in the contract PR; confirm or change in review)
+## 6. Confirmed decisions (resolved in the contract PR)
 
-1. R1 above (blocking for products).
-2. The text rule refuses line breaks, so descriptions are a single paragraph. Intended?
-3. `GET /api/admin/products/[id]` is staff-or-admin, so staff also receive raw storage keys. The decision
-   said "raw keys are returned to admins only"; the contract reads this as "admin endpoints only".
-4. `ProductSummary` gained `currency: "USD"` to follow the money convention.
-5. Proposed codes: unknown `categoryId` and foreign template `sizeId` give 400 `invalid_input`; an added
-   image key gives 409 `rule_violation`, a duplicate gives 400; unknown well-formed category slug in the
-   admin list gives an empty list; description may be empty.
-6. Content-Type is checked before the body size.
+1. R1 resolved: `description` is capped at 2000 characters AND 6000 UTF-8 bytes so old and new text fit the
+   16 KiB audit `changes` limit; fallback to length plus sha256 if the worst-case audit-size test fails.
+2. `description` may contain `\n` line breaks. All other text fields stay single-line. `<`, `>` and other
+   control characters are rejected everywhere.
+3. `GET /api/admin/products/[id]` returns raw storage keys to staff as well as admins.
+4. `ProductSummary` includes `currency: "USD"`.
+5. Confirmed codes and rules: unknown `categoryId` and foreign template `sizeId` give 400 `invalid_input`;
+   an added image key gives 409 `rule_violation`, a duplicate gives 400; unknown well-formed category slug
+   in the admin list gives an empty list; empty descriptions are allowed.
+6. `Content-Type` (415) is checked before body size (413).

@@ -222,7 +222,8 @@ These endpoints serve the admin screens. They return records including archived 
 #### Access and request handling
 
 - `GET /api/admin/categories`, `GET /api/admin/products` and `GET /api/admin/products/[id]` use
-  `requireStaffOrAdmin`. Archived records are included.
+  `requireStaffOrAdmin`. Archived records are included. Staff also receive raw storage keys on
+  `GET /api/admin/products/[id]`.
 - Every Phase 2a admin `POST` and `PATCH` uses `requireAdmin`.
 - Admin catalogue resources never support `DELETE`. Archiving sets `active` to `false`; restoring sets it to
   `true`. Nothing is ever deleted.
@@ -234,9 +235,10 @@ Every admin request is checked in this order. The first failing step answers:
    malformed or different `Origin` returns `forbidden` (403).
 3. Path ids: a malformed UUID in the URL returns `not_found` (404). A `sizeId` or `templateId` that does not
    belong to the product `id` in the same URL also returns `not_found` (404).
-4. Writes only: the `Content-Type` media type must be `application/json` (parameters such as `charset` are
-   allowed); otherwise `unsupported_media_type` (415). A body larger than 64 KB (65,536 bytes) returns
-   `payload_too_large` (413). Invalid JSON returns `invalid_input` (400).
+4. Writes only: check `Content-Type` before body size. The `Content-Type` media type must be
+   `application/json` (parameters such as `charset` are allowed); otherwise `unsupported_media_type`
+   (415). A body larger than 64 KB (65,536 bytes) returns `payload_too_large` (413). Invalid JSON
+   returns `invalid_input` (400).
 5. The body is validated with a strict schema. Unknown keys (for example `id`, `createdAt`, `updatedAt`,
    `currency`, `productId`, or `slug` on a category) and values outside the limits below return
    `invalid_input` (400).
@@ -257,7 +259,7 @@ Every admin request is checked in this order. The first failing step answers:
 | Field                             | Rule                                                                                                                            |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `name` (category, product)        | Text, 1 to 120 characters                                                                                                       |
-| `description` (category, product) | Text, at most 5000 characters                                                                                                   |
+| `description` (category, product) | Text (may include `\n` line breaks), 0 to 2000 characters and at most 6000 UTF-8 bytes; empty allowed                           |
 | `slug` (product)                  | 1 to 200 characters, lowercase letters and digits in hyphen-separated groups                                                    |
 | `productType`                     | Matches `^[a-z0-9_-]{1,40}$`                                                                                                    |
 | `sortOrder`                       | Integer from 0 through 10000; optional on create, default 0                                                                     |
@@ -275,7 +277,9 @@ Every admin request is checked in this order. The first failing step answers:
 | `active`                          | Boolean                                                                                                                         |
 
 "Text" means a string that contains no `<`, no `>` and no control characters (U+0000 to U+001F and U+007F).
-This rule also applies to size `attributes` values. Line breaks are control characters, so they are refused.
+`description` may include `\n` (U+000A) line breaks; `\r` and all other control characters are still
+refused. All other text fields (`name`, `label`, `variantLabel`, `material` and size `attributes` values)
+stay single-line, so line breaks are refused there.
 
 #### Shapes
 
@@ -330,7 +334,8 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
   "createdAt": "date", "updatedAt": "date" }
 ```
 
-Archived sizes and templates are included. `images` follows the order of `imageKeys`.
+Archived sizes and templates are included. `images` follows the order of `imageKeys`. Staff callers
+also receive raw storage keys on this endpoint.
 
 #### Category endpoints
 
