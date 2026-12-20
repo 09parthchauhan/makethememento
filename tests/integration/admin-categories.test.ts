@@ -10,6 +10,7 @@ import {
   products,
 } from "@/server/db/schema";
 import { AdminCatalogError } from "@/server/services/admin-catalog-errors";
+import type * as AuditModule from "@/server/services/audit";
 
 import { connectAsOwner, type TestTx } from "./db";
 import { FIXED_CATEGORIES, resetData } from "./fixtures";
@@ -29,8 +30,7 @@ vi.mock("@/server/db/client", () => ({
   ),
 }));
 vi.mock("@/server/services/audit", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@/server/services/audit")>();
+  const actual = await importOriginal<typeof AuditModule>();
   return { ...actual, writeAudit: vi.fn(actual.writeAudit) };
 });
 
@@ -379,7 +379,7 @@ describe("updatedAt and optimistic concurrency", () => {
       const result = await updateAdminCategory(
         admin,
         canvas.id,
-        { sortOrder: i },
+        { sortOrder: 100 + i },
         expected,
       );
       expect(seen.has(result.updatedAt)).toBe(false);

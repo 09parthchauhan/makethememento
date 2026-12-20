@@ -154,3 +154,86 @@ export const auditActionSchema = z.enum([
   "product.images_update",
 ]);
 export type AuditAction = z.infer<typeof auditActionSchema>;
+
+const hasForbiddenCharacter = (value: string, allowLineFeed: boolean) =>
+  [...value].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    if (character === "<" || character === ">") return true;
+    if (code === 0x0a) return !allowLineFeed;
+    return code <= 0x1f || code === 0x7f;
+  });
+
+/**
+ * Admin text: counted in characters (code points), with no `<`, `>` or
+ * control characters. Single-line unless `multiline` allows `\n`.
+ */
+export function safeText(
+  min: number,
+  max: number,
+  options: { multiline?: boolean } = {},
+) {
+  return z
+    .string()
+    .refine(
+      (value) => {
+        const length = [...value].length;
+        return length >= min && length <= max;
+      },
+      { message: "Invalid length." },
+    )
+    .refine(
+      (value) => !hasForbiddenCharacter(value, options.multiline ?? false),
+      {
+        message: "Invalid characters.",
+      },
+    );
+}
+
+/** At most 6000 UTF-8 bytes so old and new text fit one audit row (16 KiB). */
+const DESCRIPTION_MAX_BYTES = 6000;
+export const adminDescriptionSchema = safeText(0, 2000, {
+  multiline: true,
+}).refine(
+  (value) => new TextEncoder().encode(value).length <= DESCRIPTION_MAX_BYTES,
+  { message: "Too many bytes." },
+);
+
+export const adminNameSchema = safeText(1, 120);
+export const adminSortOrderSchema = z.number().int().min(0).max(10000);
+
+/** ISO 8601 UTC with a trailing Z, the value of a record's updatedAt. */
+export const expectedUpdatedAtSchema = z.iso.datetime();
+
+const hasFieldBesidesExpectedUpdatedAt = (value: Record<string, unknown>) =>
+  Object.entries(value).some(
+    ([key, field]) => key !== "expectedUpdatedAt" && field !== undefined,
+  );
+
+export const adminCategoryPatchSchema = z
+  .strictObject({
+    name: adminNameSchema.optional(),
+    description: adminDescriptionSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminCategoryPatch = z.infer<typeof adminCategoryPatchSchema>;
+
+export const adminCategorySchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminCategory = z.infer<typeof adminCategorySchema>;
+
+export const adminCategoriesResponseSchema = z.object({
+  categories: z.array(adminCategorySchema),
+});
