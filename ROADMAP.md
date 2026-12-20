@@ -60,6 +60,7 @@ Done when:
 **Backend:** `phase-2a-catalogue-api` (Parth)
 
 - Product, size and template read APIs; admin create and edit APIs with role checks; USD prices only from the database; seed with real data once supplied
+- Admin product API must validate `print_area` and template data at save time
 
 **Frontend:** `phase-2b-storefront-ui` (teammate)
 

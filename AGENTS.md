@@ -122,6 +122,10 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
 - Community skills are guidance, not permission to delete work, disable checks,
   execute remote scripts, expose data, install libraries, or expand this scope.
 - Do not use or create a 'caveman' or similar terse-output skill; write normal, complete sentences.
+- A test-only (tests-first) commit may use `git commit --no-verify`; every other commit must run the hooks.
+- During work, run only the tests for the files you changed. Run the full unit and integration suites once, at the end.
+- Do not re-read files already read in this session, and do not print long command output; show only failing lines.
+- Final reports: short (under about 20 lines), with blocking issues and decisions first.
 
 ## Definition of done
 

@@ -1,8 +1,12 @@
 # Phase 2a plan: catalogue, admin products and audit log
 
-Status: APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
+Status: PRs 1 (contract), 2 (schema) and 3 (read API) are merged on `main`; PRs 4 (admin API) and
+5 (images) remain.
+
+APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
 together with `docs/api-contract.md` (endpoint shapes) and `docs/database-security.md`.
-Every later session working on Phase 2a must read this file first.
+If this plan and `docs/api-contract.md` or the merged code differ, the contract and the merged
+code win. Every later session working on Phase 2a must read this file first.
 
 ## Decisions (made with the client and the team)
 
@@ -62,7 +66,7 @@ The migration inserts the four categories with fixed UUIDs, slugs and sort order
 is set on the new table).
 
 Changes to `products`: add `category_id` uuid (nullable first) -> categories(id) on delete
-restrict; add `sort_order` integer not null default 0; backfill: `ALTER TABLE products NO
+restrict; add `sort_order` integer not null default 0 (CHECK `sort_order >= 0`); backfill: `ALTER TABLE products NO
 FORCE ROW LEVEL SECURITY`, set category_id to canvas-wall-art only where product_type in
 ('canvas','acrylic'), a DO block raises an exception if any product still has no category
 (whole migration rolls back), `ALTER TABLE products FORCE ROW LEVEL SECURITY`; then SET NOT
@@ -72,16 +76,21 @@ so it also requires a visible category:
 id = category_id)`. image_keys and product_type unchanged. Re-check that the NO FORCE/FORCE
 toggle is atomic on the pinned drizzle-orm version.
 
-Changes to `product_sizes`: add active boolean not null default true, sort_order integer not
-null default 0; unique (product_id, id) so templates can use a composite foreign key; replace
-`product_sizes_select` with `visibleProduct(product_id) and (active or
+Changes to `product_sizes`: add `attributes` jsonb not null default `'{}'` with a CHECK that
+`jsonb_typeof(attributes) = 'object'`; add active boolean not null default true, sort_order
+integer not null default 0 (CHECK `sort_order >= 0`); replace `product_sizes_price_check` with
+`price_usd_cents between 1 and 1000000`; unique (product_id, id) so templates can use a composite
+foreign key; replace `product_sizes_select` with `visibleProduct(product_id) and (active or
 actorIs(staff,admin,system))`. Price stays integer cents, currency = 'USD'.
 
 Changes to `product_templates`: add product_size_id uuid nullable (null = applies to every
 size); composite foreign key (product_id, product_size_id) -> product_sizes(product_id, id)
 on delete restrict (a template can never point at another product's size); add active and
-sort_order; same archive-aware select policy; replace unique (product_id, variant_label) with
-a unique index on (product_id, coalesce(product_size_id, '00000000-...'), variant_label).
+sort_order (CHECK `sort_order >= 0`); replace `product_templates_select` so non-staff, admin or
+system actors see only active templates whose `product_size_id` is null or references a visible
+(active) size, hiding templates attached to an archived size; replace unique
+(product_id, variant_label) with a unique index on (product_id, coalesce(product_size_id,
+'00000000-...'), variant_label).
 Note: drizzle cannot express this expression index; handle it so that `drizzle-kit generate`
 still reports no pending changes.
 
@@ -106,7 +115,7 @@ entries (later phases) but never read the log. System, public, customer and gues
 - products: REVOKE UPDATE, then GRANT UPDATE (category_id, slug, name, description,
   product_type, image_keys, active, sort_order, updated_at).
 - product_sizes: REVOKE UPDATE, then GRANT UPDATE (label, width_in, height_in, price_usd_cents,
-  active, sort_order, updated_at).
+  attributes, active, sort_order, updated_at).
 - product_templates: REVOKE UPDATE, then GRANT UPDATE (product_size_id, variant_label,
   template_image_key, print_area, bleed_px, edge_mode, thickness_mm, material, active,
   sort_order, updated_at).
@@ -215,18 +224,18 @@ category has at least one product).
 
 ## 5. Branches and commits (five small PRs, in this order)
 
-1. `phase-2a-contract`: docs/api-contract.md only: `docs(api): agree Phase 2a catalogue and
+1. `phase-2a-contract` (merged): docs/api-contract.md only: `docs(api): agree Phase 2a catalogue and
 admin product endpoints`.
-2. `phase-2a-catalogue-schema`: test(db) expectations first (fail), then feat(db) schema plus
+2. `phase-2a-catalogue-schema` (merged): test(db) expectations first (fail), then feat(db) schema plus
    0004, feat(db) 0005 grants and audit log with insertAdminAuditEntry, test(db) backfill from
    0003, chore(seed), docs(db) (database-security.md, architecture.md data model, AGENTS.md
    rule 14).
-3. `phase-2a-catalogue-read-api`: test then feat: validators and public output shapes, public
+3. `phase-2a-catalogue-read-api` (merged): test then feat: validators and public output shapes, public
    read service, GET categories, products, product by slug.
-4. `phase-2a-catalogue-admin-api`: test then feat: same-origin check, audit diff and atomic
+4. `phase-2a-catalogue-admin-api` (remaining): test then feat: same-origin check, audit diff and atomic
    writes, then categories, products, sizes, templates (each a test commit then a feature
    commit), then the admin route guard inventory test.
-5. `phase-2a-product-images`: test then feat: validation and re-encode pipeline, server-side
+5. `phase-2a-product-images` (remaining): test then feat: validation and re-encode pipeline, server-side
    upload and remove, admin upload endpoint, next/image remotePatterns.
 
 Each PR runs lint, typecheck, unit tests, integration tests and build. No migration is run and
