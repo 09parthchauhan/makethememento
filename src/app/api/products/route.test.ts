@@ -28,6 +28,7 @@ const product = {
   name: "Sample canvas",
   description: "Synthetic",
   productType: "canvas",
+  purchaseMode: "buy",
   category: { slug: "canvas-wall-art", name: "Canvas & Wall Art" },
   images: [{ url: "https://storage.invalid/a.webp", alt: "Sample canvas" }],
   sizes: [

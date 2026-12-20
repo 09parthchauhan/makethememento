@@ -30,8 +30,17 @@ const category = {
     {
       slug: "sample-canvas",
       name: "Sample canvas",
+      purchaseMode: "buy",
       imageUrl: null,
       fromPriceUsdCents: 4900,
+      currency: "USD",
+    },
+    {
+      slug: "sample-statue",
+      name: "Sample statue",
+      purchaseMode: "quote",
+      imageUrl: null,
+      fromPriceUsdCents: null,
       currency: "USD",
     },
   ],

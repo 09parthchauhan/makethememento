@@ -24,6 +24,7 @@ import { requireTestDatabaseUrl } from "./database-url";
 const MIGRATIONS = "src/server/db/migrations";
 const OWNER_ROLE = "mm_upgrade_owner_test";
 const LAST_LEGACY_MIGRATION = "0003_designs_update_columns";
+const LAST_BEFORE_PURCHASE_MODE = "0005_catalogue_privileges";
 
 const testUrl = new URL(requireTestDatabaseUrl());
 const testName = decodeURIComponent(testUrl.pathname.replace(/^\//, ""));
@@ -238,6 +239,40 @@ describe("upgrading a database that already has products", () => {
     expect(state.templates).toEqual([
       { sizeId: null, active: true, sortOrder: 0 },
     ]);
+  });
+
+  test("gives products that exist before migration 0006 the 'buy' purchase mode", async () => {
+    await migrateAsOwner(migrationsUpTo(LAST_BEFORE_PURCHASE_MODE));
+    await inspect(async (sql) => {
+      await sql`
+        insert into products (id, category_id, slug, name, description, product_type, active)
+        values
+          (${CANVAS_ID}, 'c47e9000-0000-4000-8000-000000000001', 'legacy-canvas', 'Legacy canvas', 'Synthetic', 'canvas', true),
+          (${ACRYLIC_ID}, 'c47e9000-0000-4000-8000-000000000001', 'legacy-acrylic', 'Legacy acrylic', 'Synthetic', 'acrylic', false)
+      `;
+      await sql`
+        insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+        values (${CANVAS_ID}, '12 x 16 in', 12, 16, 4900)
+      `;
+    });
+
+    await migrateAsOwner(MIGRATIONS);
+
+    expect(await appliedMigrations()).toBe(journal.entries.length);
+    const products = await inspect(
+      (sql) => sql`
+        select slug, purchase_mode as "purchaseMode", active from products order by slug
+      `,
+    );
+    expect(products).toEqual([
+      { slug: "legacy-acrylic", purchaseMode: "buy", active: false },
+      { slug: "legacy-canvas", purchaseMode: "buy", active: true },
+    ]);
+    const forced = await inspect(
+      (sql) =>
+        sql`select relforcerowsecurity as forced from pg_class where relname = 'products'`,
+    );
+    expect(forced).toEqual([{ forced: true }]);
   });
 
   test("fails and changes nothing when a product has an unknown type", async () => {
