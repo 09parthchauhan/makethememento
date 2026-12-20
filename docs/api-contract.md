@@ -42,9 +42,9 @@ The fixed category slugs are:
 
 | Method | Path                                            | Purpose                                               | Who                  | Phase | Status  |
 | ------ | ----------------------------------------------- | ----------------------------------------------------- | -------------------- | ----- | ------- |
-| GET    | /api/categories                                 | List categories and their active products             | Public               | 2a    | planned |
-| GET    | `/api/products?category=<slug>`                 | List active products in a category                    | Public               | 2a    | planned |
-| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates    | Public               | 2a    | planned |
+| GET    | /api/categories                                 | List categories and their active products             | Public               | 2a    | live    |
+| GET    | `/api/products?category=<slug>`                 | List active products in a category                    | Public               | 2a    | live    |
+| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates    | Public               | 2a    | live    |
 | POST   | /api/uploads                                    | Issue a signed upload link for a photo                | Customer or guest    | 3a    | planned |
 | POST   | /api/designs                                    | Save a design (settings and file keys)                | Customer or guest    | 3b    | planned |
 | GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link    | Owner                | 3b    | planned |
@@ -104,7 +104,8 @@ Response:
 
 #### GET /api/products?category=&lt;slug&gt;
 
-The `category` query parameter is one of the fixed category slugs.
+The `category` query parameter is required and must be one of the fixed category slugs. A request with no
+`category`, or with a value outside those four slugs, returns HTTP 400 with error code `invalid_input`.
 
 Response:
 
@@ -144,6 +145,8 @@ Response:
 ```
 
 #### GET /api/products/[slug]
+
+A slug that does not exist, is archived, or is malformed returns HTTP 404 with error code `not_found`.
 
 Response is one product list item, not wrapped in `products`, plus `templates`:
 
@@ -203,6 +206,12 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
    `templateImageUrl` image at natural size. The origin is the top-left.
 4. Every template's `variantLabel` exactly matches the `label` of one `variants` entry with the same `sizeId`.
    The match is case-sensitive. `sizeId: null` means the template applies to every size of the product.
+5. A product with no active size is not listed (it has no price), and its own detail page returns HTTP 404
+   with error code `not_found`.
+6. If one product has corrupt data, the list endpoints skip it and still return HTTP 200. That product's own
+   detail page returns HTTP 500 with error code `internal_error`.
+7. On `GET /api/products`, send only `category`; any other query parameter returns HTTP 400 with error code
+   `invalid_input`. `GET /api/categories` and `GET /api/products/[slug]` ignore unknown parameters.
 
 ### Phase 2a admin endpoints
 
@@ -276,6 +285,10 @@ All errors use the envelope in [Conventions](#conventions).
 | `rule_violation`         | 409         |
 | `payload_too_large`      | 413         |
 | `unsupported_media_type` | 415         |
+| `internal_error`         | 500         |
+
+`internal_error` is the only code whose message this contract fixes: `"Something went wrong."`. It never
+carries database errors, causes or request data.
 
 ### POST /api/checkout
 
