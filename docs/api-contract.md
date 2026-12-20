@@ -210,8 +210,8 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
    with error code `not_found`.
 6. If one product has corrupt data, the list endpoints skip it and still return HTTP 200. That product's own
    detail page returns HTTP 500 with error code `internal_error`.
-7. Send only the documented query parameters. An unexpected query parameter returns HTTP 400 with error code
-   `invalid_input`.
+7. On `GET /api/products`, send only `category`; any other query parameter returns HTTP 400 with error code
+   `invalid_input`. `GET /api/categories` and `GET /api/products/[slug]` ignore unknown parameters.
 
 ### Phase 2a admin endpoints
 
