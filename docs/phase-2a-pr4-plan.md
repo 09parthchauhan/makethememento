@@ -10,6 +10,15 @@ contract wins; stop and ask instead of guessing.
 Scope: the admin catalogue JSON API only. No schema, migration, storage, image upload (PR 5) or UI work.
 Never run anything against Supabase or a shared database, and never read `.env.local`.
 
+Prerequisite schema PR (needed before commits 7–8 and all size/template commits): a dedicated schema
+and public read API PR must merge first to add `products.purchase_mode` (`text not null default 'buy'` with
+a `CHECK (purchase_mode in ('buy', 'quote'))`), grant `UPDATE (purchase_mode)` on `products` to `mm_app`,
+and update the public read API (`GET /api/categories`, `GET /api/products`, `GET /api/products/[slug]`, and
+RLS/queries as needed) so `purchaseMode` is returned, `quote` products expose `sizes: []` and
+`fromPriceUsdCents: null`, and active `quote` products are listed publicly without requiring an active size.
+Commits 1–6 (http, audit, categories) can proceed immediately; commits 7–8 (products) and all size and
+template commits (9–14 in PR 4b) wait for this schema PR.
+
 ## 1. Decisions (from the backend owner)
 
 1. Category slugs are immutable. Category PATCH accepts `name`, `description`, `sortOrder`, `active`,
@@ -28,10 +37,12 @@ Never run anything against Supabase or a shared database, and never read `.env.l
 5. Text fields reject `<`, `>` and control characters U+0000-U+001F and U+007F everywhere. `description`
    may contain `\n` (U+000A) line breaks (`\r` and all other control characters are still rejected). All
    other text fields (`name`, `label`, `variantLabel`, `material`, attribute values) stay single-line.
-6. Activation invariant always holds. 409 `rule_violation` for: activating without an active size, an image
-   and an active category; moving an active product to an archived category; removing the last image of an
-   active product; archiving the last active size of an active product; archiving a category that has an
-   active product.
+6. Activation and `purchaseMode` invariants always hold. 409 `rule_violation` for: activating a `buy`
+   product without an active size, an image and an active category; activating a `quote` product without an
+   image and an active category; moving an active product to an archived category; removing the last image of
+   an active product; archiving the last active size of an active `buy` product; changing `purchaseMode`
+   while the product has an active size; creating a size (`POST /sizes`) for a `quote` product; archiving a
+   category that has an active product. `purchaseMode` defaults to `"buy"` on create when omitted.
 7. Request order: guard (401/403), same-origin check (writes), path ids (malformed UUID or foreign child id
    gives 404 `not_found`), Content-Type `application/json` (else 415 `unsupported_media_type`), body cap
    64 KB (413 `payload_too_large`), JSON parse (400 `invalid_input`), strict Zod parse (400).
@@ -62,11 +73,12 @@ New unless marked "edit". Every server module is `import "server-only"` except v
   `ForbiddenError` -> 403, `AdminCatalogError` -> its code, anything else -> logs
   `{ event: "admin_catalog_failed", errorType }` only and returns 500. Keep `catalogErrorResponse` as is.
 - `src/server/validators/catalog.ts` (edit; `docs/phase-2a-plan.md` requires shapes here): `safeText(min,
-max)`, attributes schema, `adminPrintAreaSchema`, `expectedUpdatedAt` (`z.iso.datetime()`, UTC `Z`),
-  strict create and PATCH schemas per resource (PATCH refines "at least one field besides
-  expectedUpdatedAt"), `templateImageKeySchema(productId)`, `adminProductsQuerySchema`, the
-  `auditActionSchema` enum, and output schemas `adminCategorySchema`, `productSummarySchema`,
-  `adminSizeSchema`, `adminTemplateSchema`, `adminProductDetailSchema`. Existing public schemas unchanged.
+max)`, `purchaseModeSchema` (`"buy" | "quote"`), attributes schema, `adminPrintAreaSchema`,
+  `expectedUpdatedAt` (`z.iso.datetime()`, UTC `Z`), strict create and PATCH schemas per resource (PATCH
+  refines "at least one field besides expectedUpdatedAt"), `templateImageKeySchema(productId)`,
+  `adminProductsQuerySchema`, the `auditActionSchema` enum, and output schemas `adminCategorySchema`,
+  `productSummarySchema`, `adminSizeSchema`, `adminTemplateSchema`, `adminProductDetailSchema`. Existing
+  public schemas updated in the prerequisite schema + public read API PR.
 - `src/server/services/admin-catalog-errors.ts`: `AdminCatalogError` with codes `not_found`,
   `invalid_input`, `slug_taken`, `label_taken`, `name_taken`, `stale_write`, `rule_violation`; fixed messages.
 - `src/server/services/audit.ts` + `.test.ts`: `auditChanges(before, after)` (deep equality for arrays and
@@ -120,6 +132,8 @@ work run only the tests of changed files.
 
 ### PR 4a: `phase-2a-catalogue-admin-api` (commits 1–8)
 
+Note: commits 7–8 wait for the prerequisite `purchase_mode` schema + public read API PR to merge to `main`.
+
 1. `test(http): same-origin, request body and admin error codes` (--no-verify). Same origin passes;
    different scheme, host or port fails; missing, `null`, garbage Origin fails; `APP_URL` with a trailing
    slash or path still matches. Wrong or missing Content-Type gives 415 (checked before 413);
@@ -144,28 +158,38 @@ work run only the tests of changed files.
    gives distinct `updatedAt` and the second stale write fails.
 6. `feat(categories): admin category list and edit`.
 7. `test(products)` (--no-verify). POST rejects `active`, `imageKeys`, `id`, `currency`, `createdAt`;
-   product is created inactive; unknown `categoryId` gives 400; slug conflict gives `slug_taken`; name over
-   120, description over 2000 characters or over 6000 UTF-8 bytes, empty description allowed, `\n` allowed
-   in description and rejected in single-line text fields, `<`, `>`, `\r` or other control characters
-   rejected everywhere, bad productType, sortOrder 10001 all give 400. Activation without an active size,
-   without an image, or in an archived category gives 409; with all three (image_keys seeded) succeeds and
-   writes `product.restore`. Active product moved to an archived category, or last image removed, gives 409.
+   product is created inactive with `purchaseMode` defaulting to `"buy"`; explicit `purchaseMode: "quote"`
+   and `"buy"` succeed and invalid values give 400; unknown `categoryId` gives 400; slug conflict gives
+   `slug_taken`; name over 120, description over 2000 characters or over 6000 UTF-8 bytes, empty description
+   allowed, `\n` allowed in description and rejected in single-line text fields, `<`, `>`, `\r` or other
+   control characters rejected everywhere, bad productType, sortOrder 10001 all give 400. Activation tested
+   for both modes: `buy` product activation without an active size, without an image, or in an archived
+   category gives 409, and with all three (`image_keys` seeded) succeeds and writes `product.restore`;
+   `quote` product activation without an image or in an archived category gives 409, and with an image and
+   an active category (with no sizes) succeeds and writes `product.restore`. Changing `purchaseMode` works
+   when the product has no active sizes (audited as a field change) and returns 409 `rule_violation` when
+   an active size exists. Active product moved to an archived category, or last image removed, gives 409.
    imageKeys reorder and remove work and write `product.images_update`; an added key gives 409; a duplicate
    gives 400. List filters `category` and `status`; extra or repeated parameter gives 400; unknown
-   well-formed slug gives an empty list; `fromPriceUsdCents` null without active sizes. Detail includes
-   archived sizes and templates and returns raw keys to staff too. Staff POST and PATCH give 403 and create
-   no row and no audit row; stale write gives 409; forced audit failure rolls back the product.
+   well-formed slug gives an empty list; `ProductSummary` and `AdminProductDetail` include `purchaseMode`;
+   `fromPriceUsdCents` is `null` for `quote` products and for `buy` products without active sizes. Detail
+   includes archived sizes and templates and returns raw keys to staff too. Staff POST and PATCH give 403
+   and create no row and no audit row; stale write gives 409; forced audit failure rolls back the product.
 8. `feat(products): admin product list, detail, create and edit`.
 
 ### PR 4b: `phase-2a-catalogue-admin-api-2` (commits 9–14, after PR 4a merges)
 
+Note: all size and template commits in PR 4b wait for the prerequisite `purchase_mode` schema + public read
+API PR (and PR 4a) to merge to `main`.
+
 9. `test(sizes)` (--no-verify). Price 0, 1,000,001, 12.5, `"100"` and missing give 400; 1 and 1,000,000
    pass; `currency` gives 400. widthIn 0, 10000 and 1.234 give 400. Attributes: 9 entries, uppercase or
    33-character name, empty or 65-character value, `<b>`, a control character, a number value all give 400;
-   PATCH replaces the whole map. Archiving the last active size of an active product gives 409; allowed on
-   an inactive product. A `sizeId` of another product in the URL gives 404 and changes nothing. Duplicate
-   label gives `label_taken`. A price change is audited as `{ priceUsdCents: { from, to } }`. Staff 403,
-   cross-origin 403, stale 409.
+   PATCH replaces the whole map. Size creation tested for both modes: `POST` succeeds for a `buy` product
+   and returns 409 `rule_violation` for a `quote` product (creating no row and no audit row). Archiving the
+   last active size of an active `buy` product gives 409; allowed on an inactive product. A `sizeId` of
+   another product in the URL gives 404 and changes nothing. Duplicate label gives `label_taken`. A price
+   change is audited as `{ priceUsdCents: { from, to } }`. Staff 403, cross-origin 403, stale 409.
 10. `feat(sizes): admin size create and edit`.
 11. `test(templates)` (--no-verify). Key for another product, wrong extension, extra path segment, `..`,
     uppercase UUID or `products/` prefix gives 400. Body `sizeId` of another product gives 400. A
