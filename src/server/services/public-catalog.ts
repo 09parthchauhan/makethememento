@@ -49,6 +49,7 @@ const productColumns = {
   name: products.name,
   description: products.description,
   productType: products.productType,
+  purchaseMode: products.purchaseMode,
   imageKeys: products.imageKeys,
   active: products.active,
   sortOrder: products.sortOrder,

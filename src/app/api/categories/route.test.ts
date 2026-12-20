@@ -70,7 +70,11 @@ describe("GET /api/categories", () => {
         id: "x",
         active: true,
         createdAt: "2026-01-01T00:00:00.000Z",
-        products: [{ ...category.products[0], active: true, imageKeys: ["k"] }],
+        products: category.products.map((product) => ({
+          ...product,
+          active: true,
+          imageKeys: ["k"],
+        })),
       },
     ]);
     const response = await GET(new Request("http://localhost/api/categories"));

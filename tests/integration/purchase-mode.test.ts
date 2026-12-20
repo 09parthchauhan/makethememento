@@ -228,7 +228,7 @@ describe("guard triggers", () => {
       { name: PRODUCT_GUARD, table: "products", enabled: "O" },
     ]);
     for (const row of rows) {
-      expect(row.definition, row.name).toMatch(/BEFORE .* FOR EACH ROW/);
+      expect(row.definition, row.name).toMatch(/AFTER .* FOR EACH ROW/);
     }
   });
 

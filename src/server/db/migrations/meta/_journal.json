@@ -43,6 +43,13 @@
       "when": 1797319630015,
       "tag": "0005_catalogue_privileges",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797787018917,
+      "tag": "0006_products_purchase_mode",
+      "breakpoints": true
     }
   ]
 }
