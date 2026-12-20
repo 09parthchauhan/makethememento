@@ -15,7 +15,8 @@ function post(
     method: "PATCH",
     headers,
     body,
-  });
+    duplex: "half",
+  } as RequestInit);
 }
 
 async function failure(result: Awaited<ReturnType<typeof readJsonBody>>) {
@@ -81,12 +82,7 @@ describe("readJsonBody", () => {
   });
 
   test("answers 413 from Content-Length alone without reading the body", async () => {
-    let pulled = false;
-    const stream = new ReadableStream<Uint8Array>({
-      pull() {
-        pulled = true;
-      },
-    });
+    const stream = new ReadableStream<Uint8Array>();
     const request = post(stream, {
       "content-type": "application/json",
       "content-length": String(MAX_BODY_BYTES + 1),
@@ -94,7 +90,8 @@ describe("readJsonBody", () => {
     const { status, body } = await failure(await readJsonBody(request, schema));
     expect(status).toBe(413);
     expect(body.error.code).toBe("payload_too_large");
-    expect(pulled).toBe(false);
+    expect(request.body?.locked).toBe(false);
+    expect(request.bodyUsed).toBe(false);
   });
 
   test("accepts a body of exactly 65,536 bytes", async () => {
