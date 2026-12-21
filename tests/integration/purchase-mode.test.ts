@@ -1,8 +1,9 @@
 import { sql, type SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeEach, describe, expect, test } from "vitest";
 
-import type { DbActor } from "@/server/db/actor";
+import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
 
 import {
   asApp,
@@ -305,6 +306,164 @@ describe("a quote product never gets an active size", () => {
   });
 });
 
+describe("upserts and MERGE cannot get around the guards", () => {
+  const archivedOnQuote = () =>
+    ownerId(
+      sql`${insertSize(p.quoteId, false, "Archived upsert")} returning id`,
+    );
+  const upsertActivate = (id: string) => sql`
+    insert into product_sizes (id, product_id, label, width_in, height_in, price_usd_cents, active)
+    values (${id}, ${p.quoteId}, 'Archived upsert', 5, 5, 1500, false)
+    on conflict (id) do update set active = true
+  `;
+  const mergeActivate = (id: string) => sql`
+    merge into product_sizes s using (select ${id}::uuid as id) v on s.id = v.id
+    when matched then update set active = true
+  `;
+  const mergeInsertActive = () => sql`
+    merge into product_sizes s using (select gen_random_uuid() as id) v on s.id = v.id
+    when not matched then insert (id, product_id, label, width_in, height_in, price_usd_cents)
+      values (v.id, ${p.quoteId}, 'Merged size', 5, 5, 1500)
+  `;
+  const upsertQuote = () => sql`
+    insert into products (id, category_id, slug, name, description, product_type)
+    values (${p.buyId}, ${GIFTS_ID}, 'mode-buy', 'mode-buy', '', 'statue')
+    on conflict (id) do update set purchase_mode = 'quote'
+  `;
+  const mergeQuote = () => sql`
+    merge into products t using (select ${p.buyId}::uuid as id) v on t.id = v.id
+    when matched then update set purchase_mode = 'quote'
+  `;
+
+  test("INSERT ... ON CONFLICT DO UPDATE cannot activate a quote product's size", async () => {
+    const id = await archivedOnQuote();
+    await expectGuard(
+      asApp(db, admin(), (tx) => tx.execute(upsertActivate(id))),
+      SIZE_GUARD,
+    );
+    await expectGuard(db.execute(upsertActivate(id)), SIZE_GUARD);
+  });
+
+  test("MERGE cannot activate a quote product's size", async () => {
+    const id = await archivedOnQuote();
+    await expectGuard(
+      asApp(db, admin(), (tx) => tx.execute(mergeActivate(id))),
+      SIZE_GUARD,
+    );
+    await expectGuard(db.execute(mergeActivate(id)), SIZE_GUARD);
+  });
+
+  test("MERGE cannot insert an active size on a quote product", async () => {
+    await expectGuard(
+      asApp(db, admin(), (tx) => tx.execute(mergeInsertActive())),
+      SIZE_GUARD,
+    );
+    await expectGuard(db.execute(mergeInsertActive()), SIZE_GUARD);
+  });
+
+  test("INSERT ... ON CONFLICT DO UPDATE cannot switch a product with an active size to quote", async () => {
+    await expectGuard(
+      asApp(db, admin(), (tx) => tx.execute(upsertQuote())),
+      PRODUCT_GUARD,
+    );
+    await expectGuard(db.execute(upsertQuote()), PRODUCT_GUARD);
+    expect(await modeOf(p.buyId)).toBe("buy");
+  });
+
+  test("MERGE cannot switch a product with an active size to quote", async () => {
+    await expectGuard(
+      asApp(db, admin(), (tx) => tx.execute(mergeQuote())),
+      PRODUCT_GUARD,
+    );
+    await expectGuard(db.execute(mergeQuote()), PRODUCT_GUARD);
+    expect(await modeOf(p.buyId)).toBe("buy");
+  });
+});
+
+describe("a quote product may hold archived sizes", () => {
+  test("switching to quote keeps archived sizes, which admin may still edit while archived", async () => {
+    await db.execute(setMode(p.archivedOnlyId, "quote"));
+    expect(
+      await ownerRows<{ id: string; active: boolean }>(sql`
+        select id, active from product_sizes where product_id = ${p.archivedOnlyId}
+      `),
+    ).toEqual([{ id: p.archivedSizeId, active: false }]);
+    const edited = await asApp(db, admin(), (tx) =>
+      appRows<{ id: string }>(
+        tx,
+        sql`update product_sizes set price_usd_cents = 2500, label = 'Still archived'
+            where id = ${p.archivedSizeId} returning id`,
+      ),
+    );
+    expect(edited).toEqual([{ id: p.archivedSizeId }]);
+  });
+});
+
+describe("mm_app cannot use or change the guard functions", () => {
+  test("they are SECURITY INVOKER with an empty, pinned search_path", async () => {
+    const rows = await ownerRows<{
+      name: string;
+      definer: boolean;
+      config: string[];
+    }>(sql`
+      select proname as name, prosecdef as definer, proconfig as config from pg_proc
+      where proname in (${SIZE_GUARD}, ${PRODUCT_GUARD}) order by 1
+    `);
+    expect(rows).toEqual([
+      { name: SIZE_GUARD, definer: false, config: ['search_path=""'] },
+      { name: PRODUCT_GUARD, definer: false, config: ['search_path=""'] },
+    ]);
+  });
+
+  test.each([
+    [
+      "call the size guard",
+      sql`select public.product_sizes_buy_product_only()`,
+    ],
+    [
+      "call the product guard",
+      sql`select public.products_quote_without_active_sizes()`,
+    ],
+    [
+      "replace the size guard",
+      sql.raw(
+        "create or replace function public.product_sizes_buy_product_only() returns trigger language plpgsql as $$ begin return null; end $$",
+      ),
+    ],
+    [
+      "replace the product guard",
+      sql.raw(
+        "create or replace function public.products_quote_without_active_sizes() returns trigger language plpgsql as $$ begin return null; end $$",
+      ),
+    ],
+    [
+      "drop the size guard function",
+      sql`drop function public.product_sizes_buy_product_only() cascade`,
+    ],
+    [
+      "drop the product guard function",
+      sql`drop function public.products_quote_without_active_sizes() cascade`,
+    ],
+    [
+      "drop the size guard trigger",
+      sql`drop trigger product_sizes_buy_product_only on public.product_sizes`,
+    ],
+    [
+      "drop the product guard trigger",
+      sql`drop trigger products_quote_without_active_sizes on public.products`,
+    ],
+    [
+      "disable the size guard trigger",
+      sql`alter table public.product_sizes disable trigger product_sizes_buy_product_only`,
+    ],
+  ])("admin actor cannot %s", async (_label, statement) => {
+    await expectPgError(
+      asApp(db, admin(), (tx) => tx.execute(statement)),
+      SQLSTATE.insufficientPrivilege,
+    );
+  });
+});
+
 describe("a product cannot switch to quote while it has an active size", () => {
   test("admin is refused", async () => {
     await expectGuard(
@@ -422,6 +581,189 @@ describe("concurrent size insert and mode switch", () => {
     expect(row?.count).toBe(0);
   });
 });
+
+type Isolation = "read committed" | "repeatable read" | "serializable";
+type RawClient = ReturnType<typeof postgres>;
+
+const connectRaw = (): RawClient =>
+  postgres(requireTestDatabaseUrl(), {
+    max: 1,
+    prepare: false,
+    onnotice: () => {},
+  });
+
+/** Opens a transaction at the given isolation, as mm_app with the actor, or as the owner when actor is null. */
+async function beginAs(
+  client: RawClient,
+  isolation: Isolation,
+  actor: DbActor | null,
+): Promise<void> {
+  await client.unsafe(`begin isolation level ${isolation}`);
+  if (actor) {
+    await client.unsafe("set local role mm_app");
+    await drizzle(client).execute(actorSettingsQuery(actor));
+  }
+}
+
+async function withRaw<T>(
+  isolation: Isolation,
+  actor: DbActor | null,
+  fn: (client: RawClient) => Promise<T>,
+): Promise<T> {
+  const client = connectRaw();
+  try {
+    await beginAs(client, isolation, actor);
+    return await fn(client);
+  } finally {
+    await client.unsafe("rollback").catch(() => undefined);
+    await client.end();
+  }
+}
+
+// A REPEATABLE READ snapshot cannot see a size or mode switch that another
+// transaction commits while this one waits on the product row lock, so the
+// guards refuse their writes under REPEATABLE READ outright.
+describe("repeatable read transactions", () => {
+  const owner = null;
+
+  test.each([
+    ["admin", () => admin()],
+    ["owner", () => owner],
+  ])(
+    "%s cannot add an active size, even to a buy product",
+    async (_who, actor) => {
+      await withRaw("repeatable read", actor(), (c) =>
+        expectGuard(
+          c`insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+          values (${p.buyId}, 'RR size', 5, 5, 1500)`,
+          SIZE_GUARD,
+        ),
+      );
+    },
+  );
+
+  test.each([
+    ["admin", () => admin()],
+    ["owner", () => owner],
+  ])("%s cannot activate an archived size", async (_who, actor) => {
+    await withRaw("repeatable read", actor(), (c) =>
+      expectGuard(
+        c`update product_sizes set active = true where id = ${p.archivedSizeId}`,
+        SIZE_GUARD,
+      ),
+    );
+  });
+
+  test.each([
+    ["admin", () => admin()],
+    ["owner", () => owner],
+  ])(
+    "%s cannot switch a product to quote, even with no active size",
+    async (_who, actor) => {
+      await withRaw("repeatable read", actor(), (c) =>
+        expectGuard(
+          c`update products set purchase_mode = 'quote' where id = ${p.archivedOnlyId}`,
+          PRODUCT_GUARD,
+        ),
+      );
+    },
+  );
+
+  test("other catalogue writes still work under repeatable read", async () => {
+    await withRaw("repeatable read", admin(), async (c) => {
+      await c`update product_sizes set price_usd_cents = 5900 where id = ${p.buySizeId}`;
+      await c`update product_sizes set active = false where id = ${p.buySizeId}`;
+      await c`insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents, active)
+              values (${p.buyId}, 'RR archived', 5, 5, 1500, false)`;
+      await c`update products set purchase_mode = 'buy', name = 'Renamed' where id = ${p.quoteId}`;
+    });
+  });
+
+  test.each<[Isolation]>([["read committed"], ["serializable"]])(
+    "%s still allows adding an active size and switching a size-less product",
+    async (isolation) => {
+      await withRaw(isolation, admin(), async (c) => {
+        await c`insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+                values (${p.buyId}, 'Allowed size', 5, 5, 1500)`;
+        const switched =
+          await c`update products set purchase_mode = 'quote' where id = ${p.archivedOnlyId} returning id`;
+        expect(switched).toHaveLength(1);
+      });
+    },
+  );
+
+  test("a repeatable read switch racing a committed active size cannot commit", async () => {
+    const a = connectRaw();
+    const b = connectRaw();
+    try {
+      await beginAs(a, "read committed", admin());
+      await a`insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+              values (${p.archivedOnlyId}, 'Racing size', 5, 5, 1500)`;
+      await beginAs(b, "repeatable read", admin());
+      await b`select 1`;
+      let settled = false;
+      const switching =
+        b`update products set purchase_mode = 'quote' where id = ${p.archivedOnlyId}`
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          )
+          .finally(() => {
+            settled = true;
+          });
+      await pause(300);
+      expect(settled, "the switch must wait for the size insert").toBe(false);
+      await a.unsafe("commit");
+      const outcome = await switching;
+      await expectGuard(Promise.reject(outcome as Error), PRODUCT_GUARD);
+      await b.unsafe("rollback");
+    } finally {
+      await a.end();
+      await b.end();
+    }
+    expect(await modeOf(p.archivedOnlyId)).toBe("buy");
+    expect(await activeSizeCount(p.archivedOnlyId)).toBe(1);
+  });
+
+  test("a repeatable read size insert racing an uncommitted switch cannot commit", async () => {
+    const a = connectRaw();
+    const b = connectRaw();
+    try {
+      await beginAs(a, "read committed", admin());
+      await a`update products set purchase_mode = 'quote' where id = ${p.archivedOnlyId}`;
+      await beginAs(b, "repeatable read", admin());
+      await b`select 1`;
+      const inserting =
+        b`insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+                          values (${p.archivedOnlyId}, 'Racing size', 5, 5, 1500)`.then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      await a.unsafe("commit");
+      const outcome = await inserting;
+      await expectGuard(Promise.reject(outcome as Error), SIZE_GUARD);
+      await b.unsafe("rollback");
+    } finally {
+      await a.end();
+      await b.end();
+    }
+    expect(await modeOf(p.archivedOnlyId)).toBe("quote");
+    expect(await activeSizeCount(p.archivedOnlyId)).toBe(0);
+  });
+});
+
+const pause = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+async function activeSizeCount(productId: string): Promise<number> {
+  const [row] = await ownerRows<{ count: number }>(sql`
+    select count(*)::int as count from product_sizes
+    where product_id = ${productId} and active
+  `);
+  return row?.count ?? -1;
+}
 
 describe("row-level security is unchanged by purchase mode", () => {
   test("catalogue policies are exactly the planned ones", async () => {
