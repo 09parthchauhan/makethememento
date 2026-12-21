@@ -400,7 +400,8 @@ that would break this returns HTTP 409 with `rule_violation`:
 
 `POST /api/admin/products/[id]/sizes` accepts `label`, `widthIn`, `heightIn`, `priceUsdCents`, and optional
 `sortOrder`, `active` (default `true`) and `attributes` (default `{}`). It returns `AdminSize` with HTTP 201.
-Creating a size for a `quote` product returns HTTP 409 with `rule_violation`.
+Creating a size for a product whose `purchaseMode` is `"quote"` returns HTTP 409 with `rule_violation`.
+A `quote` product may still hold archived sizes.
 `PATCH /api/admin/products/[id]/sizes/[sizeId]` accepts the same fields, all optional, plus
 `expectedUpdatedAt`, and returns `AdminSize`. A duplicate label in the same product returns HTTP 409 with
 `label_taken`.
@@ -422,6 +423,8 @@ A PATCH that sends `attributes` replaces the whole map. Attributes have these ru
 `PATCH /api/admin/products/[id]/templates/[templateId]` accepts the same fields, all optional, plus `active`
 (`false` archives the template) and `expectedUpdatedAt`, and returns `AdminTemplate`.
 
+- Creating a template for a product whose `purchaseMode` is `"quote"` returns HTTP 409 with `rule_violation`.
+  A `quote` product may still hold archived sizes.
 - A `sizeId` in the body that is not a size of the same product returns `invalid_input` (400).
 - A duplicate `variantLabel` for the same `sizeId` (or for "every size") returns HTTP 409 with `label_taken`.
 - Phase 2a checks only the format of `templateImageKey`. The storage existence check arrives with the image
