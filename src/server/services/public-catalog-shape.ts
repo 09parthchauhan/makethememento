@@ -1,5 +1,6 @@
 import {
   publicCategorySchema,
+  type PurchaseMode,
   publicProductDetailSchema,
   publicProductSummarySchema,
   type PublicCategory,
@@ -10,7 +11,8 @@ import {
 // Pure: turns catalogue rows into the public response shapes. It re-applies
 // every visibility rule itself (active category, active product, active size,
 // template not tied to an archived size), so correctness never depends on
-// row-level security alone.
+// row-level security alone. A quote product never shows a size or a price,
+// even if a size row reaches it.
 
 export type CategoryRow = {
   id: string;
@@ -28,6 +30,7 @@ export type ProductRow = {
   name: string;
   description: string;
   productType: string;
+  purchaseMode: PurchaseMode;
   imageKeys: string[];
   active: boolean;
   sortOrder: number;
@@ -145,8 +148,9 @@ function buildEach<T, R>(
 }
 
 /**
- * Visible products in category order, then product order. A product with no
- * active size has no price to show, so it is left out.
+ * Visible products in category order, then product order. A buy product with
+ * no active size has no price to show, so it is left out. A quote product is
+ * listed with sizes [] and only its size-less templates.
  */
 export function buildPublicProducts(
   rows: CatalogRows,
@@ -166,8 +170,13 @@ export function buildPublicProducts(
     visibleProducts(rows.categories, rows.products),
     ({ product }) => product.id,
     ({ product, category }) => {
-      const productSizes = [...(sizes.get(product.id) ?? [])].sort(byOrder);
-      if (productSizes.length === 0) return null;
+      const productSizes =
+        product.purchaseMode === "quote"
+          ? []
+          : [...(sizes.get(product.id) ?? [])].sort(byOrder);
+      if (product.purchaseMode === "buy" && productSizes.length === 0) {
+        return null;
+      }
       const sizeIds = new Set(productSizes.map((size) => size.id));
       const productTemplates = [...(templates.get(product.id) ?? [])]
         .filter(
@@ -183,6 +192,7 @@ export function buildPublicProducts(
         name: product.name,
         description: product.description,
         productType: product.productType,
+        purchaseMode: product.purchaseMode,
         category: { slug: category.slug, name: category.name },
         images: product.imageKeys.map((key) => ({
           url: imageUrl(key),
@@ -222,7 +232,8 @@ export function buildPublicProducts(
 
 /**
  * Active categories in order, each with summaries of its visible products.
- * A product without a price row has no active size and is left out. Only the
+ * A buy product without a price row has no active size and is left out; a
+ * quote product is listed with a null price. Only the
  * fields a summary returns are checked, so data it never shows (templates,
  * size attributes) cannot hide a product here.
  */
@@ -238,12 +249,14 @@ export function buildPublicCategories(
     visibleProducts(rows.categories, rows.products),
     ({ product }) => product.id,
     ({ product, category }) => {
-      const fromPrice = prices.get(product.id);
+      const fromPrice =
+        product.purchaseMode === "quote" ? null : prices.get(product.id);
       if (fromPrice === undefined) return null;
       const [firstKey] = product.imageKeys;
       const summary: PublicProductSummary = publicProductSummarySchema.parse({
         slug: product.slug,
         name: product.name,
+        purchaseMode: product.purchaseMode,
         imageUrl: firstKey === undefined ? null : imageUrl(firstKey),
         fromPriceUsdCents: fromPrice,
         currency: "USD",

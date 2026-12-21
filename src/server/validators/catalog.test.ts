@@ -5,6 +5,8 @@ import {
   categorySlugSchema,
   productSlugParamsSchema,
   productsQuerySchema,
+  publicProductSummarySchema,
+  purchaseModeSchema,
   publicCategoriesResponseSchema,
   publicCategorySchema,
   publicProductDetailSchema,
@@ -42,6 +44,7 @@ function leakyProduct() {
     name: "Sample canvas",
     description: "Synthetic test product",
     productType: "canvas",
+    purchaseMode: "buy",
     category: {
       slug: "canvas-wall-art",
       name: "Canvas & Wall Art",
@@ -233,6 +236,7 @@ describe("public output schemas", () => {
         "name",
         "description",
         "productType",
+        "purchaseMode",
         "category",
         "images",
         "sizes",
@@ -379,6 +383,7 @@ describe("public output schemas", () => {
         {
           slug: "sample-canvas",
           name: "Sample canvas",
+          purchaseMode: "buy",
           imageUrl: null,
           fromPriceUsdCents: 4900,
           currency: "USD",
@@ -396,6 +401,7 @@ describe("public output schemas", () => {
         {
           slug: "sample-canvas",
           name: "Sample canvas",
+          purchaseMode: "buy",
           imageUrl: null,
           fromPriceUsdCents: 4900,
           currency: "USD",
@@ -410,7 +416,15 @@ describe("public output schemas", () => {
         slug: "canvas-wall-art",
         name: "n",
         description: "",
-        products: [{ slug: "a", name: "A", imageUrl: null, currency: "USD" }],
+        products: [
+          {
+            slug: "a",
+            name: "A",
+            purchaseMode: "buy",
+            imageUrl: null,
+            currency: "USD",
+          },
+        ],
       }).success,
     ).toBe(false);
   });
@@ -428,5 +442,89 @@ describe("public output schemas", () => {
         total: 1,
       }),
     ).not.toHaveProperty("total");
+  });
+});
+
+describe("purchase mode", () => {
+  const summary = (over: Record<string, unknown>) => ({
+    slug: "a",
+    name: "A",
+    purchaseMode: "buy",
+    imageUrl: null,
+    fromPriceUsdCents: 4900,
+    currency: "USD",
+    ...over,
+  });
+
+  test.each(["buy", "quote"])("accepts %s", (mode) => {
+    expect(purchaseModeSchema.parse(mode)).toBe(mode);
+  });
+
+  test.each(["rent", "Buy", "", null, undefined, 1])("rejects %j", (mode) => {
+    expect(purchaseModeSchema.safeParse(mode).success).toBe(false);
+  });
+
+  test.each([
+    ["missing", undefined],
+    ["unknown", "rent"],
+  ])("a product with a %s purchaseMode is rejected", (_label, mode) => {
+    expect(
+      publicProductSchema.safeParse({ ...leakyProduct(), purchaseMode: mode })
+        .success,
+    ).toBe(false);
+  });
+
+  test("a quote product with no sizes passes, in the list and detail shapes", () => {
+    const quote = { ...leakyProduct(), purchaseMode: "quote", sizes: [] };
+    expect(publicProductSchema.parse(quote)).toMatchObject({
+      purchaseMode: "quote",
+      sizes: [],
+    });
+    expect(
+      publicProductDetailSchema.parse({ ...quote, templates: [] }),
+    ).toMatchObject({ purchaseMode: "quote", sizes: [], templates: [] });
+  });
+
+  test("a quote product that carries a size is rejected, in both shapes", () => {
+    const quote = { ...leakyProduct(), purchaseMode: "quote" };
+    expect(publicProductSchema.safeParse(quote).success).toBe(false);
+    expect(
+      publicProductDetailSchema.safeParse({ ...quote, templates: [] }).success,
+    ).toBe(false);
+  });
+
+  test("a buy summary needs a price; a quote summary has a null price", () => {
+    expect(publicProductSummarySchema.parse(summary({}))).toMatchObject({
+      purchaseMode: "buy",
+      fromPriceUsdCents: 4900,
+    });
+    expect(
+      publicProductSummarySchema.parse(
+        summary({ purchaseMode: "quote", fromPriceUsdCents: null }),
+      ),
+    ).toMatchObject({ purchaseMode: "quote", fromPriceUsdCents: null });
+    expect(
+      publicProductSummarySchema.safeParse(summary({ fromPriceUsdCents: null }))
+        .success,
+    ).toBe(false);
+    expect(
+      publicProductSummarySchema.safeParse(summary({ purchaseMode: "quote" }))
+        .success,
+    ).toBe(false);
+    expect(
+      publicProductSummarySchema.safeParse(summary({ purchaseMode: undefined }))
+        .success,
+    ).toBe(false);
+  });
+
+  test("a category accepts a quote product summary with a null price", () => {
+    expect(
+      publicCategorySchema.parse({
+        slug: "personalized-gifts",
+        name: "Personalized Gifts",
+        description: "",
+        products: [summary({ purchaseMode: "quote", fromPriceUsdCents: null })],
+      }).products,
+    ).toEqual([summary({ purchaseMode: "quote", fromPriceUsdCents: null })]);
   });
 });

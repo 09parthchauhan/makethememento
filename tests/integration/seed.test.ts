@@ -109,7 +109,41 @@ describe("development seed script", () => {
       { slug: "sample-mug", category: "home-lifestyle" },
       { slug: "sample-poster", category: "posters-framed-prints" },
       { slug: "sample-puzzle", category: "personalized-gifts" },
+      { slug: "sample-statue", category: "personalized-gifts" },
     ]);
+
+    const modes = (await db.execute(sql`
+      select slug, purchase_mode as "purchaseMode" from products
+      where id::text like 'c0a00000-%' order by slug
+    `)) as unknown as { slug: string; purchaseMode: string }[];
+    expect(
+      modes.filter((row) => row.purchaseMode !== "buy").map((row) => row.slug),
+    ).toEqual(["sample-statue"]);
+
+    const statue = (await db.execute(sql`
+      select p.id, p.active, p.product_type as "productType", p.image_keys as "imageKeys",
+        (select count(*)::int from product_sizes s where s.product_id = p.id) as "sizeCount"
+      from products p where p.slug = 'sample-statue'
+    `)) as unknown as {
+      id: string;
+      active: boolean;
+      productType: string;
+      imageKeys: string[];
+      sizeCount: number;
+    }[];
+    expect(statue).toHaveLength(1);
+    const [row] = statue;
+    expect(row).toMatchObject({
+      active: true,
+      productType: "statue",
+      sizeCount: 0,
+    });
+    expect(row?.imageKeys).toHaveLength(1);
+    expect(row?.imageKeys[0]).toMatch(
+      new RegExp(
+        `^products/${row?.id ?? "missing"}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.webp$`,
+      ),
+    );
 
     // Other test files may leave their own categories behind; check the
     // four launch categories the migration ships.

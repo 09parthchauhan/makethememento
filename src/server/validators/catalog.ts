@@ -48,6 +48,23 @@ export function searchParamsToObject(
 
 const priceUsdCents = z.int().min(1).max(1_000_000);
 
+/** "buy": priced sizes and checkout. "quote": no sizes, a requirement form. */
+export const purchaseModeSchema = z.enum(["buy", "quote"]);
+export type PurchaseMode = z.infer<typeof purchaseModeSchema>;
+
+function quoteHasNoSizes(
+  product: { purchaseMode: PurchaseMode; sizes: unknown[] },
+  ctx: z.RefinementCtx,
+) {
+  if (product.purchaseMode === "quote" && product.sizes.length > 0) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["sizes"],
+      message: "A quote product has no sizes.",
+    });
+  }
+}
+
 const publicImageSchema = z.object({ url: z.string().min(1), alt: z.string() });
 
 export const publicSizeSchema = z.object({
@@ -87,32 +104,53 @@ export const publicTemplateSchema = z.object({
   material: z.string().nullable(),
 });
 
-/** One item of GET /api/products. */
-export const publicProductSchema = z.object({
+const publicProductFields = z.object({
   id: z.uuid(),
   slug: z.string(),
   name: z.string(),
   description: z.string(),
   productType: z.string(),
+  purchaseMode: purchaseModeSchema,
   category: z.object({ slug: z.string(), name: z.string() }),
   images: z.array(publicImageSchema),
   sizes: z.array(publicSizeSchema),
   variants: z.array(publicVariantSchema),
 });
 
-/** GET /api/products/[slug]: a list item plus its templates. */
-export const publicProductDetailSchema = publicProductSchema.extend({
-  templates: z.array(publicTemplateSchema),
-});
+/** One item of GET /api/products. A quote product's sizes are always []. */
+export const publicProductSchema =
+  publicProductFields.superRefine(quoteHasNoSizes);
 
-/** One product of a GET /api/categories category. */
-export const publicProductSummarySchema = z.object({
-  slug: z.string(),
-  name: z.string(),
-  imageUrl: z.string().nullable(),
-  fromPriceUsdCents: priceUsdCents,
-  currency: z.literal("USD"),
-});
+/** GET /api/products/[slug]: a list item plus its templates. */
+export const publicProductDetailSchema = publicProductFields
+  .extend({ templates: z.array(publicTemplateSchema) })
+  .superRefine(quoteHasNoSizes);
+
+/**
+ * One product of a GET /api/categories category. fromPriceUsdCents is the
+ * lowest active size price of a buy product, and null for a quote product.
+ */
+export const publicProductSummarySchema = z
+  .object({
+    slug: z.string(),
+    name: z.string(),
+    purchaseMode: purchaseModeSchema,
+    imageUrl: z.string().nullable(),
+    fromPriceUsdCents: priceUsdCents.nullable(),
+    currency: z.literal("USD"),
+  })
+  .superRefine((summary, ctx) => {
+    if (
+      (summary.purchaseMode === "quote") !==
+      (summary.fromPriceUsdCents === null)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fromPriceUsdCents"],
+        message: "Only a quote product has no price.",
+      });
+    }
+  });
 
 /** One item of GET /api/categories. */
 export const publicCategorySchema = z.object({

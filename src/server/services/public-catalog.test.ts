@@ -43,6 +43,7 @@ const rows: CatalogRows & CategorySummaryRows = {
       name: "Sample canvas",
       description: "Synthetic",
       productType: "canvas",
+      purchaseMode: "buy",
       imageKeys: ["products/a.webp"],
       active: true,
       sortOrder: 0,
@@ -116,6 +117,7 @@ describe("listCategories", () => {
           {
             slug: "sample-canvas",
             name: "Sample canvas",
+            purchaseMode: "buy",
             imageUrl: "https://storage.invalid/product-images/products/a.webp",
             fromPriceUsdCents: 4900,
             currency: "USD",

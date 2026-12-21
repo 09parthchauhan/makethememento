@@ -32,6 +32,10 @@ Price comes only from `priceUsdCents`. The server never calculates a price from 
 Optional templates hold customizer settings. A template with `sizeId: null` applies to every size of its
 product.
 
+Products have a `purchaseMode`: `"buy"` (default) or `"quote"`. `"buy"` products have priced sizes and go
+through customization and checkout. `"quote"` products (such as statues and sculptures) have no sizes or
+prices; customers submit a requirement form instead of adding to a cart.
+
 The fixed category slugs are:
 
 - `canvas-wall-art`
@@ -41,34 +45,35 @@ The fixed category slugs are:
 
 ## Endpoints
 
-| Method | Path                                            | Purpose                                               | Who                  | Phase | Status   |
-| ------ | ----------------------------------------------- | ----------------------------------------------------- | -------------------- | ----- | -------- |
-| GET    | /api/categories                                 | List categories and their active products             | Public               | 2a    | live     |
-| GET    | `/api/products?category=<slug>`                 | List active products in a category                    | Public               | 2a    | live     |
-| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates    | Public               | 2a    | live     |
-| POST   | /api/uploads                                    | Issue a signed upload link for a photo                | Customer or guest    | 3a    | planned  |
-| POST   | /api/designs                                    | Save a design (settings and file keys)                | Customer or guest    | 3b    | planned  |
-| GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link    | Owner                | 3b    | planned  |
-| POST   | /api/checkout                                   | Create a pending order and Razorpay order             | Customer or guest    | 4a    | planned  |
-| POST   | /api/webhooks/razorpay                          | Confirm payment (server to server)                    | Razorpay             | 4b    | planned  |
-| GET    | /api/orders                                     | Order history                                         | Customer             | 5a    | planned  |
-| GET    | /api/orders/[id]                                | Order detail and status                               | Owner or guest token | 5a    | planned  |
-| POST   | /api/contact                                    | Save a support message                                | Public, rate limited | 5a    | planned  |
-| GET    | /api/admin/orders                               | List orders by status                                 | Staff, admin         | 5a    | planned  |
-| GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link         | Staff, admin         | 5a    | planned  |
-| PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes | Staff, admin         | 5a    | planned  |
-| GET    | /api/admin/categories                           | List categories, including archived records           | Staff, admin         | 2a    | planned  |
-| POST   | /api/admin/categories                           | Create a category                                     | Admin                | 2a    | deferred |
-| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                            | Admin                | 2a    | planned  |
-| GET    | /api/admin/products                             | List products, including archived records             | Staff, admin         | 2a    | planned  |
-| POST   | /api/admin/products                             | Create an inactive product                            | Admin                | 2a    | planned  |
-| GET    | /api/admin/products/[id]                        | Get one product, including archived records           | Staff, admin         | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                             | Admin                | 2a    | planned  |
-| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                 | Admin                | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                        | Admin                | 2a    | planned  |
-| POST   | /api/admin/products/[id]/templates              | Create a product template                             | Admin                | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                    | Admin                | 2a    | planned  |
-| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                    | Admin                | 2a    | planned  |
+| Method | Path                                            | Purpose                                                                | Who                  | Phase | Status   |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------- | -------------------- | ----- | -------- |
+| GET    | /api/categories                                 | List categories and their active products                              | Public               | 2a    | live     |
+| GET    | `/api/products?category=<slug>`                 | List active products in a category                                     | Public               | 2a    | live     |
+| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates                     | Public               | 2a    | live     |
+| POST   | /api/uploads                                    | Issue a signed upload link for a photo                                 | Customer or guest    | 3a    | planned  |
+| POST   | /api/designs                                    | Save a design (settings and file keys)                                 | Customer or guest    | 3b    | planned  |
+| GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link                     | Owner                | 3b    | planned  |
+| POST   | /api/checkout                                   | Create a pending order and Razorpay order                              | Customer or guest    | 4a    | planned  |
+| POST   | /api/webhooks/razorpay                          | Confirm payment (server to server)                                     | Razorpay             | 4b    | planned  |
+| GET    | /api/orders                                     | Order history                                                          | Customer             | 5a    | planned  |
+| GET    | /api/orders/[id]                                | Order detail and status                                                | Owner or guest token | 5a    | planned  |
+| POST   | /api/contact                                    | Save a support message                                                 | Public, rate limited | 5a    | planned  |
+| POST   | /api/quote-requests                             | Submit a quote request (name, email, phone, productSlug, requirements) | Public, rate limited | 5a    | planned  |
+| GET    | /api/admin/orders                               | List orders by status                                                  | Staff, admin         | 5a    | planned  |
+| GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link                          | Staff, admin         | 5a    | planned  |
+| PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes                  | Staff, admin         | 5a    | planned  |
+| GET    | /api/admin/categories                           | List categories, including archived records                            | Staff, admin         | 2a    | planned  |
+| POST   | /api/admin/categories                           | Create a category                                                      | Admin                | 2a    | deferred |
+| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                                             | Admin                | 2a    | planned  |
+| GET    | /api/admin/products                             | List products, including archived records                              | Staff, admin         | 2a    | planned  |
+| POST   | /api/admin/products                             | Create an inactive product                                             | Admin                | 2a    | planned  |
+| GET    | /api/admin/products/[id]                        | Get one product, including archived records                            | Staff, admin         | 2a    | planned  |
+| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                                              | Admin                | 2a    | planned  |
+| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                                  | Admin                | 2a    | planned  |
+| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                | 2a    | planned  |
+| POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                | 2a    | planned  |
+| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                | 2a    | planned  |
+| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                | 2a    | planned  |
 
 ## Shapes
 
@@ -93,8 +98,9 @@ Response:
         {
           "slug": "string",
           "name": "string",
+          "purchaseMode": "buy | quote",
           "imageUrl": "string | null",
-          "fromPriceUsdCents": 4900,
+          "fromPriceUsdCents": "number | null",
           "currency": "USD"
         }
       ]
@@ -102,6 +108,8 @@ Response:
   ]
 }
 ```
+
+`fromPriceUsdCents` is the lowest active size price for `buy` products, and `null` for `quote` products.
 
 #### GET /api/products?category=&lt;slug&gt;
 
@@ -119,6 +127,7 @@ Response:
       "name": "string",
       "description": "string",
       "productType": "string",
+      "purchaseMode": "buy | quote",
       "category": { "slug": "string", "name": "string" },
       "images": [ { "url": "string", "alt": "string" } ],
       "sizes": [
@@ -145,6 +154,8 @@ Response:
 }
 ```
 
+`sizes` is `[]` for `quote` products.
+
 #### GET /api/products/[slug]
 
 A slug that does not exist, is archived, or is malformed returns HTTP 404 with error code `not_found`.
@@ -158,6 +169,7 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
   "name": "string",
   "description": "string",
   "productType": "string",
+  "purchaseMode": "buy | quote",
   "category": { "slug": "string", "name": "string" },
   "images": [ { "url": "string", "alt": "string" } ],
   "sizes": [
@@ -195,6 +207,8 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
 }
 ```
 
+`sizes` is `[]` for `quote` products.
+
 #### Rules for the frontend
 
 1. Attribute names are stable lowercase keys. The frontend generates display labels and decides selector order.
@@ -207,8 +221,9 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
    `templateImageUrl` image at natural size. The origin is the top-left.
 4. Every template's `variantLabel` exactly matches the `label` of one `variants` entry with the same `sizeId`.
    The match is case-sensitive. `sizeId: null` means the template applies to every size of the product.
-5. A product with no active size is not listed (it has no price), and its own detail page returns HTTP 404
-   with error code `not_found`.
+5. A `buy` product with no active size is not listed (it has no price), and its own detail page returns HTTP 404
+   with error code `not_found`. `quote` products have no sizes (`sizes` is `[]` and `fromPriceUsdCents` is
+   `null`) and ARE listed publicly when the product and its category are active.
 6. If one product has corrupt data, the list endpoints skip it and still return HTTP 200. That product's own
    detail page returns HTTP 500 with error code `internal_error`.
 7. On `GET /api/products`, send only `category`; any other query parameter returns HTTP 400 with error code
@@ -262,6 +277,7 @@ Every admin request is checked in this order. The first failing step answers:
 | `description` (category, product) | Text (may include `\n` line breaks), 0 to 2000 characters and at most 6000 UTF-8 bytes; empty allowed                           |
 | `slug` (product)                  | 1 to 200 characters, lowercase letters and digits in hyphen-separated groups                                                    |
 | `productType`                     | Matches `^[a-z0-9_-]{1,40}$`                                                                                                    |
+| `purchaseMode`                    | `"buy"` or `"quote"`; optional on create, default `"buy"`                                                                       |
 | `sortOrder`                       | Integer from 0 through 10000; optional on create, default 0                                                                     |
 | `label` (size)                    | Text, 1 to 120 characters, unique per product                                                                                   |
 | `widthIn`, `heightIn`             | Number greater than 0, at most 9999.99, at most 2 decimal places                                                                |
@@ -295,14 +311,15 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
 `ProductSummary`:
 
 ```
-{ "id": "uuid", "slug": "string", "name": "string", "productType": "string",
+{ "id": "uuid", "slug": "string", "name": "string", "productType": "string", "purchaseMode": "buy | quote",
   "category": { "id": "uuid", "slug": "string", "name": "string" },
   "sortOrder": 0, "active": false, "imageCount": 0, "activeSizeCount": 0,
   "fromPriceUsdCents": "number | null", "currency": "USD",
   "createdAt": "date", "updatedAt": "date" }
 ```
 
-`fromPriceUsdCents` is the lowest active size price, or `null` when the product has no active size.
+`fromPriceUsdCents` is the lowest active size price, or `null` when the product has no active size
+(including all `quote` products).
 
 `AdminSize`:
 
@@ -326,6 +343,7 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
 
 ```
 { "id": "uuid", "slug": "string", "name": "string", "description": "string", "productType": "string",
+  "purchaseMode": "buy | quote",
   "category": { "id": "uuid", "slug": "string", "name": "string" },
   "sortOrder": 0, "active": false,
   "imageKeys": [ "products/<productId>/<uuid>.webp" ],
@@ -354,28 +372,36 @@ Category slugs are immutable. The four fixed categories are the only categories 
   query parameter, a repeated parameter, a malformed slug or an unknown `status` returns `invalid_input`
   (400). A well-formed slug with no matching category returns `{ "products": [] }`.
 - `GET /api/admin/products/[id]` returns `AdminProductDetail`.
-- `POST /api/admin/products` accepts `categoryId`, `slug`, `name`, `description`, `productType` and
-  optional `sortOrder`. It always creates the product with `active: false` and no images, and returns
-  `AdminProductDetail` with HTTP 201. A `categoryId` that does not exist returns `invalid_input` (400).
+- `POST /api/admin/products` accepts `categoryId`, `slug`, `name`, `description`, `productType`, optional
+  `purchaseMode` (default `"buy"`), and optional `sortOrder`. It always creates the product with
+  `active: false` and no images, and returns `AdminProductDetail` with HTTP 201. A `categoryId` that does
+  not exist returns `invalid_input` (400).
 - `PATCH /api/admin/products/[id]` accepts `categoryId`, `slug`, `name`, `description`, `productType`,
-  `sortOrder`, `active` and `imageKeys`, plus `expectedUpdatedAt`. It returns `AdminProductDetail`.
-  `imageKeys` can only reorder or remove keys already attached: a duplicate key returns `invalid_input` (400)
-  and a key not already attached returns `rule_violation` (409).
+  `purchaseMode`, `sortOrder`, `active` and `imageKeys`, plus `expectedUpdatedAt`. It returns
+  `AdminProductDetail`. `purchaseMode` may be changed only while the product has no active sizes; changing it
+  while the product has an active size returns HTTP 409 with `rule_violation`. `imageKeys` can only reorder
+  or remove keys already attached: a duplicate key returns `invalid_input` (400) and a key not already
+  attached returns `rule_violation` (409).
 - A duplicate product slug returns HTTP 409 with `slug_taken`.
 
-Activation rule: an active product always has at least one active size, at least one image and an active
-category. Every write that would break this returns HTTP 409 with `rule_violation`:
+Activation rule: an active `buy` product always has at least one active size, at least one image and an
+active category; an active `quote` product always has at least one image and an active category. Every write
+that would break this returns HTTP 409 with `rule_violation`:
 
-- activating a product without an active size, an image or an active category;
+- activating a `buy` product without an active size, an image or an active category;
+- activating a `quote` product without an image or an active category;
 - moving an active product to an archived category;
 - removing the last image of an active product;
-- archiving the last active size of an active product;
+- archiving the last active size of an active `buy` product;
+- changing `purchaseMode` while the product has an active size;
 - archiving a category that has an active product.
 
 #### Size writes
 
 `POST /api/admin/products/[id]/sizes` accepts `label`, `widthIn`, `heightIn`, `priceUsdCents`, and optional
 `sortOrder`, `active` (default `true`) and `attributes` (default `{}`). It returns `AdminSize` with HTTP 201.
+Creating a size for a product whose `purchaseMode` is `"quote"` returns HTTP 409 with `rule_violation`.
+A `quote` product may still hold archived sizes.
 `PATCH /api/admin/products/[id]/sizes/[sizeId]` accepts the same fields, all optional, plus
 `expectedUpdatedAt`, and returns `AdminSize`. A duplicate label in the same product returns HTTP 409 with
 `label_taken`.
@@ -397,6 +423,8 @@ A PATCH that sends `attributes` replaces the whole map. Attributes have these ru
 `PATCH /api/admin/products/[id]/templates/[templateId]` accepts the same fields, all optional, plus `active`
 (`false` archives the template) and `expectedUpdatedAt`, and returns `AdminTemplate`.
 
+- Creating a template for a product whose `purchaseMode` is `"quote"` returns HTTP 409 with `rule_violation`.
+  A `quote` product may still hold archived sizes.
 - A `sizeId` in the body that is not a size of the same product returns `invalid_input` (400).
 - A duplicate `variantLabel` for the same `sizeId` (or for "every size") returns HTTP 409 with `label_taken`.
 - Phase 2a checks only the format of `templateImageKey`. The storage existence check arrives with the image

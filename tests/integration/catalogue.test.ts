@@ -375,6 +375,7 @@ describe("catalogue schema", () => {
         "image_keys",
         "name",
         "product_type",
+        "purchase_mode",
         "slug",
         "sort_order",
         "updated_at",
