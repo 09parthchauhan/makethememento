@@ -20,9 +20,14 @@ GRANT UPDATE ("category_id", "slug", "name", "description", "product_type", "ima
 --
 -- Size side: an active size may only belong to a buy product. FOR SHARE
 -- locks the product row, which conflicts with the row lock a purchase_mode
--- UPDATE takes, so a concurrent size insert and mode switch serialize and
--- the later one sees the earlier one's committed result. A product the
--- invoker cannot see is refused rather than assumed to be buy.
+-- UPDATE takes, so a concurrent size insert and mode switch wait for each
+-- other. Under READ COMMITTED the later one then re-reads and sees the
+-- earlier one's committed result; under SERIALIZABLE one of them fails with
+-- a serialization error. A REPEATABLE READ snapshot cannot see a change
+-- committed while it waited (both could commit), so both guards refuse
+-- their writes outright under REPEATABLE READ, with the same
+-- check_violation. A product the invoker cannot see is refused rather than
+-- assumed to be buy.
 CREATE FUNCTION "product_sizes_buy_product_only"() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = ''
@@ -30,6 +35,13 @@ AS $$
 DECLARE
   mode text;
 BEGIN
+  IF current_setting('transaction_isolation') = 'repeatable read' THEN
+    RAISE EXCEPTION 'an active size requires a buy product'
+      USING ERRCODE = 'check_violation',
+            CONSTRAINT = 'product_sizes_buy_product_only',
+            TABLE = 'product_sizes',
+            HINT = 'Not allowed under REPEATABLE READ; use READ COMMITTED or SERIALIZABLE.';
+  END IF;
   SELECT p.purchase_mode INTO mode
     FROM public.products p
     WHERE p.id = NEW.product_id
@@ -50,12 +62,21 @@ CREATE TRIGGER "product_sizes_buy_product_only"
   EXECUTE FUNCTION "product_sizes_buy_product_only"();--> statement-breakpoint
 -- Product side: switching to quote is refused while an active size exists.
 -- Archived sizes may stay. The UPDATE already holds the product row lock, so
--- a size write that is waiting on it re-checks after this commits.
+-- a size write that is waiting on it re-checks after this commits (READ
+-- COMMITTED) or fails to serialize (SERIALIZABLE). Refused outright under
+-- REPEATABLE READ, as above.
 CREATE FUNCTION "products_quote_without_active_sizes"() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = ''
 AS $$
 BEGIN
+  IF current_setting('transaction_isolation') = 'repeatable read' THEN
+    RAISE EXCEPTION 'a product with an active size cannot become a quote product'
+      USING ERRCODE = 'check_violation',
+            CONSTRAINT = 'products_quote_without_active_sizes',
+            TABLE = 'products',
+            HINT = 'Not allowed under REPEATABLE READ; use READ COMMITTED or SERIALIZABLE.';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM public.product_sizes s
     WHERE s.product_id = NEW.id AND s.active

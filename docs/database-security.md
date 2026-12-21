@@ -155,19 +155,36 @@ Actor summary:
   (23514) with the guard's name as the constraint:
   - `product_sizes_buy_product_only`: inserting an active size, or
     updating a size's `active` or `product_id` so that it is active, is
-    refused unless its product is `buy`. It locks the product row
-    `FOR SHARE`, so it serializes with a concurrent mode switch.
+    refused unless its product is `buy`.
   - `products_quote_without_active_sizes`: changing `purchase_mode` to
-    `quote` is refused while the product has an active size. Archived sizes
-    may stay.
+    `quote` is refused while the product has an active size.
+
+  Concurrency: the size guard locks the product row `FOR SHARE`, which
+  conflicts with the row lock a `purchase_mode` UPDATE takes, so a size
+  write and a mode switch on the same product wait for each other. Under
+  READ COMMITTED (the application default) the later one then sees the
+  earlier one's committed result and is refused; under SERIALIZABLE one of
+  them fails with a serialization error (40001). A REPEATABLE READ snapshot
+  cannot see a change committed while it waited, so both could commit;
+  therefore both guards refuse every write they cover (inserting or
+  activating a size, switching to `quote`) whenever
+  `transaction_isolation` is `repeatable read`, with the same 23514 guard
+  error. Other catalogue writes are unaffected.
+
+  A quote product may hold archived sizes: they stay when a product
+  switches to `quote`, remain editable while archived, and are never shown
+  publicly. The database allows inserting an archived size on a quote
+  product, but the admin API (PR 4b) must refuse creating a size or a
+  template for a `quote` product with HTTP 409 `rule_violation`.
 
   The triggers run after row-level security has allowed the write, so a
   refused actor still gets its permission error; only the admin actor or an
   owner that bypasses RLS reaches them, and both can see every product and
   size. Like the audit-log trigger, they stop mistakes, not a determined
-  owner (who can disable them, or skip them with
-  `session_replication_role = replica` as a superuser). Their functions are
-  revoked from PUBLIC. Row-level security policies are unchanged: an active
+  owner (who can disable them, drop or replace the triggers or functions,
+  or skip them with `session_replication_role = replica` as a superuser).
+  `mm_app` can do none of these, and cannot call the functions: they are
+  SECURITY INVOKER with an empty `search_path` and revoked from PUBLIC. Row-level security policies are unchanged: an active
   quote product in an active category is publicly visible without any size.
 
 - `product_sizes.attributes` is `jsonb`, never null, defaults to `{}` and

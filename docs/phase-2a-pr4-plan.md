@@ -41,8 +41,8 @@ template commits (9–14 in PR 4b) wait for this schema PR.
    product without an active size, an image and an active category; activating a `quote` product without an
    image and an active category; moving an active product to an archived category; removing the last image of
    an active product; archiving the last active size of an active `buy` product; changing `purchaseMode`
-   while the product has an active size; creating a size (`POST /sizes`) for a `quote` product; archiving a
-   category that has an active product. `purchaseMode` defaults to `"buy"` on create when omitted.
+   while the product has an active size; creating a size (`POST /sizes`) or a template (`POST /templates`)
+   for a `quote` product; archiving a category that has an active product. `purchaseMode` defaults to `"buy"` on create when omitted.
 7. Request order: guard (401/403), same-origin check (writes), path ids (malformed UUID or foreign child id
    gives 404 `not_found`), Content-Type `application/json` (else 415 `unsupported_media_type`), body cap
    64 KB (413 `payload_too_large`), JSON parse (400 `invalid_input`), strict Zod parse (400).
@@ -195,7 +195,8 @@ API PR (and PR 4a) to merge to `main`.
     uppercase UUID or `products/` prefix gives 400. Body `sizeId` of another product gives 400. A
     `templateId` of another product in the URL gives 404. printArea with a float, negative, zero width,
     `x + width = 2401`, or an extra key gives 400; `x + width = 2400` passes. bleedPx 301 gives 400.
-    Missing or null `edgeMode` gives 400. Duplicate (sizeId, variantLabel), including two "every size"
+    Missing or null `edgeMode` gives 400. Template creation for a `quote` product returns 409
+    `rule_violation` (no row, no audit row). Duplicate (sizeId, variantLabel), including two "every size"
     templates, gives `label_taken`. `active: false` archives and writes `template.archive`. The public
     detail endpoint still returns 200 for a product with an admin-created template. Staff 403, stale 409.
 12. `feat(templates): admin template create and edit`.
@@ -232,6 +233,11 @@ Before opening each PR: `pnpm lint`, `pnpm format:check`, `pnpm typecheck`, `pnp
   catalogue tables, so it works for admin only (staff never reach writes).
 - R9: no product created through the API can be activated until PR 5 adds image upload.
 - R10: `docs/architecture.md` still describes the removed combined `PUT /api/admin/products/[id]`.
+- R11: quote products may hold archived sizes (they stay when a product switches to `quote` and are never
+  public); the database allows them. The admin API must still refuse creating a size or a template for a
+  `quote` product with 409 `rule_violation`. Admin writes run at the default READ COMMITTED: the
+  `purchase_mode` guard triggers refuse size inserts and activations and switches to `quote` under
+  REPEATABLE READ (`docs/database-security.md`).
 
 ## 6. Confirmed decisions (resolved in the contract PR)
 
