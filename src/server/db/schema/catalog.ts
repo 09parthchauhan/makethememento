@@ -29,6 +29,8 @@ import { actorIs, mmApp } from "./rls";
 
 export const edgeMode = pgEnum("edge_mode", ["none", "wrap", "mirror"]);
 
+export const PURCHASE_MODES = ["buy", "quote"] as const;
+
 const adminWrites = (name: string) =>
   pgPolicy(name, {
     for: "all",
@@ -84,6 +86,13 @@ export const products = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     productType: text("product_type").notNull(),
+    /**
+     * "buy" products have priced sizes and go through checkout; "quote"
+     * products never have an active size (guard triggers, migration 0006).
+     */
+    purchaseMode: text("purchase_mode", { enum: PURCHASE_MODES })
+      .notNull()
+      .default("buy"),
     imageKeys: text("image_keys")
       .array()
       .notNull()
@@ -95,6 +104,10 @@ export const products = pgTable(
   },
   (t) => [
     check("products_slug_check", slugFormat(t.slug)),
+    check(
+      "products_purchase_mode_check",
+      sql`${t.purchaseMode} in ('buy', 'quote')`,
+    ),
     nonNegative("products_sort_order_check", t.sortOrder),
     index("products_category_sort_idx").on(t.categoryId, t.sortOrder),
     // The categories subquery is itself filtered by categories' RLS, so a

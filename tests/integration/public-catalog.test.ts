@@ -116,6 +116,7 @@ type Extra = {
   giftsSize: string;
   archivedCategoryProduct: string;
   sizeless: string;
+  statue: string;
 };
 let s: Scenario;
 let extra: Extra;
@@ -245,7 +246,32 @@ beforeEach(async () => {
     active: false,
   });
 
+  // An active quote product: no active size, an archived size that must
+  // never surface, and a gallery image.
+  const [statue] = await db
+    .insert(products)
+    .values({
+      categoryId: category("personalized-gifts").id,
+      slug: "sample-statue",
+      name: "Sample statue",
+      description: "Synthetic statue",
+      productType: "statue",
+      purchaseMode: "quote",
+      sortOrder: 1,
+      imageKeys: ["products/statue/1.webp"],
+    })
+    .returning();
+  await db.insert(productSizes).values({
+    productId: statue?.id ?? "",
+    label: "Statue archived size",
+    widthIn: 6,
+    heightIn: 9,
+    priceUsdCents: 77700,
+    active: false,
+  });
+
   extra = {
+    statue: statue?.id ?? "",
     size8x10: size8x10?.id ?? "",
     size24x36: size24x36?.id ?? "",
     gifts: gifts?.id ?? "",
@@ -272,6 +298,7 @@ describe("GET /api/products/[slug] contract shape", () => {
       name: "Sample canvas",
       description: "Synthetic test product",
       productType: "canvas",
+      purchaseMode: "buy",
       category: { slug: "canvas-wall-art", name: "Canvas & Wall Art" },
       images: [
         { url: publicUrl("products/sample/1.webp"), alt: "Sample canvas" },
@@ -596,6 +623,7 @@ describe("prices", () => {
       {
         slug: "sample-canvas",
         name: "Sample canvas",
+        purchaseMode: "buy",
         imageUrl: publicUrl("products/sample/1.webp"),
         fromPriceUsdCents: 2900,
         currency: "USD",
@@ -629,7 +657,7 @@ describe("categories and products", () => {
       ["sample-canvas"],
       [],
       ["home-mug"],
-      ["photo-puzzle"],
+      ["photo-puzzle", "sample-statue"],
     ]);
     expect(list[0]).toMatchObject({
       name: "Canvas & Wall Art",
@@ -644,7 +672,7 @@ describe("categories and products", () => {
     const slugs = (r: { body: unknown }) =>
       (r.body as { products: { slug: string }[] }).products.map((p) => p.slug);
     expect(slugs(canvas)).toEqual(["sample-canvas"]);
-    expect(slugs(gifts)).toEqual(["photo-puzzle"]);
+    expect(slugs(gifts)).toEqual(["photo-puzzle", "sample-statue"]);
     expect(posters).toEqual({ status: 200, body: { products: [] } });
     const [puzzle] = (gifts.body as { products: unknown[] }).products;
     expect(puzzle).toEqual({
@@ -653,6 +681,7 @@ describe("categories and products", () => {
       name: "Photo puzzle",
       description: "Synthetic puzzle",
       productType: "puzzle",
+      purchaseMode: "buy",
       category: { slug: "personalized-gifts", name: "Personalized Gifts" },
       images: [],
       sizes: [
@@ -699,5 +728,156 @@ describe("categories and products", () => {
       status: 400,
       body: { error: { code: "invalid_input", message: expect.any(String) } },
     });
+  });
+});
+
+describe("quote products", () => {
+  const statueBody = () => ({
+    id: extra.statue,
+    slug: "sample-statue",
+    name: "Sample statue",
+    description: "Synthetic statue",
+    productType: "statue",
+    purchaseMode: "quote",
+    category: { slug: "personalized-gifts", name: "Personalized Gifts" },
+    images: [
+      { url: publicUrl("products/statue/1.webp"), alt: "Sample statue" },
+    ],
+    sizes: [],
+    variants: [],
+  });
+
+  test("GET /api/categories lists an active quote product with a null price", async () => {
+    const { status, body } = await get("/api/categories");
+    expect(status).toBe(200);
+    const gifts = (
+      body as { categories: { slug: string; products: unknown[] }[] }
+    ).categories.find((c) => c.slug === "personalized-gifts");
+    expect(gifts?.products).toEqual([
+      {
+        slug: "photo-puzzle",
+        name: "Photo puzzle",
+        purchaseMode: "buy",
+        imageUrl: null,
+        fromPriceUsdCents: 1999,
+        currency: "USD",
+      },
+      {
+        slug: "sample-statue",
+        name: "Sample statue",
+        purchaseMode: "quote",
+        imageUrl: publicUrl("products/statue/1.webp"),
+        fromPriceUsdCents: null,
+        currency: "USD",
+      },
+    ]);
+  });
+
+  test("GET /api/products lists the quote product with sizes []", async () => {
+    const { status, body } = await get(
+      "/api/products?category=personalized-gifts",
+    );
+    expect(status).toBe(200);
+    const statue = (body as { products: { slug: string }[] }).products.find(
+      (product) => product.slug === "sample-statue",
+    );
+    expect(statue).toEqual(statueBody());
+  });
+
+  test("GET /api/products/[slug] returns the quote product with sizes [] and no templates", async () => {
+    expect(await get("/api/products/sample-statue")).toEqual({
+      status: 200,
+      body: { ...statueBody(), templates: [] },
+    });
+  });
+
+  test("a size-less template on a quote product is returned; nothing priced is", async () => {
+    await db.insert(productTemplates).values({
+      productId: extra.statue,
+      variantLabel: "Statue preview",
+      templateImageKey: "templates/statue/preview.png",
+      printArea: { x: 0, y: 0, width: 600, height: 900 },
+    });
+    const { status, body } = await get("/api/products/sample-statue");
+    expect(status).toBe(200);
+    const detail = body as {
+      sizes: unknown[];
+      variants: { label: string }[];
+      templates: { variantLabel: string }[];
+    };
+    expect(detail.sizes).toEqual([]);
+    expect(detail.variants.map((v) => v.label)).toEqual(["Statue preview"]);
+    expect(detail.templates.map((t) => t.variantLabel)).toEqual([
+      "Statue preview",
+    ]);
+  });
+
+  test("the quote product's archived size never appears", async () => {
+    for (const path of [
+      "/api/categories",
+      "/api/products?category=personalized-gifts",
+      "/api/products/sample-statue",
+    ]) {
+      const text = JSON.stringify((await get(path)).body);
+      expect(text).not.toContain("Statue archived size");
+      expect(text).not.toContain("77700");
+    }
+  });
+
+  test("an inactive quote product is hidden everywhere", async () => {
+    await db
+      .update(products)
+      .set({ active: false })
+      .where(eq(products.id, extra.statue));
+    expect((await get("/api/products/sample-statue")).status).toBe(404);
+    for (const path of [
+      "/api/categories",
+      "/api/products?category=personalized-gifts",
+    ]) {
+      expect(JSON.stringify((await get(path)).body)).not.toContain(
+        "sample-statue",
+      );
+    }
+  });
+
+  test("a buy product with no sizes at all is still hidden", async () => {
+    await db.insert(products).values({
+      categoryId: category("personalized-gifts").id,
+      slug: "bare-buy",
+      name: "Bare buy",
+      description: "No sizes",
+      productType: "cards",
+    });
+    expect((await get("/api/products/bare-buy")).status).toBe(404);
+    for (const path of [
+      "/api/categories",
+      "/api/products?category=personalized-gifts",
+    ]) {
+      expect(JSON.stringify((await get(path)).body)).not.toContain("bare-buy");
+    }
+  });
+
+  test("a corrupt quote product is skipped by the list and is a 500 on its own page", async () => {
+    await db.insert(productTemplates).values({
+      productId: extra.statue,
+      variantLabel: "Broken",
+      templateImageKey: "templates/statue/broken.png",
+      printArea: { x: 0 },
+    });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const list = await get("/api/products?category=personalized-gifts");
+    expect(list.status).toBe(200);
+    expect(
+      (list.body as { products: { slug: string }[] }).products.map(
+        (p) => p.slug,
+      ),
+    ).toEqual(["photo-puzzle"]);
+    expect(await get("/api/products/sample-statue")).toEqual({
+      status: 500,
+      body: {
+        error: { code: "internal_error", message: "Something went wrong." },
+      },
+    });
+    expect(JSON.stringify(errors.mock.calls)).toContain(extra.statue);
   });
 });

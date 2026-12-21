@@ -114,8 +114,9 @@ async function countStatements(path: string) {
 type Summary = {
   slug: string;
   name: string;
+  purchaseMode: "buy" | "quote";
   imageUrl: string | null;
-  fromPriceUsdCents: number;
+  fromPriceUsdCents: number | null;
   currency: string;
 };
 type CategoryBody = {
@@ -125,6 +126,7 @@ type ListBody = {
   products: {
     slug: string;
     name: string;
+    purchaseMode: "buy" | "quote";
     images: { url: string }[];
     sizes: { priceUsdCents: number }[];
   }[];
@@ -387,6 +389,7 @@ describe("GET /api/categories lowest price from SQL", () => {
     expect(canvas?.products.find((p) => p.slug === "big-canvas")).toEqual({
       slug: "big-canvas",
       name: "Product big-canvas",
+      purchaseMode: "buy",
       imageUrl: publicUrl("products/big/1.webp"),
       fromPriceUsdCents: 4000,
       currency: "USD",
@@ -404,8 +407,12 @@ describe("GET /api/categories lowest price from SQL", () => {
       const expected = (list.body as ListBody).products.map((p) => ({
         slug: p.slug,
         name: p.name,
+        purchaseMode: p.purchaseMode,
         imageUrl: p.images[0]?.url ?? null,
-        fromPriceUsdCents: Math.min(...p.sizes.map((x) => x.priceUsdCents)),
+        fromPriceUsdCents:
+          p.purchaseMode === "quote"
+            ? null
+            : Math.min(...p.sizes.map((x) => x.priceUsdCents)),
         currency: "USD",
       }));
       expect(category.products).toEqual(expected);

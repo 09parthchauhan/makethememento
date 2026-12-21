@@ -1,5 +1,5 @@
 // Development-only seed: synthetic sample products in every category, with
-// sizes and templates, safe to rerun. Refuses any database that is not on localhost.
+// sizes and templates, plus one quote-only product, safe to rerun. Refuses any database that is not on localhost.
 // Run with: DATABASE_URL=... node scripts/seed-dev.ts
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,6 +76,19 @@ const puzzle = {
   description: "Synthetic development product: a photo printed as a puzzle.",
   productType: "puzzle",
 };
+// Quote-only: no sizes and no price; customers request a quote instead. The
+// image key follows the products/{productId}/{uuid}.webp layout.
+const statue = {
+  id: "c0a00000-0000-4000-8000-000000000006",
+  categorySlug: "personalized-gifts",
+  slug: "sample-statue",
+  name: "Sample Custom Statue",
+  description:
+    "Synthetic development product: a custom statue made to a customer's requirements.",
+  productType: "statue",
+  imageKey:
+    "products/c0a00000-0000-4000-8000-000000000006/c0a00000-0000-4000-8000-000000000601.webp",
+};
 export async function seedDevelopmentDatabase(
   environment: Record<string, string | undefined> = process.env,
 ): Promise<void> {
@@ -104,6 +117,16 @@ export async function seedDevelopmentDatabase(
         `;
       }
       await tx`
+        insert into products (id, category_id, slug, name, description, product_type, purchase_mode, image_keys)
+        values (
+          ${statue.id},
+          (select id from categories where slug = ${statue.categorySlug}),
+          ${statue.slug}, ${statue.name}, ${statue.description}, ${statue.productType},
+          'quote', ${[statue.imageKey]}
+        )
+        on conflict do nothing
+      `;
+      await tx`
         insert into product_sizes (id, product_id, label, width_in, height_in, price_usd_cents, attributes)
         values
           ('c0a00000-0000-4000-8000-000000000101', ${canvas.id}, '12 x 16 in', 12, 16, 4900, '{}'),
@@ -127,7 +150,7 @@ export async function seedDevelopmentDatabase(
       `;
     });
     console.log(
-      "Development seed complete: 5 synthetic sample products, at least one in each of the 4 categories.",
+      "Development seed complete: 6 synthetic sample products (5 buy, 1 quote), at least one in each of the 4 categories.",
     );
   } catch (error) {
     const message = error instanceof Error ? error.message : "";

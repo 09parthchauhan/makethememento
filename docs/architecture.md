@@ -70,6 +70,7 @@ The database has the tables below, plus the Auth.js tables (accounts, sessions a
 | slug | Unique, used in the page address |
 | name, description | Shown on the product page |
 | product\_type | For example canvas or acrylic; picks the preview template |
+| purchase\_mode | `buy` (default): priced sizes, customization and checkout. `quote` (for example statues): no sizes or price; customers send a requirement form. A quote product never has an active size, and a product with an active size cannot become a quote product (enforced in the database) |
 | image\_keys | Addresses of product images in storage |
 | active, sort\_order | Hides a product without deleting it; order within its category |
 
@@ -77,7 +78,7 @@ The database has the tables below, plus the Auth.js tables (accounts, sessions a
 
 | Field | Notes |
 | --- | --- |
-| product\_id | Links to the product |
+| product\_id | Links to the product; an active size must belong to a `buy` product |
 | label, width\_in, height\_in | For example 12 x 16 in; used for the resolution check |
 | price\_usd\_cents | Price for this size |
 | attributes | Option name to value (for example shape or pack) for storefront selectors; never used to calculate a price |

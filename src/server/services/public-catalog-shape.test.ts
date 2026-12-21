@@ -34,6 +34,7 @@ const product = (over: Partial<ProductRow> = {}): ProductRow => ({
   name: "Sample canvas",
   description: "Synthetic",
   productType: "canvas",
+  purchaseMode: "buy",
   imageKeys: [],
   active: true,
   sortOrder: 0,
@@ -126,6 +127,83 @@ describe("buildPublicProducts", () => {
       sizes: [size({ active: false })],
     });
     expect(products).toEqual([]);
+  });
+
+  test("lists a quote product with sizes [] and keeps its size-less templates", () => {
+    const products = build({
+      products: [product({ purchaseMode: "quote", slug: "statue" })],
+      sizes: [],
+      templates: [template()],
+    });
+    expect(products).toHaveLength(1);
+    expect(products[0]).toMatchObject({
+      slug: "statue",
+      purchaseMode: "quote",
+      sizes: [],
+    });
+    expect(products[0]?.variants.map((v) => v.label)).toEqual(["Wall canvas"]);
+    expect(products[0]?.templates.map((t) => t.variantLabel)).toEqual([
+      "Wall canvas",
+    ]);
+  });
+
+  test("never exposes a size or a sized template on a quote product", () => {
+    const products = build({
+      products: [product({ purchaseMode: "quote" })],
+      sizes: [size()],
+      templates: [template({ productSizeId: ids(100) })],
+    });
+    expect(products[0]?.sizes).toEqual([]);
+    expect(products[0]?.templates).toEqual([]);
+    expect(products[0]?.variants).toEqual([]);
+  });
+
+  test("returns purchaseMode buy for a buy product", () => {
+    expect(build({})[0]?.purchaseMode).toBe("buy");
+  });
+
+  test("hides an inactive quote product and one in an inactive category", () => {
+    const products = build({
+      categories: [
+        category(),
+        category({ id: ids(2), slug: "home-lifestyle", active: false }),
+      ],
+      products: [
+        product({ purchaseMode: "quote", active: false }),
+        product({
+          id: ids(11),
+          slug: "q2",
+          purchaseMode: "quote",
+          categoryId: ids(2),
+        }),
+      ],
+      sizes: [],
+    });
+    expect(products).toEqual([]);
+  });
+
+  test("with onInvalidProduct, skips a corrupt quote product", () => {
+    const onInvalidProduct = vi.fn();
+    const products = buildPublicProducts(
+      {
+        categories: [category()],
+        products: [
+          product({ purchaseMode: "quote" }),
+          product({
+            id: ids(11),
+            slug: "good",
+            purchaseMode: "quote",
+            sortOrder: 1,
+          }),
+        ],
+        sizes: [],
+        templates: [template({ printArea: { x: 0 } })],
+      },
+      imageUrl,
+      { onInvalidProduct },
+    );
+    expect(products.map((p) => p.slug)).toEqual(["good"]);
+    expect(onInvalidProduct.mock.calls).toEqual([[ids(10)]]);
   });
 
   test("orders sizes by sortOrder then id, whatever the input order", () => {
@@ -453,6 +531,65 @@ describe("buildPublicCategories", () => {
     ]);
   });
 
+  test("lists a quote product with a null price and its purchase mode", () => {
+    const [first] = buildPublicCategories(
+      {
+        categories: [category()],
+        products: [
+          product({
+            purchaseMode: "quote",
+            slug: "statue",
+            name: "Statue",
+            imageKeys: ["products/s.webp"],
+          }),
+          product({
+            id: ids(11),
+            slug: "canvas",
+            name: "Canvas",
+            sortOrder: 1,
+          }),
+          product({ id: ids(12), slug: "unpriced", sortOrder: 2 }),
+        ],
+        prices: [price(ids(11), 2500)],
+      },
+      imageUrl,
+    );
+    expect(first?.products).toEqual([
+      {
+        slug: "statue",
+        name: "Statue",
+        purchaseMode: "quote",
+        imageUrl:
+          "https://storage.invalid/public/product-images/products/s.webp",
+        fromPriceUsdCents: null,
+        currency: "USD",
+      },
+      {
+        slug: "canvas",
+        name: "Canvas",
+        purchaseMode: "buy",
+        imageUrl: null,
+        fromPriceUsdCents: 2500,
+        currency: "USD",
+      },
+    ]);
+  });
+
+  test("ignores a stray price row for a quote product", () => {
+    const [first] = buildPublicCategories(
+      {
+        categories: [category()],
+        products: [product({ purchaseMode: "quote" })],
+        prices: [price(ids(10), 4900)],
+      },
+      imageUrl,
+    );
+    expect(first?.products[0]).toMatchObject({
+      purchaseMode: "quote",
+      fromPriceUsdCents: null,
+    });
+  });
+
   test("builds the summary image from the first key only, through the URL builder", () => {
     const url = vi.fn((key: string) => `https://storage.invalid/${key}`);
     const [first] = buildPublicCategories(
@@ -532,6 +669,7 @@ describe("buildPublicCategories", () => {
       {
         slug: "sample-canvas",
         name: "Sample canvas",
+        purchaseMode: "buy",
         imageUrl:
           "https://storage.invalid/public/product-images/products/a.webp",
         fromPriceUsdCents: 4900,
