@@ -275,3 +275,126 @@ export type AdminCategory = z.infer<typeof adminCategorySchema>;
 export const adminCategoriesResponseSchema = z.object({
   categories: z.array(adminCategorySchema),
 });
+
+export const adminProductTypeSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
+export const adminImageKeySchema = z.string().min(1).max(300);
+
+export const adminProductCreateSchema = z.strictObject({
+  categoryId: z.uuid(),
+  slug: productSlugSchema,
+  name: adminNameSchema,
+  description: adminDescriptionSchema,
+  productType: adminProductTypeSchema,
+  purchaseMode: purchaseModeSchema.optional(),
+  sortOrder: adminSortOrderSchema.optional(),
+});
+export type AdminProductCreate = z.infer<typeof adminProductCreateSchema>;
+
+export const adminProductPatchSchema = z
+  .strictObject({
+    categoryId: z.uuid().optional(),
+    slug: productSlugSchema.optional(),
+    name: adminNameSchema.optional(),
+    description: adminDescriptionSchema.optional(),
+    productType: adminProductTypeSchema.optional(),
+    purchaseMode: purchaseModeSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    imageKeys: z
+      .array(adminImageKeySchema)
+      .refine((keys) => new Set(keys).size === keys.length, {
+        message: "Duplicate image keys.",
+      })
+      .optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminProductPatch = z.infer<typeof adminProductPatchSchema>;
+
+export const adminProductsQuerySchema = z.strictObject({
+  category: productSlugSchema.optional(),
+  status: z.enum(["active", "archived", "all"]).default("all"),
+});
+export type AdminProductsQuery = z.infer<typeof adminProductsQuerySchema>;
+
+const adminCategoryRefSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+});
+
+export const productSummarySchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  productType: z.string(),
+  purchaseMode: purchaseModeSchema,
+  category: adminCategoryRefSchema,
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  imageCount: z.number().int().min(0),
+  activeSizeCount: z.number().int().min(0),
+  fromPriceUsdCents: priceUsdCents.nullable(),
+  currency: z.literal("USD"),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type ProductSummary = z.infer<typeof productSummarySchema>;
+
+export const adminProductsResponseSchema = z.object({
+  products: z.array(productSummarySchema),
+});
+
+export const adminSizeSchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  widthIn: z.number().positive(),
+  heightIn: z.number().positive(),
+  priceUsdCents,
+  currency: z.literal("USD"),
+  attributes: z.record(z.string(), z.string()),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminSize = z.infer<typeof adminSizeSchema>;
+
+export const adminTemplateSchema = z.object({
+  id: z.uuid(),
+  sizeId: z.uuid().nullable(),
+  variantLabel: z.string(),
+  templateImageKey: z.string(),
+  templateImageUrl: z.string().min(1),
+  printArea: printAreaSchema,
+  bleedPx: z.int().min(0),
+  edgeMode: z.enum(["none", "wrap", "mirror"]),
+  thicknessMm: z.number().nullable(),
+  material: z.string().nullable(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminTemplate = z.infer<typeof adminTemplateSchema>;
+
+export const adminProductDetailSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  productType: z.string(),
+  purchaseMode: purchaseModeSchema,
+  category: adminCategoryRefSchema,
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  imageKeys: z.array(z.string()),
+  images: z.array(z.object({ key: z.string(), url: z.string().min(1) })),
+  sizes: z.array(adminSizeSchema),
+  templates: z.array(adminTemplateSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminProductDetail = z.infer<typeof adminProductDetailSchema>;

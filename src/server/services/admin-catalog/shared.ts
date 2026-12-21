@@ -27,7 +27,18 @@ export function assertFresh(current: Date, expectedUpdatedAt: string): void {
 const uniqueViolations = {
   categories_name_unique: "name_taken",
   categories_slug_unique: "slug_taken",
+  products_slug_unique: "slug_taken",
 } as const;
+
+// Foreign keys whose failure means the request named a record that is not there.
+const missingReferences = new Set(["products_category_id_categories_id_fk"]);
+
+// The purchase_mode guard triggers (migration 0006) raise check_violation with
+// their own name as the constraint.
+const purchaseModeGuards = new Set([
+  "product_sizes_buy_product_only",
+  "products_quote_without_active_sizes",
+]);
 
 function postgresError(error: unknown): {
   code?: unknown;
@@ -58,7 +69,43 @@ export function mapDbError(error: unknown): unknown {
     ];
     if (code) return new AdminCatalogError(code);
   }
+  if (
+    pg?.code === "23503" &&
+    typeof pg.constraint_name === "string" &&
+    missingReferences.has(pg.constraint_name)
+  ) {
+    return new AdminCatalogError("invalid_input");
+  }
+  if (
+    pg?.code === "23514" &&
+    typeof pg.constraint_name === "string" &&
+    purchaseModeGuards.has(pg.constraint_name)
+  ) {
+    return new AdminCatalogError("rule_violation");
+  }
   return error;
+}
+
+export type ActivationProblem =
+  "no_active_size" | "no_image" | "category_archived";
+
+/**
+ * Why an active product would break the activation rule: a buy product needs
+ * an active size, an image and an active category; a quote product needs an
+ * image and an active category. Empty means the product may be active.
+ */
+export function activationProblems(
+  product: { purchaseMode: "buy" | "quote"; imageCount: number },
+  category: { active: boolean },
+  activeSizeCount: number,
+): ActivationProblem[] {
+  const problems: ActivationProblem[] = [];
+  if (product.purchaseMode === "buy" && activeSizeCount < 1) {
+    problems.push("no_active_size");
+  }
+  if (product.imageCount < 1) problems.push("no_image");
+  if (!category.active) problems.push("category_archived");
+  return problems;
 }
 
 type AdminCatalogErrorCode = ConstructorParameters<typeof AdminCatalogError>[0];
