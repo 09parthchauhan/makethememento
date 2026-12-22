@@ -133,15 +133,6 @@ async function seedSize(
   if (!row) throw new Error("seed failed");
   return row;
 }
-async function sizeRow(id: string) {
-  const [row] = await db
-    .select()
-    .from(productSizes)
-    .where(eq(productSizes.id, id));
-  if (!row) throw new Error("size missing");
-  return row;
-}
-const sizeCount = async () => (await db.select().from(productSizes)).length;
 async function expectCode(promise: Promise<unknown>, code: string) {
   const error = await promise.then(
     () => null,
