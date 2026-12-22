@@ -193,12 +193,22 @@ export const auditActionSchema = z.enum([
 ]);
 export type AuditAction = z.infer<typeof auditActionSchema>;
 
+// Refused beyond ASCII controls: C1 controls, the Unicode line and paragraph
+// separators, and bidirectional override and isolate characters, which can
+// make admin text display differently from what it contains.
 const hasForbiddenCharacter = (value: string, allowLineFeed: boolean) =>
   [...value].some((character) => {
     const code = character.codePointAt(0) ?? 0;
     if (character === "<" || character === ">") return true;
     if (code === 0x0a) return !allowLineFeed;
-    return code <= 0x1f || code === 0x7f;
+    return (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    );
   });
 
 /**
@@ -302,6 +312,7 @@ export const adminProductPatchSchema = z
     active: z.boolean().optional(),
     imageKeys: z
       .array(adminImageKeySchema)
+      .max(10)
       .refine((keys) => new Set(keys).size === keys.length, {
         message: "Duplicate image keys.",
       })

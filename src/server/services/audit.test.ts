@@ -3,8 +3,13 @@ import { describe, expect, test, vi } from "vitest";
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
 
-const { auditAction, auditChanges, createAuditChanges, writeAudit } =
-  await import("./audit");
+const {
+  auditAction,
+  auditChanges,
+  createAuditChanges,
+  fitAuditChanges,
+  writeAudit,
+} = await import("./audit");
 
 const adminId = "a0000000-0000-4000-8000-000000000001";
 const entityId = "e0000000-0000-4000-8000-000000000001";
@@ -131,6 +136,33 @@ describe("auditAction", () => {
         { active: false, label: "b" },
       ),
     ).toBe("size.archive");
+  });
+});
+
+describe("fitAuditChanges", () => {
+  test("returns a normal entry unchanged", () => {
+    const changes = { name: { from: "a", to: "b" } };
+    expect(fitAuditChanges(changes)).toBe(changes);
+  });
+
+  test("replaces long text by length and sha256 when the entry is too large", () => {
+    const long = "\u{1F600}".repeat(2000);
+    const fitted = fitAuditChanges({
+      description: { from: long, to: long + "x" },
+      name: { from: "a", to: "b" },
+      imageKeys: { from: ["k".repeat(300)], to: [] },
+    });
+    expect(fitted).toEqual({
+      description: {
+        from: { length: 2000, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+        to: { length: 2001, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) },
+      },
+      name: { from: "a", to: "b" },
+      imageKeys: {
+        from: [{ length: 300, sha256: expect.any(String) }],
+        to: [],
+      },
+    });
   });
 });
 
