@@ -48,7 +48,10 @@ describe("adminTemplateCreateSchema", () => {
     ["a jpg extension", `templates/${productId}/${uuid}.jpg`],
     ["an extra path segment", `templates/${productId}/x/${uuid}.png`],
     ["a dot-dot segment", `templates/${productId}/../${uuid}.png`],
-    ["an uppercase uuid", `templates/${productId}/${uuid.toUpperCase()}.png`],
+    [
+      "an uppercase uuid",
+      `templates/${productId}/AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA.png`,
+    ],
     ["the products/ prefix", `products/${productId}/${uuid}.png`],
     ["a leading slash", `/templates/${productId}/${uuid}.png`],
     ["a trailing newline", `templates/${productId}/${uuid}.png\n`],

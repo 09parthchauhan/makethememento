@@ -29,10 +29,14 @@ const uniqueViolations = {
   categories_slug_unique: "slug_taken",
   products_slug_unique: "slug_taken",
   product_sizes_product_label_key: "label_taken",
+  product_templates_product_size_variant_key: "label_taken",
 } as const;
 
 // Foreign keys whose failure means the request named a record that is not there.
-const missingReferences = new Set(["products_category_id_categories_id_fk"]);
+const missingReferences = new Set([
+  "products_category_id_categories_id_fk",
+  "product_templates_product_size_fk",
+]);
 
 // The purchase_mode guard triggers (migration 0006) raise check_violation with
 // their own name as the constraint.

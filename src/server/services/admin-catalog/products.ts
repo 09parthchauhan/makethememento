@@ -28,6 +28,7 @@ import type {
 
 import { AdminCatalogError } from "../admin-catalog-errors";
 import { toAdminSize } from "./sizes";
+import { toAdminTemplate } from "./templates";
 import {
   activationProblems,
   assertFresh,
@@ -113,24 +114,7 @@ async function loadDetail(
     imageKeys: product.imageKeys,
     images: product.imageKeys.map((key) => ({ key, url: imageUrl(key) })),
     sizes: sizes.map(toAdminSize),
-    templates: templates.map((template) => ({
-      id: template.id,
-      sizeId: template.productSizeId,
-      variantLabel: template.variantLabel,
-      templateImageKey: template.templateImageKey,
-      templateImageUrl: imageUrl(template.templateImageKey),
-      printArea:
-        template.printArea as AdminProductDetail["templates"][number]["printArea"],
-      bleedPx: template.bleedPx,
-      edgeMode:
-        template.edgeMode as AdminProductDetail["templates"][number]["edgeMode"],
-      thicknessMm: template.thicknessMm,
-      material: template.material,
-      sortOrder: template.sortOrder,
-      active: template.active,
-      createdAt: template.createdAt.toISOString(),
-      updatedAt: template.updatedAt.toISOString(),
-    })),
+    templates: templates.map(toAdminTemplate),
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
   };

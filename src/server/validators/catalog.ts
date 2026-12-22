@@ -421,6 +421,78 @@ export const adminSizeSchema = z.object({
 });
 export type AdminSize = z.infer<typeof adminSizeSchema>;
 
+/** Bounds of the template canvas, in pixels. */
+const TEMPLATE_CANVAS_PX = 2400;
+
+export const adminPrintAreaSchema = z
+  .strictObject({
+    x: z.int().min(0),
+    y: z.int().min(0),
+    width: z.int().min(1),
+    height: z.int().min(1),
+  })
+  .refine(
+    (area) =>
+      area.x + area.width <= TEMPLATE_CANVAS_PX &&
+      area.y + area.height <= TEMPLATE_CANVAS_PX,
+    { message: "The print area must fit the template." },
+  );
+
+const UUID_LOWER =
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/** Exactly templates/{productId}/{uuid}.png; the id is the URL product. */
+export function templateImageKeySchema(productId: string) {
+  const key = new RegExp(
+    "^templates/" + productId.toLowerCase() + "/" + UUID_LOWER + "\\.png$",
+  );
+  return z.string().regex(key);
+}
+
+const adminBleedSchema = z.int().min(0).max(300);
+const adminEdgeModeSchema = z.enum(["none", "wrap", "mirror"]);
+const adminVariantLabelSchema = safeText(1, 80);
+const adminMaterialSchema = safeText(1, 60);
+
+/** productId is the verified URL product; it fixes the storage key prefix. */
+export const adminTemplateCreateSchema = (productId: string) =>
+  z.strictObject({
+    sizeId: z.uuid().nullable().optional(),
+    variantLabel: adminVariantLabelSchema,
+    templateImageKey: templateImageKeySchema(productId),
+    printArea: adminPrintAreaSchema,
+    bleedPx: adminBleedSchema,
+    edgeMode: adminEdgeModeSchema,
+    thicknessMm: adminDimensionSchema.nullable().optional(),
+    material: adminMaterialSchema.nullable().optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+  });
+export type AdminTemplateCreate = z.infer<
+  ReturnType<typeof adminTemplateCreateSchema>
+>;
+
+export const adminTemplatePatchSchema = (productId: string) =>
+  z
+    .strictObject({
+      sizeId: z.uuid().nullable().optional(),
+      variantLabel: adminVariantLabelSchema.optional(),
+      templateImageKey: templateImageKeySchema(productId).optional(),
+      printArea: adminPrintAreaSchema.optional(),
+      bleedPx: adminBleedSchema.optional(),
+      edgeMode: adminEdgeModeSchema.optional(),
+      thicknessMm: adminDimensionSchema.nullable().optional(),
+      material: adminMaterialSchema.nullable().optional(),
+      sortOrder: adminSortOrderSchema.optional(),
+      active: z.boolean().optional(),
+      expectedUpdatedAt: expectedUpdatedAtSchema,
+    })
+    .refine(hasFieldBesidesExpectedUpdatedAt, {
+      message: "At least one field to change is required.",
+    });
+export type AdminTemplatePatch = z.infer<
+  ReturnType<typeof adminTemplatePatchSchema>
+>;
+
 export const adminTemplateSchema = z.object({
   id: z.uuid(),
   sizeId: z.uuid().nullable(),
