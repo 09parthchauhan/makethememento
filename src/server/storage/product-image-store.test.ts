@@ -17,7 +17,9 @@ const templateKey = `templates/${productId}/${objectId}.png`;
 function fakeClient(result: { error: unknown } = { error: null }) {
   const upload = vi.fn(async () => result);
   const remove = vi.fn(async () => result);
-  const from = vi.fn(() => ({ upload, remove }));
+  const from = vi.fn<
+    (bucket: string) => { upload: typeof upload; remove: typeof remove }
+  >(() => ({ upload, remove }));
   return { client: { storage: { from } }, upload, remove, from };
 }
 

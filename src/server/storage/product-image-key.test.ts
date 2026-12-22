@@ -43,7 +43,12 @@ describe("productImageKey", () => {
 
   test.each([
     ["a non-uuid product id", "../x", "gallery", objectId],
-    ["an uppercase product id", productId.toUpperCase(), "gallery", objectId],
+    [
+      "an uppercase product id",
+      "aaaaaaaa-1111-4111-8111-111111111111".toUpperCase(),
+      "gallery",
+      objectId,
+    ],
     ["a traversal object id", productId, "gallery", "../../etc"],
     ["an unknown purpose", productId, "banner", objectId],
   ])("refuses %s without echoing it", (_label, id, purpose, object) => {
