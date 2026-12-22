@@ -120,6 +120,28 @@ describe("processProductImage", () => {
     expect([small.width, small.height]).toEqual([300, 200]);
   });
 
+  test("reports whether the image was downscaled", async () => {
+    const big = await processProductImage(
+      await pngImage(3000, 2000),
+      "template",
+    );
+    expect(big.downscaled).toBe(true);
+    const exact = await processProductImage(
+      await pngImage(2400, 1000),
+      "template",
+    );
+    expect([exact.width, exact.height, exact.downscaled]).toEqual([
+      2400,
+      1000,
+      false,
+    ]);
+    const small = await processProductImage(
+      await pngImage(300, 200),
+      "template",
+    );
+    expect(small.downscaled).toBe(false);
+  });
+
   test("gallery images need a shortest side of 1200 px; templates do not", async () => {
     await rejects(await pngImage(1199, 1600), "invalid_input");
     await expect(

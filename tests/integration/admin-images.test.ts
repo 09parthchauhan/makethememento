@@ -353,6 +353,33 @@ describe("template upload", () => {
     expect(template.templateImageKey).toBe(result.key);
   });
 
+  test("returns the stored size; a template over 2400 px is downscaled and says so", async () => {
+    const product = await seedProduct();
+    const big = await uploadProductImage(
+      admin,
+      product.id,
+      { purpose: "template", bytes: await pngImage(3000, 2000) },
+      deps(),
+    );
+    if (big.purpose !== "template") throw new Error("expected a template");
+    expect([big.width, big.height, big.downscaled]).toEqual([2400, 1600, true]);
+    const stored = await sharp(store.objects.get(big.key)?.bytes).metadata();
+    expect([stored.width, stored.height]).toEqual([2400, 1600]);
+
+    const small = await uploadProductImage(
+      admin,
+      product.id,
+      { purpose: "template", bytes: await pngImage(800, 600) },
+      deps(),
+    );
+    if (small.purpose !== "template") throw new Error("expected a template");
+    expect([small.width, small.height, small.downscaled]).toEqual([
+      800,
+      600,
+      false,
+    ]);
+  });
+
   test("a quote product's template upload is 409 and stores nothing", async () => {
     const product = await seedProduct({ purchaseMode: "quote" });
     await expect(

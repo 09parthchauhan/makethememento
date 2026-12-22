@@ -86,17 +86,23 @@ describe("POST /api/admin/products/[id]/images", () => {
     });
   });
 
-  test("template upload: 201 with { key, url } only", async () => {
+  test("template upload: 201 with key, url and the stored size", async () => {
     service.uploadProductImage.mockResolvedValueOnce({
       purpose: "template",
       key: templateKey,
       url: `https://storage.invalid/${templateKey}`,
+      width: 2400,
+      height: 1600,
+      downscaled: true,
     });
     const response = await POST(upload("template"), context());
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({
       key: templateKey,
       url: `https://storage.invalid/${templateKey}`,
+      width: 2400,
+      height: 1600,
+      downscaled: true,
     });
   });
 
