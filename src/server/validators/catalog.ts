@@ -367,14 +367,38 @@ export const adminDimensionSchema = z
     message: "At most 2 decimal places.",
   });
 
-const adminAttributeName = z.string().regex(/^[a-z0-9_]{1,32}$/);
+const RESERVED_ATTRIBUTE_NAMES = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const adminAttributeName = z
+  .string()
+  .regex(/^[a-z0-9_]{1,32}$/)
+  .refine((name) => !RESERVED_ATTRIBUTE_NAMES.has(name), {
+    message: "Reserved attribute name.",
+  });
+
+/** Zod's record drops an own `__proto__` key silently, so reserved names are checked on the raw input. */
+const noReservedAttributeNames = z.unknown().superRefine((value, ctx) => {
+  if (typeof value !== "object" || value === null) return;
+  for (const name of Object.getOwnPropertyNames(value)) {
+    if (RESERVED_ATTRIBUTE_NAMES.has(name)) {
+      ctx.addIssue({ code: "custom", message: "Reserved attribute name." });
+      return;
+    }
+  }
+});
 
 /** Option name to display text; never a price. The whole map is replaced on PATCH. */
-export const adminSizeAttributesSchema = z
-  .record(adminAttributeName, safeText(1, 64))
-  .refine((attributes) => Object.keys(attributes).length <= 8, {
-    message: "At most 8 attributes.",
-  });
+export const adminSizeAttributesSchema = noReservedAttributeNames.pipe(
+  z
+    .record(adminAttributeName, safeText(1, 64))
+    .refine((attributes) => Object.keys(attributes).length <= 8, {
+      message: "At most 8 attributes.",
+    }),
+);
 
 const adminPriceSchema = z.int().min(1).max(1_000_000);
 const adminSizeLabelSchema = safeText(1, 120);

@@ -418,6 +418,7 @@ A PATCH that sends `attributes` replaces the whole map. Attributes have these ru
 
 - At most 8 entries.
 - Names contain only lowercase letters, digits and underscore, and are 1 to 32 characters long.
+- The names `__proto__`, `constructor` and `prototype` are refused.
 - Values are text (see Field limits), 1 to 64 characters long.
 - Values are strings only, never prices or numbers that affect pricing.
 - Invalid attributes return HTTP 400 with error code `invalid_input`.
