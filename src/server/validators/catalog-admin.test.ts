@@ -28,6 +28,15 @@ describe("safeText", () => {
     ["a null character", "a\u0000b"],
     ["U+001F", "a\u001fb"],
     ["DEL (U+007F)", "a\u007fb"],
+    ["C1 control U+0080", "a\u0080b"],
+    ["C1 control U+0085", "a\u0085b"],
+    ["C1 control U+009F", "a\u009fb"],
+    ["line separator U+2028", "a\u2028b"],
+    ["paragraph separator U+2029", "a\u2029b"],
+    ["bidi override U+202A", "a\u202ab"],
+    ["bidi override U+202E", "a\u202eb"],
+    ["bidi isolate U+2066", "a\u2066b"],
+    ["bidi isolate U+2069", "a\u2069b"],
   ])("refuses %s", (_label, value) => {
     expect(name.safeParse(value).success).toBe(false);
   });
@@ -43,6 +52,24 @@ describe("safeText", () => {
     expect(description.safeParse("one\r\ntwo").success).toBe(false);
     expect(description.safeParse("one\ttwo").success).toBe(false);
     expect(description.safeParse("<b>").success).toBe(false);
+  });
+
+  test.each([
+    ["U+0085", "a\u0085b"],
+    ["U+2028", "a\u2028b"],
+    ["U+2029", "a\u2029b"],
+    ["U+202E", "a\u202eb"],
+    ["U+2067", "a\u2067b"],
+  ])("the multiline form still refuses %s", (_label, value) => {
+    expect(
+      safeText(0, 2000, { multiline: true }).safeParse(value).success,
+    ).toBe(false);
+  });
+
+  test("accepts the neighbours of the refused ranges", () => {
+    expect(name.safeParse("a\u00a0b\u2027c\u202fd\u2065e\u206af").success).toBe(
+      true,
+    );
   });
 });
 

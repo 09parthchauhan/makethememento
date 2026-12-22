@@ -77,6 +77,15 @@ describe("adminProductCreateSchema", () => {
     ["description", "nul\u0000"],
     ["description", "del\u007f"],
     ["description", "<script>"],
+    ["description", "c1\u0085"],
+    ["description", "ls\u2028"],
+    ["description", "ps\u2029"],
+    ["description", "bidi\u202e"],
+    ["description", "iso\u2066"],
+    ["name", "c1\u009f"],
+    ["name", "ls\u2028"],
+    ["name", "bidi\u202a"],
+    ["name", "iso\u2069"],
     ["productType", "Canvas"],
     ["productType", ""],
     ["productType", "x".repeat(41)],
@@ -172,6 +181,23 @@ describe("adminProductPatchSchema", () => {
       ).toBe(false);
     },
   );
+
+  test("accepts at most 10 image keys", () => {
+    const keys = (n: number) =>
+      Array.from({ length: n }, (_, i) => `${keyA}-${i}`);
+    expect(
+      accepts(adminProductPatchSchema, {
+        imageKeys: keys(10),
+        expectedUpdatedAt: stamp,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(adminProductPatchSchema, {
+        imageKeys: keys(11),
+        expectedUpdatedAt: stamp,
+      }),
+    ).toBe(false);
+  });
 
   test("rejects duplicate image keys and non-UTC or malformed timestamps", () => {
     expect(

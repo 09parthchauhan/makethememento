@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import type { StaffOrAdminAuth } from "@/server/auth/guards";
 import { insertAdminAuditEntry, type SqlExecutor } from "@/server/db/insert";
 import {
@@ -81,6 +83,44 @@ export function auditAction(
   return `${entity}.update`;
 }
 
+// A jsonb value is measured by pg_column_size against the 16 KiB check; stay
+// well below it for framing and per-entry overhead.
+const AUDIT_BUDGET_BYTES = 14_000;
+const LONG_TEXT_BYTES = 200;
+const encoder = new TextEncoder();
+
+function compactValue(value: unknown): unknown {
+  if (typeof value === "string") {
+    const bytes = encoder.encode(value);
+    if (bytes.length <= LONG_TEXT_BYTES) return value;
+    return {
+      length: [...value].length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+  }
+  if (Array.isArray(value)) return value.map(compactValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, compactValue(item)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Keeps an audit entry under the database size limit. Normal entries are
+ * returned unchanged; an entry that would be too large records every long
+ * text as { length, sha256 } instead of the text itself.
+ */
+export function fitAuditChanges(
+  changes: Record<string, unknown>,
+): Record<string, unknown> {
+  if (encoder.encode(JSON.stringify(changes)).length <= AUDIT_BUDGET_BYTES) {
+    return changes;
+  }
+  return compactValue(changes) as Record<string, unknown>;
+}
+
 export type WriteAuditInput = {
   action: AuditAction;
   entity: AuditEntity;
@@ -106,7 +146,7 @@ export async function writeAudit(
     action,
     entityType: input.entity,
     entityId: input.entityId,
-    changes: input.changes,
+    changes: fitAuditChanges(input.changes),
   });
   return true;
 }

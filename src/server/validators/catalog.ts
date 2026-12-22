@@ -193,12 +193,22 @@ export const auditActionSchema = z.enum([
 ]);
 export type AuditAction = z.infer<typeof auditActionSchema>;
 
+// Refused beyond ASCII controls: C1 controls, the Unicode line and paragraph
+// separators, and bidirectional override and isolate characters, which can
+// make admin text display differently from what it contains.
 const hasForbiddenCharacter = (value: string, allowLineFeed: boolean) =>
   [...value].some((character) => {
     const code = character.codePointAt(0) ?? 0;
     if (character === "<" || character === ">") return true;
     if (code === 0x0a) return !allowLineFeed;
-    return code <= 0x1f || code === 0x7f;
+    return (
+      code <= 0x1f ||
+      (code >= 0x7f && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    );
   });
 
 /**
@@ -302,6 +312,7 @@ export const adminProductPatchSchema = z
     active: z.boolean().optional(),
     imageKeys: z
       .array(adminImageKeySchema)
+      .max(10)
       .refine((keys) => new Set(keys).size === keys.length, {
         message: "Duplicate image keys.",
       })
@@ -347,6 +358,78 @@ export const adminProductsResponseSchema = z.object({
   products: z.array(productSummarySchema),
 });
 
+/** Greater than 0, at most 9999.99, at most 2 decimals (numeric(6,2)). */
+export const adminDimensionSchema = z
+  .number()
+  .gt(0)
+  .max(9999.99)
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, {
+    message: "At most 2 decimal places.",
+  });
+
+const RESERVED_ATTRIBUTE_NAMES = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+]);
+
+const adminAttributeName = z
+  .string()
+  .regex(/^[a-z0-9_]{1,32}$/)
+  .refine((name) => !RESERVED_ATTRIBUTE_NAMES.has(name), {
+    message: "Reserved attribute name.",
+  });
+
+/** Zod's record drops an own `__proto__` key silently, so reserved names are checked on the raw input. */
+const noReservedAttributeNames = z.unknown().superRefine((value, ctx) => {
+  if (typeof value !== "object" || value === null) return;
+  for (const name of Object.getOwnPropertyNames(value)) {
+    if (RESERVED_ATTRIBUTE_NAMES.has(name)) {
+      ctx.addIssue({ code: "custom", message: "Reserved attribute name." });
+      return;
+    }
+  }
+});
+
+/** Option name to display text; never a price. The whole map is replaced on PATCH. */
+export const adminSizeAttributesSchema = noReservedAttributeNames.pipe(
+  z
+    .record(adminAttributeName, safeText(1, 64))
+    .refine((attributes) => Object.keys(attributes).length <= 8, {
+      message: "At most 8 attributes.",
+    }),
+);
+
+const adminPriceSchema = z.int().min(1).max(1_000_000);
+const adminSizeLabelSchema = safeText(1, 120);
+
+export const adminSizeCreateSchema = z.strictObject({
+  label: adminSizeLabelSchema,
+  widthIn: adminDimensionSchema,
+  heightIn: adminDimensionSchema,
+  priceUsdCents: adminPriceSchema,
+  sortOrder: adminSortOrderSchema.optional(),
+  active: z.boolean().optional(),
+  attributes: adminSizeAttributesSchema.optional(),
+});
+export type AdminSizeCreate = z.infer<typeof adminSizeCreateSchema>;
+
+export const adminSizePatchSchema = z
+  .strictObject({
+    label: adminSizeLabelSchema.optional(),
+    widthIn: adminDimensionSchema.optional(),
+    heightIn: adminDimensionSchema.optional(),
+    priceUsdCents: adminPriceSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    attributes: adminSizeAttributesSchema.optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminSizePatch = z.infer<typeof adminSizePatchSchema>;
+
 export const adminSizeSchema = z.object({
   id: z.uuid(),
   label: z.string(),
@@ -361,6 +444,78 @@ export const adminSizeSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export type AdminSize = z.infer<typeof adminSizeSchema>;
+
+/** Bounds of the template canvas, in pixels. */
+const TEMPLATE_CANVAS_PX = 2400;
+
+export const adminPrintAreaSchema = z
+  .strictObject({
+    x: z.int().min(0),
+    y: z.int().min(0),
+    width: z.int().min(1),
+    height: z.int().min(1),
+  })
+  .refine(
+    (area) =>
+      area.x + area.width <= TEMPLATE_CANVAS_PX &&
+      area.y + area.height <= TEMPLATE_CANVAS_PX,
+    { message: "The print area must fit the template." },
+  );
+
+const UUID_LOWER =
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+/** Exactly templates/{productId}/{uuid}.png; the id is the URL product. */
+export function templateImageKeySchema(productId: string) {
+  const key = new RegExp(
+    "^templates/" + productId.toLowerCase() + "/" + UUID_LOWER + "\\.png$",
+  );
+  return z.string().regex(key);
+}
+
+const adminBleedSchema = z.int().min(0).max(300);
+const adminEdgeModeSchema = z.enum(["none", "wrap", "mirror"]);
+const adminVariantLabelSchema = safeText(1, 80);
+const adminMaterialSchema = safeText(1, 60);
+
+/** productId is the verified URL product; it fixes the storage key prefix. */
+export const adminTemplateCreateSchema = (productId: string) =>
+  z.strictObject({
+    sizeId: z.uuid().nullable().optional(),
+    variantLabel: adminVariantLabelSchema,
+    templateImageKey: templateImageKeySchema(productId),
+    printArea: adminPrintAreaSchema,
+    bleedPx: adminBleedSchema,
+    edgeMode: adminEdgeModeSchema,
+    thicknessMm: adminDimensionSchema.nullable().optional(),
+    material: adminMaterialSchema.nullable().optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+  });
+export type AdminTemplateCreate = z.infer<
+  ReturnType<typeof adminTemplateCreateSchema>
+>;
+
+export const adminTemplatePatchSchema = (productId: string) =>
+  z
+    .strictObject({
+      sizeId: z.uuid().nullable().optional(),
+      variantLabel: adminVariantLabelSchema.optional(),
+      templateImageKey: templateImageKeySchema(productId).optional(),
+      printArea: adminPrintAreaSchema.optional(),
+      bleedPx: adminBleedSchema.optional(),
+      edgeMode: adminEdgeModeSchema.optional(),
+      thicknessMm: adminDimensionSchema.nullable().optional(),
+      material: adminMaterialSchema.nullable().optional(),
+      sortOrder: adminSortOrderSchema.optional(),
+      active: z.boolean().optional(),
+      expectedUpdatedAt: expectedUpdatedAtSchema,
+    })
+    .refine(hasFieldBesidesExpectedUpdatedAt, {
+      message: "At least one field to change is required.",
+    });
+export type AdminTemplatePatch = z.infer<
+  ReturnType<typeof adminTemplatePatchSchema>
+>;
 
 export const adminTemplateSchema = z.object({
   id: z.uuid(),

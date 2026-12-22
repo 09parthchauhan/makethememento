@@ -62,17 +62,17 @@ The fixed category slugs are:
 | GET    | /api/admin/orders                               | List orders by status                                                  | Staff, admin         | 5a    | planned  |
 | GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link                          | Staff, admin         | 5a    | planned  |
 | PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes                  | Staff, admin         | 5a    | planned  |
-| GET    | /api/admin/categories                           | List categories, including archived records                            | Staff, admin         | 2a    | planned  |
+| GET    | /api/admin/categories                           | List categories, including archived records                            | Staff, admin         | 2a    | live     |
 | POST   | /api/admin/categories                           | Create a category                                                      | Admin                | 2a    | deferred |
-| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                                             | Admin                | 2a    | planned  |
-| GET    | /api/admin/products                             | List products, including archived records                              | Staff, admin         | 2a    | planned  |
-| POST   | /api/admin/products                             | Create an inactive product                                             | Admin                | 2a    | planned  |
-| GET    | /api/admin/products/[id]                        | Get one product, including archived records                            | Staff, admin         | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                                              | Admin                | 2a    | planned  |
-| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                                  | Admin                | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                | 2a    | planned  |
-| POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                | 2a    | planned  |
-| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                | 2a    | planned  |
+| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                                             | Admin                | 2a    | live     |
+| GET    | /api/admin/products                             | List products, including archived records                              | Staff, admin         | 2a    | live     |
+| POST   | /api/admin/products                             | Create an inactive product                                             | Admin                | 2a    | live     |
+| GET    | /api/admin/products/[id]                        | Get one product, including archived records                            | Staff, admin         | 2a    | live     |
+| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                                              | Admin                | 2a    | live     |
+| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                                  | Admin                | 2a    | live     |
+| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                | 2a    | live     |
+| POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                | 2a    | live     |
+| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                | 2a    | live     |
 | POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                | 2a    | planned  |
 
 ## Shapes
@@ -246,8 +246,10 @@ These endpoints serve the admin screens. They return records including archived 
 Every admin request is checked in this order. The first failing step answers:
 
 1. Guard: `unauthenticated` (401) or `forbidden` (403). The request body is never read before this step.
-2. Writes only: same-origin check. The `Origin` header must equal the origin of `APP_URL`. A missing, `null`,
-   malformed or different `Origin` returns `forbidden` (403).
+2. Writes only: same-origin check. The `Origin` header must equal the origin of `APP_URL` exactly, as a string (for
+   example `https://store.example`). A missing, `null`, malformed or different `Origin` returns `forbidden`
+   (403), and so does one that differs in case or carries a trailing slash, a path, userinfo or an explicit
+   default port such as `:443`.
 3. Path ids: a malformed UUID in the URL returns `not_found` (404). A `sizeId` or `templateId` that does not
    belong to the product `id` in the same URL also returns `not_found` (404).
 4. Writes only: check `Content-Type` before body size. The `Content-Type` media type must be
@@ -266,6 +268,9 @@ Every admin request is checked in this order. The first failing step answers:
 - `POST` returns HTTP 201 with the created resource. `PATCH` returns HTTP 200 with the updated resource.
   Every write response includes the new `updatedAt`, which the client sends back as `expectedUpdatedAt`.
 - A `PATCH` that changes nothing returns HTTP 200 with the current resource and an unchanged `updatedAt`.
+- An update records `{ "<field>": { "from": ..., "to": ... } }` for the changed fields and a create
+  records `{ "after": { ... } }`. An audit entry is limited to 16 KiB: if an entry would be too large,
+  every text longer than 200 bytes in it is recorded as `{ "length": n, "sha256": "..." }` instead.
 - Every write that changes data inserts an `admin_audit_log` row in the same database transaction. A
   `PATCH` that changes nothing writes no audit row.
 
@@ -292,8 +297,10 @@ Every admin request is checked in this order. The first failing step answers:
 | `categoryId`, `sizeId`            | UUID                                                                                                                            |
 | `active`                          | Boolean                                                                                                                         |
 
-"Text" means a string that contains no `<`, no `>` and no control characters (U+0000 to U+001F and U+007F).
-`description` may include `\n` (U+000A) line breaks; `\r` and all other control characters are still
+"Text" means a string that contains no `<`, no `>` and none of these characters: control characters
+(U+0000 to U+001F, U+007F and the C1 controls U+0080 to U+009F), the line and paragraph separators U+2028
+and U+2029, and the bidirectional override and isolate characters (U+202A to U+202E and U+2066 to U+2069).
+`description` may include `\n` (U+000A) line breaks; `\r` and every other refused character are still
 refused. All other text fields (`name`, `label`, `variantLabel`, `material` and size `attributes` values)
 stay single-line, so line breaks are refused there.
 
@@ -379,8 +386,8 @@ Category slugs are immutable. The four fixed categories are the only categories 
 - `PATCH /api/admin/products/[id]` accepts `categoryId`, `slug`, `name`, `description`, `productType`,
   `purchaseMode`, `sortOrder`, `active` and `imageKeys`, plus `expectedUpdatedAt`. It returns
   `AdminProductDetail`. `purchaseMode` may be changed only while the product has no active sizes; changing it
-  while the product has an active size returns HTTP 409 with `rule_violation`. `imageKeys` can only reorder
-  or remove keys already attached: a duplicate key returns `invalid_input` (400) and a key not already
+  while the product has an active size returns HTTP 409 with `rule_violation`. `imageKeys` has at most 10
+  entries (more returns `invalid_input`) and can only reorder or remove keys already attached: a duplicate key returns `invalid_input` (400) and a key not already
   attached returns `rule_violation` (409).
 - A duplicate product slug returns HTTP 409 with `slug_taken`.
 
@@ -404,12 +411,14 @@ Creating a size for a product whose `purchaseMode` is `"quote"` returns HTTP 409
 A `quote` product may still hold archived sizes.
 `PATCH /api/admin/products/[id]/sizes/[sizeId]` accepts the same fields, all optional, plus
 `expectedUpdatedAt`, and returns `AdminSize`. A duplicate label in the same product returns HTTP 409 with
-`label_taken`.
+`label_taken`. Restoring an archived size (`active` from `false` to `true`) of a `quote` product returns
+HTTP 409 with `rule_violation`.
 
 A PATCH that sends `attributes` replaces the whole map. Attributes have these rules:
 
 - At most 8 entries.
 - Names contain only lowercase letters, digits and underscore, and are 1 to 32 characters long.
+- The names `__proto__`, `constructor` and `prototype` are refused.
 - Values are text (see Field limits), 1 to 64 characters long.
 - Values are strings only, never prices or numbers that affect pricing.
 - Invalid attributes return HTTP 400 with error code `invalid_input`.

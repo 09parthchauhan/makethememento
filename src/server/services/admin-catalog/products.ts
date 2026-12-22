@@ -27,6 +27,8 @@ import type {
 } from "@/server/validators/catalog";
 
 import { AdminCatalogError } from "../admin-catalog-errors";
+import { toAdminSize } from "./sizes";
+import { toAdminTemplate } from "./templates";
 import {
   activationProblems,
   assertFresh,
@@ -111,37 +113,8 @@ async function loadDetail(
     active: product.active,
     imageKeys: product.imageKeys,
     images: product.imageKeys.map((key) => ({ key, url: imageUrl(key) })),
-    sizes: sizes.map((size) => ({
-      id: size.id,
-      label: size.label,
-      widthIn: size.widthIn,
-      heightIn: size.heightIn,
-      priceUsdCents: size.priceUsdCents,
-      currency: "USD" as const, // product_sizes_currency_check
-      attributes: size.attributes,
-      sortOrder: size.sortOrder,
-      active: size.active,
-      createdAt: size.createdAt.toISOString(),
-      updatedAt: size.updatedAt.toISOString(),
-    })),
-    templates: templates.map((template) => ({
-      id: template.id,
-      sizeId: template.productSizeId,
-      variantLabel: template.variantLabel,
-      templateImageKey: template.templateImageKey,
-      templateImageUrl: imageUrl(template.templateImageKey),
-      printArea:
-        template.printArea as AdminProductDetail["templates"][number]["printArea"],
-      bleedPx: template.bleedPx,
-      edgeMode:
-        template.edgeMode as AdminProductDetail["templates"][number]["edgeMode"],
-      thicknessMm: template.thicknessMm,
-      material: template.material,
-      sortOrder: template.sortOrder,
-      active: template.active,
-      createdAt: template.createdAt.toISOString(),
-      updatedAt: template.updatedAt.toISOString(),
-    })),
+    sizes: sizes.map(toAdminSize),
+    templates: templates.map(toAdminTemplate),
     createdAt: product.createdAt.toISOString(),
     updatedAt: product.updatedAt.toISOString(),
   };

@@ -2,7 +2,7 @@
 
 Branches: split into two PRs, from up-to-date `main` after the `docs/phase-2a-admin-contract` PR merges:
 PR 4a (`phase-2a-catalogue-admin-api`, commits 1–8) and PR 4b (`phase-2a-catalogue-admin-api-2`, commits
-9–14, after PR 4a merges). Status: APPROVED decisions below; build not started. A fresh build session must
+9–14, after PR 4a merges). Status: APPROVED decisions below; PR 4a (commits 1–8) merged; PR 4b (hardening, sizes, templates, route inventory and docs) built. Every Phase 2a admin endpoint is live except the deferred `POST /api/admin/categories` and the image upload (PR 5). A fresh build session must
 read, in order: root `AGENTS.md`, `docs/phase-2a-plan.md`, `docs/api-contract.md` (section "Phase 2a admin
 endpoints"), `docs/database-security.md`, then this file. If this file and the contract differ, the
 contract wins; stop and ask instead of guessing.
