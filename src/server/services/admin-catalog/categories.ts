@@ -40,6 +40,9 @@ function toAdminCategory(row: CategoryRow): AdminCategory {
 export async function listAdminCategories(
   auth: Auth,
 ): Promise<AdminCategory[]> {
+  if (auth.role !== "admin" && auth.role !== "staff") {
+    throw new ForbiddenError();
+  }
   const rows = await withDbActor(auth.actor, (tx) =>
     tx
       .select()
