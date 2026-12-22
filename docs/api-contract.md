@@ -411,7 +411,8 @@ Creating a size for a product whose `purchaseMode` is `"quote"` returns HTTP 409
 A `quote` product may still hold archived sizes.
 `PATCH /api/admin/products/[id]/sizes/[sizeId]` accepts the same fields, all optional, plus
 `expectedUpdatedAt`, and returns `AdminSize`. A duplicate label in the same product returns HTTP 409 with
-`label_taken`.
+`label_taken`. Restoring an archived size (`active` from `false` to `true`) of a `quote` product returns
+HTTP 409 with `rule_violation`.
 
 A PATCH that sends `attributes` replaces the whole map. Attributes have these rules:
 
