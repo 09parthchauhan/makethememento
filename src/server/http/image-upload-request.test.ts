@@ -17,8 +17,10 @@ function multipart(fields: Array<[string, string | Blob, string?]>) {
   return new Request(url, { method: "POST", body: form });
 }
 
-const file = (bytes: Uint8Array | string = "image-bytes", type = "image/png") =>
-  new Blob([bytes], { type });
+const file = (
+  bytes: Uint8Array<ArrayBuffer> | string = "image-bytes",
+  type = "image/png",
+) => new Blob([bytes], { type });
 
 async function status(request: Request) {
   const result = await readImageUpload(request);
