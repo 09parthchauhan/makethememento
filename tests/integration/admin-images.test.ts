@@ -1,9 +1,12 @@
 import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
 import sharp from "sharp";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { ForbiddenError } from "@/server/auth/errors";
 import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
+import * as schema from "@/server/db/schema";
 import {
   adminAuditLog,
   adminUsers,
@@ -15,6 +18,7 @@ import type * as AuditModule from "@/server/services/audit";
 import { createMemoryProductImageStore } from "../support/memory-product-image-store";
 import { jpegWithGps, pngImage, svgBytes } from "../support/synthetic-images";
 import { connectAsOwner, type TestTx } from "./db";
+import { requireTestDatabaseUrl } from "./database-url";
 import { FIXED_CATEGORIES, resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -33,7 +37,7 @@ vi.mock("@/server/storage/product-image-store", () => ({
 vi.mock("@/server/db/client", () => ({
   withDbActor: vi.fn(
     <T>(actor: DbActor, fn: (tx: TestTx) => Promise<T>): Promise<T> =>
-      db.transaction(async (tx) => {
+      (raceDb ?? db).transaction(async (tx) => {
         await tx.execute(sql`set local role mm_app`);
         await tx.execute(actorSettingsQuery(actor));
         return fn(tx);
@@ -55,6 +59,10 @@ const { writeAudit } = await import("@/server/services/audit");
 
 const { db, close } = connectAsOwner();
 afterAll(close);
+
+// connectAsOwner uses one connection, which would serialise two transactions.
+// The race test swaps in a pool with several connections.
+let raceDb: ReturnType<typeof drizzle<typeof schema>> | undefined;
 
 const [canvas] = FIXED_CATEGORIES;
 type Auth = Parameters<typeof uploadProductImage>[0];
@@ -213,6 +221,93 @@ describe("gallery upload", () => {
     const after = await productRow(product.id);
     expect(after?.active).toBe(true);
     expect(after?.imageKeys).toHaveLength(2);
+  });
+});
+
+describe("parallel uploads at the 10 image cap", () => {
+  test("two uploads at 9 images: one wins, one gets rule_violation and its object is deleted", async () => {
+    const product = await seedProduct();
+    const keys = Array.from({ length: 9 }, (_, i) =>
+      existingKey(product.id, i),
+    );
+    await db
+      .update(products)
+      .set({ imageKeys: keys })
+      .where(eq(products.id, product.id));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const pool = postgres(requireTestDatabaseUrl(), {
+      max: 4,
+      prepare: false,
+      onnotice: () => {},
+    });
+    raceDb = drizzle(pool, { schema });
+    let release: () => void = () => {};
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let holder: Promise<void> | undefined;
+    try {
+      // Holds the product row lock so both uploads pass the unlocked
+      // pre-check at 9 images and then queue on the locked re-check.
+      const locked = new Promise<void>((resolve) => {
+        holder = raceDb?.transaction(async (tx) => {
+          await tx
+            .select({ id: products.id })
+            .from(products)
+            .where(eq(products.id, product.id))
+            .for("update");
+          resolve();
+          await hold;
+        });
+      });
+      await locked;
+
+      const attempt = async () =>
+        uploadProductImage(
+          admin,
+          product.id,
+          { purpose: "gallery", bytes: await pngImage() },
+          deps(),
+        );
+      const both = Promise.allSettled([attempt(), attempt()]);
+
+      await vi.waitFor(
+        async () => {
+          expect(store.put).toHaveBeenCalledTimes(2);
+          const [row] = await db.execute<{ waiting: number }>(sql`
+            select count(*)::int as waiting from pg_stat_activity
+            where wait_event_type = 'Lock' and datname = current_database()`);
+          expect(row?.waiting).toBe(2);
+        },
+        { timeout: 20_000, interval: 50 },
+      );
+      release();
+      const results = await both;
+
+      const won = results.filter((r) => r.status === "fulfilled");
+      const lost = results.filter((r) => r.status === "rejected");
+      expect(won).toHaveLength(1);
+      expect(lost).toHaveLength(1);
+      expect((lost[0] as PromiseRejectedResult).reason).toMatchObject({
+        code: "rule_violation",
+      });
+
+      const after = (await productRow(product.id))?.imageKeys ?? [];
+      expect(after).toHaveLength(10);
+      expect(new Set(after).size).toBe(10);
+      const [winnerKey] = after.slice(9) as [string];
+      const putKeys = store.put.mock.calls.map(([key]) => key);
+      const loserKey = putKeys.find((key) => key !== winnerKey);
+      expect(putKeys).toHaveLength(2);
+      expect(loserKey).toBeDefined();
+      expect(store.remove).toHaveBeenCalledExactlyOnceWith(loserKey);
+      expect([...store.objects.keys()]).toEqual([winnerKey]);
+      expect(await audits()).toHaveLength(1);
+    } finally {
+      release();
+      await holder?.catch(() => {});
+      raceDb = undefined;
+      await pool.end();
+    }
   });
 });
 
