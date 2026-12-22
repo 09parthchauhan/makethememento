@@ -105,6 +105,20 @@ describe("adminSizeCreateSchema", () => {
       expect(create({ attributes })).toBe(false);
     });
 
+    test.each(["__proto__", "constructor", "prototype"])(
+      "rejects the reserved attribute name %s",
+      (name) => {
+        const attributes: unknown = JSON.parse(`{"${name}":"x"}`);
+        expect(create({ attributes })).toBe(false);
+        expect(patch({ attributes })).toBe(false);
+        expect(create({ attributes: { shape: "Circle" } })).toBe(true);
+      },
+    );
+
+    test("accepts a name that only contains a reserved word", () => {
+      expect(create({ attributes: { constructor_type: "x" } })).toBe(true);
+    });
+
     test("accepts a 32-character name and a 64-character value", () => {
       expect(create({ attributes: { ["a".repeat(32)]: "x".repeat(64) } })).toBe(
         true,
