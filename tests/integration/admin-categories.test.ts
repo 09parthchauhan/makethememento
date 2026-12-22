@@ -119,6 +119,13 @@ describe("listAdminCategories", () => {
   test("staff can list too", async () => {
     expect(await listAdminCategories(staff)).toHaveLength(4);
   });
+
+  test("any other role is refused at the service boundary", async () => {
+    const customer = { ...staff, role: "customer" } as unknown as typeof staff;
+    await expect(listAdminCategories(customer)).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+  });
 });
 
 describe("updateAdminCategory", () => {
