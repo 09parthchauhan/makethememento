@@ -5,6 +5,7 @@ import {
   adminProductDetailSchema,
   adminProductPatchSchema,
   adminProductsQuerySchema,
+  adminSizeSchema,
   productSummarySchema,
 } from "./catalog";
 
@@ -226,6 +227,39 @@ describe("adminProductPatchSchema", () => {
     ).toBe(false);
   });
 
+  test("accepts compareAtEnabled as the only changed field", () => {
+    expect(
+      accepts(adminProductPatchSchema, {
+        compareAtEnabled: true,
+        expectedUpdatedAt: stamp,
+      }),
+    ).toBe(true);
+    expect(
+      accepts(adminProductPatchSchema, {
+        compareAtEnabled: false,
+        expectedUpdatedAt: stamp,
+      }),
+    ).toBe(true);
+  });
+
+  test.each(["yes", 1, null, "true"])(
+    "rejects compareAtEnabled = %j",
+    (value) => {
+      expect(
+        accepts(adminProductPatchSchema, {
+          compareAtEnabled: value,
+          expectedUpdatedAt: stamp,
+        }),
+      ).toBe(false);
+    },
+  );
+
+  test("create never accepts compareAtEnabled: a new product starts switched off", () => {
+    expect(
+      accepts(adminProductCreateSchema, { ...base, compareAtEnabled: true }),
+    ).toBe(false);
+  });
+
   test("applies the same text rules as create", () => {
     expect(
       accepts(adminProductPatchSchema, {
@@ -296,6 +330,7 @@ describe("admin product output schemas", () => {
     activeSizeCount: 0,
     fromPriceUsdCents: null,
     currency: "USD",
+    compareAtEnabled: false,
     createdAt: stamp,
     updatedAt: stamp,
   };
@@ -310,6 +345,28 @@ describe("admin product output schemas", () => {
     expect(
       accepts(productSummarySchema, { ...summary, purchaseMode: undefined }),
     ).toBe(false);
+  });
+
+  test("ProductSummary always carries compareAtEnabled and no from-compare-at", () => {
+    expect(productSummarySchema.parse(summary).compareAtEnabled).toBe(false);
+    expect(
+      productSummarySchema.parse({ ...summary, compareAtEnabled: true })
+        .compareAtEnabled,
+    ).toBe(true);
+    expect(
+      accepts(productSummarySchema, {
+        ...summary,
+        compareAtEnabled: undefined,
+      }),
+    ).toBe(false);
+    expect(
+      Object.keys(
+        productSummarySchema.parse({
+          ...summary,
+          fromCompareAtUsdCents: 9800,
+        }),
+      ),
+    ).not.toContain("fromCompareAtUsdCents");
   });
 
   test("AdminProductDetail includes purchaseMode, keys, images, sizes and templates", () => {
@@ -332,9 +389,41 @@ describe("admin product output schemas", () => {
     expect(adminProductDetailSchema.parse(detail)).toMatchObject({
       purchaseMode: "quote",
       imageKeys: [keyA],
+      compareAtEnabled: false,
     });
     expect(
       accepts(adminProductDetailSchema, { ...detail, purchaseMode: undefined }),
+    ).toBe(false);
+    expect(
+      accepts(adminProductDetailSchema, {
+        ...detail,
+        compareAtEnabled: undefined,
+      }),
+    ).toBe(false);
+  });
+
+  test("AdminSize always carries compareAtPriceUsdCents, integer or null", () => {
+    const size = {
+      id: "22222222-2222-4222-8222-222222222222",
+      label: "12 x 16 in",
+      widthIn: 12,
+      heightIn: 16,
+      priceUsdCents: 4900,
+      compareAtPriceUsdCents: null,
+      currency: "USD",
+      attributes: {},
+      sortOrder: 0,
+      active: true,
+      createdAt: stamp,
+      updatedAt: stamp,
+    };
+    expect(adminSizeSchema.parse(size).compareAtPriceUsdCents).toBeNull();
+    expect(
+      adminSizeSchema.parse({ ...size, compareAtPriceUsdCents: 9800 })
+        .compareAtPriceUsdCents,
+    ).toBe(9800);
+    expect(
+      accepts(adminSizeSchema, { ...size, compareAtPriceUsdCents: undefined }),
     ).toBe(false);
   });
 });

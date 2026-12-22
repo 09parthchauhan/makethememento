@@ -750,6 +750,124 @@ describe("reads", () => {
   });
 });
 
+// Switching compare-at on is only allowed when every active size already has
+// a compare-at price. A later gap is refused at the size write (see
+// admin-sizes), never by silently switching the product back off.
+describe("compareAtEnabled", () => {
+  test("a new product starts switched off and reports the flag", async () => {
+    const created = await createAdminProduct(admin, newProduct);
+    expect(created.compareAtEnabled).toBe(false);
+    expect((await current(created.id)).compareAtEnabled).toBe(false);
+    expect((await audits())[0]?.changes).toMatchObject({
+      after: { compareAtEnabled: false },
+    });
+  });
+
+  test("switching on is allowed when every active size has a compare-at price", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await seedSize(product.id, { compareAtPriceUsdCents: 12000 });
+    // An archived size without one does not block it.
+    await seedSize(product.id, { active: false });
+    const result = await patch(product.id, { compareAtEnabled: true });
+    expect(result.compareAtEnabled).toBe(true);
+    const rows = await audits();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      action: "product.update",
+      changes: { compareAtEnabled: { from: false, to: true } },
+    });
+  });
+
+  test("switching on with no sizes at all is allowed", async () => {
+    const product = await seedProduct();
+    expect(
+      (await patch(product.id, { compareAtEnabled: true })).compareAtEnabled,
+    ).toBe(true);
+  });
+
+  test("switching on is a rule_violation when an active size has none", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await seedSize(product.id);
+    await expectCode(
+      patch(product.id, { compareAtEnabled: true }),
+      "rule_violation",
+    );
+    expect((await current(product.id)).compareAtEnabled).toBe(false);
+    expect(await audits()).toHaveLength(0);
+  });
+
+  test("switching off is always allowed and audited", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await patch(product.id, { compareAtEnabled: true });
+    const off = await patch(product.id, { compareAtEnabled: false });
+    expect(off.compareAtEnabled).toBe(false);
+    expect((await audits()).map((r) => r.changes)).toEqual([
+      { compareAtEnabled: { from: false, to: true } },
+      { compareAtEnabled: { from: true, to: false } },
+    ]);
+  });
+
+  test("an unrelated edit while switched on with a gap is not blocked by the toggle rule", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await patch(product.id, { compareAtEnabled: true });
+    await db.insert(productSizes).values({
+      productId: product.id,
+      label: "Sneaked in",
+      widthIn: 1,
+      heightIn: 1,
+      priceUsdCents: 1000,
+    });
+    const renamed = await patch(product.id, { name: "Renamed" });
+    expect(renamed).toMatchObject({
+      name: "Renamed",
+      compareAtEnabled: true,
+    });
+  });
+
+  test("the detail and the summary both report the flag", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await patch(product.id, { compareAtEnabled: true });
+    expect((await getAdminProduct(staff, product.id)).compareAtEnabled).toBe(
+      true,
+    );
+    const summaries = await listAdminProducts(staff, { status: "all" });
+    expect(summaries.map((p) => p.compareAtEnabled)).toEqual([true]);
+    expect(Object.keys(summaries[0] ?? {})).not.toContain(
+      "fromCompareAtUsdCents",
+    );
+  });
+
+  test("the detail's sizes carry their compare-at price", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await seedSize(product.id);
+    const detail = await getAdminProduct(admin, product.id);
+    expect(detail.sizes.map((s) => s.compareAtPriceUsdCents).sort()).toEqual([
+      9800,
+      null,
+    ]);
+  });
+
+  test("staff are refused and nothing changes", async () => {
+    const product = await seedProduct();
+    const before = await current(product.id);
+    await expect(
+      updateAdminProduct(
+        staff,
+        product.id,
+        { compareAtEnabled: true },
+        iso(before.updatedAt),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(await current(product.id)).toEqual(before);
+  });
+});
+
 describe("locking: product activation and category archiving cannot race", () => {
   const gate = () => {
     let release: () => void = () => {};

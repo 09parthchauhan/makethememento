@@ -12,6 +12,7 @@ import {
   publicProductDetailSchema,
   publicProductSchema,
   publicProductsResponseSchema,
+  publicSizeSchema,
   searchParamsToObject,
 } from "./catalog";
 
@@ -526,5 +527,91 @@ describe("purchase mode", () => {
         products: [summary({ purchaseMode: "quote", fromPriceUsdCents: null })],
       }).products,
     ).toEqual([summary({ purchaseMode: "quote", fromPriceUsdCents: null })]);
+  });
+});
+
+// Public compare-at fields are absent, never null: a storefront that sees the
+// key at all may show the crossed-out price.
+describe("public compare-at fields", () => {
+  const size = (over: Record<string, unknown>) => ({
+    ...leakySize(),
+    ...over,
+  });
+  const summary = (over: Record<string, unknown>) => ({
+    slug: "a",
+    name: "A",
+    purchaseMode: "buy",
+    imageUrl: null,
+    fromPriceUsdCents: 4900,
+    currency: "USD",
+    ...over,
+  });
+
+  test("a size may omit both fields", () => {
+    const parsed = publicSizeSchema.parse(size({}));
+    expect(Object.keys(parsed)).not.toContain("compareAtUsdCents");
+    expect(Object.keys(parsed)).not.toContain("discountPercent");
+  });
+
+  test("a size may carry both fields together", () => {
+    expect(
+      publicSizeSchema.parse(
+        size({ compareAtUsdCents: 9800, discountPercent: 50 }),
+      ),
+    ).toMatchObject({ compareAtUsdCents: 9800, discountPercent: 50 });
+  });
+
+  test.each([
+    ["null instead of absent", { compareAtUsdCents: null }],
+    ["only the compare-at", { compareAtUsdCents: 9800 }],
+    ["only the discount", { discountPercent: 50 }],
+    [
+      "a compare-at equal to the price",
+      { compareAtUsdCents: 4900, discountPercent: 0 },
+    ],
+    [
+      "a compare-at below the price",
+      { compareAtUsdCents: 4800, discountPercent: 0 },
+    ],
+    [
+      "a discount that does not match",
+      { compareAtUsdCents: 9800, discountPercent: 70 },
+    ],
+    ["a discount of 100", { compareAtUsdCents: 9800, discountPercent: 100 }],
+  ])("a size with %s is rejected", (_label, over) => {
+    expect(publicSizeSchema.safeParse(size(over)).success).toBe(false);
+  });
+
+  test("a summary may omit or carry both from-fields", () => {
+    const bare = publicProductSummarySchema.parse(summary({}));
+    expect(Object.keys(bare)).not.toContain("fromCompareAtUsdCents");
+    expect(
+      publicProductSummarySchema.parse(
+        summary({ fromCompareAtUsdCents: 9800, fromDiscountPercent: 50 }),
+      ),
+    ).toMatchObject({ fromCompareAtUsdCents: 9800, fromDiscountPercent: 50 });
+  });
+
+  test.each([
+    ["only the compare-at", { fromCompareAtUsdCents: 9800 }],
+    ["only the discount", { fromDiscountPercent: 50 }],
+    ["a null compare-at", { fromCompareAtUsdCents: null }],
+    [
+      "a compare-at at or below the price",
+      { fromCompareAtUsdCents: 4900, fromDiscountPercent: 0 },
+    ],
+    [
+      "compare-at fields on a quote product",
+      {
+        purchaseMode: "quote",
+        fromPriceUsdCents: null,
+        fromCompareAtUsdCents: 9800,
+        fromDiscountPercent: 50,
+      },
+    ],
+  ])("a summary with %s is rejected", (_label, over) => {
+    expect(publicProductSummarySchema.safeParse(summary(over)).success).toBe(
+      false,
+    );
   });
 });

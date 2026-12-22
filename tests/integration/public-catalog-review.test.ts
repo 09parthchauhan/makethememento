@@ -423,6 +423,219 @@ describe("GET /api/categories lowest price from SQL", () => {
   }, 60_000);
 });
 
+// A disabled product keeps its stored compare-at prices in the database but
+// must expose nothing publicly, and the fields are absent rather than null.
+describe("compare-at price", () => {
+  let productId: string;
+
+  beforeEach(async () => {
+    await resetData(db);
+    const [row] = await db
+      .insert(products)
+      .values({
+        categoryId: fixedCategory("canvas-wall-art"),
+        slug: "deal-canvas",
+        name: "Deal canvas",
+        description: "Synthetic",
+        productType: "canvas",
+        imageKeys: ["products/deal/1.webp"],
+      })
+      .returning();
+    productId = row?.id ?? "";
+    await db.insert(productSizes).values([
+      {
+        productId,
+        label: "Small",
+        widthIn: 10,
+        heightIn: 10,
+        priceUsdCents: 4900,
+        compareAtPriceUsdCents: 9800,
+        sortOrder: 0,
+      },
+      {
+        productId,
+        label: "Large",
+        widthIn: 20,
+        heightIn: 20,
+        priceUsdCents: 8700,
+        compareAtPriceUsdCents: 10000,
+        sortOrder: 1,
+      },
+    ]);
+  });
+
+  const enable = () =>
+    db
+      .update(products)
+      .set({ compareAtEnabled: true })
+      .where(eq(products.id, productId));
+
+  type DealSize = {
+    label: string;
+    priceUsdCents: number;
+    compareAtUsdCents?: number;
+    discountPercent?: number;
+  };
+  const sizesOf = async (path: string) => {
+    const { status, body } = await get(path);
+    expect(status).toBe(200);
+    const list = (body as { products?: { sizes: DealSize[] }[] }).products;
+    const sizes = list
+      ? (list[0]?.sizes ?? [])
+      : (body as { sizes: DealSize[] }).sizes;
+    return sizes;
+  };
+
+  const paths = [
+    "/api/products?category=canvas-wall-art",
+    "/api/products/deal-canvas",
+  ];
+
+  test.each(paths)("%s shows both fields when it is switched on", async (p) => {
+    await enable();
+    expect(await sizesOf(p)).toEqual([
+      {
+        id: expect.any(String),
+        label: "Small",
+        attributes: {},
+        widthIn: 10,
+        heightIn: 10,
+        priceUsdCents: 4900,
+        compareAtUsdCents: 9800,
+        discountPercent: 50,
+        currency: "USD",
+      },
+      {
+        id: expect.any(String),
+        label: "Large",
+        attributes: {},
+        widthIn: 20,
+        heightIn: 20,
+        priceUsdCents: 8700,
+        compareAtUsdCents: 10000,
+        discountPercent: 13,
+        currency: "USD",
+      },
+    ]);
+  });
+
+  test.each(paths)(
+    "%s exposes nothing while it is switched off, though the prices are stored",
+    async (p) => {
+      const sizes = await sizesOf(p);
+      expect(sizes.map((s) => s.priceUsdCents)).toEqual([4900, 8700]);
+      for (const size of sizes) {
+        expect(Object.keys(size)).not.toContain("compareAtUsdCents");
+        expect(Object.keys(size)).not.toContain("discountPercent");
+      }
+      const stored = await db
+        .select()
+        .from(productSizes)
+        .where(eq(productSizes.productId, productId));
+      expect(stored.map((s) => s.compareAtPriceUsdCents).sort()).toEqual([
+        10000, 9800,
+      ]);
+    },
+  );
+
+  test.each(paths)("%s never mentions compare-at when off", async (p) => {
+    const { body } = await get(p);
+    expect(JSON.stringify(body)).not.toContain("compareAt");
+    expect(JSON.stringify(body)).not.toContain("discountPercent");
+  });
+
+  test("a size without a compare-at price shows nothing, even when switched on", async () => {
+    await enable();
+    await db
+      .update(productSizes)
+      .set({ compareAtPriceUsdCents: null })
+      .where(eq(productSizes.label, "Large"));
+    const sizes = await sizesOf("/api/products/deal-canvas");
+    expect(sizes.map((s) => "compareAtUsdCents" in s)).toEqual([true, false]);
+  });
+
+  test("GET /api/categories carries the cheapest size's compare-at and discount", async () => {
+    await enable();
+    const { status, body, statements } =
+      await countStatements("/api/categories");
+    expect(status).toBe(200);
+    expect(statements).toBeLessThanOrEqual(6);
+    const canvas = (body as CategoryBody).categories.find(
+      (c) => c.slug === "canvas-wall-art",
+    );
+    expect(canvas?.products[0]).toEqual({
+      slug: "deal-canvas",
+      name: "Deal canvas",
+      purchaseMode: "buy",
+      imageUrl: publicUrl("products/deal/1.webp"),
+      fromPriceUsdCents: 4900,
+      fromCompareAtUsdCents: 9800,
+      fromDiscountPercent: 50,
+      currency: "USD",
+    });
+  });
+
+  test("GET /api/categories exposes nothing while it is switched off", async () => {
+    const { body, statements } = await countStatements("/api/categories");
+    expect(statements).toBeLessThanOrEqual(6);
+    expect(JSON.stringify(body)).not.toContain("compareAt");
+    const canvas = (body as CategoryBody).categories.find(
+      (c) => c.slug === "canvas-wall-art",
+    );
+    expect(canvas?.products[0]).toMatchObject({ fromPriceUsdCents: 4900 });
+  });
+
+  test("the from-block follows the cheapest size, not the one with the biggest discount", async () => {
+    await enable();
+    // The dearer size has the larger reference price; the block must still
+    // describe the cheapest size.
+    await db
+      .update(productSizes)
+      .set({ compareAtPriceUsdCents: 100_000 })
+      .where(eq(productSizes.label, "Large"));
+    const { body } = await get("/api/categories");
+    const canvas = (body as CategoryBody).categories.find(
+      (c) => c.slug === "canvas-wall-art",
+    );
+    expect(canvas?.products[0]).toMatchObject({
+      fromPriceUsdCents: 4900,
+      fromCompareAtUsdCents: 9800,
+      fromDiscountPercent: 50,
+    });
+  });
+
+  test("the from-block is absent when only the cheapest size lacks a compare-at", async () => {
+    await enable();
+    await db
+      .update(productSizes)
+      .set({ compareAtPriceUsdCents: null })
+      .where(eq(productSizes.label, "Small"));
+    const { body } = await get("/api/categories");
+    expect(JSON.stringify(body)).not.toContain("compareAt");
+  });
+
+  test("an archived cheaper size never decides the from-block", async () => {
+    await enable();
+    await db.insert(productSizes).values({
+      productId,
+      label: "Archived cheap",
+      widthIn: 5,
+      heightIn: 5,
+      priceUsdCents: 100,
+      compareAtPriceUsdCents: 200,
+      active: false,
+    });
+    const { body } = await get("/api/categories");
+    const canvas = (body as CategoryBody).categories.find(
+      (c) => c.slug === "canvas-wall-art",
+    );
+    expect(canvas?.products[0]).toMatchObject({
+      fromPriceUsdCents: 4900,
+      fromCompareAtUsdCents: 9800,
+    });
+  });
+});
+
 describe("slugs and query values", () => {
   beforeEach(async () => {
     await resetData(db);

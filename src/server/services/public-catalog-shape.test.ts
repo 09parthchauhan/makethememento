@@ -38,6 +38,7 @@ const product = (over: Partial<ProductRow> = {}): ProductRow => ({
   imageKeys: [],
   active: true,
   sortOrder: 0,
+  compareAtEnabled: false,
   ...over,
 });
 
@@ -48,6 +49,7 @@ const size = (over: Partial<SizeRow> = {}): SizeRow => ({
   widthIn: 12,
   heightIn: 16,
   priceUsdCents: 4900,
+  compareAtPriceUsdCents: null,
   currency: "USD",
   attributes: {},
   active: true,
@@ -474,9 +476,14 @@ describe("buildPublicProducts", () => {
   });
 });
 
-const price = (productId: string, cents: number): PriceRow => ({
+const price = (
+  productId: string,
+  cents: number,
+  compareAtCents: number | null = null,
+): PriceRow => ({
   productId,
   fromPriceUsdCents: cents,
+  fromCompareAtUsdCents: compareAtCents,
 });
 
 describe("buildPublicCategories", () => {
@@ -682,5 +689,165 @@ describe("buildPublicCategories", () => {
       fromPriceUsdCents: 1500,
     });
     expect(categories[2]?.products).toEqual([]);
+  });
+});
+
+// The customer pays priceUsdCents. compareAtUsdCents is a crossed-out
+// reference price, shown only when the admin switched it on for the product
+// AND the size has one. discountPercent is always calculated, never stored.
+describe("compare-at price", () => {
+  const enabled = (over: Partial<ProductRow> = {}) =>
+    product({ compareAtEnabled: true, ...over });
+
+  test("shows the compare-at price and the discount on an enabled product", () => {
+    const [p] = build({
+      products: [enabled()],
+      sizes: [size({ priceUsdCents: 4900, compareAtPriceUsdCents: 9800 })],
+    });
+    expect(p?.sizes[0]).toMatchObject({
+      priceUsdCents: 4900,
+      compareAtUsdCents: 9800,
+      discountPercent: 50,
+    });
+  });
+
+  test.each<[number, number, number]>([
+    [10000, 6600, 34],
+    [10000, 8700, 13],
+    [10000, 3333, 66],
+    [10000, 5000, 50],
+    [1_000_000, 999_999, 0],
+    [1_000_000, 1, 99],
+    [3, 2, 33],
+  ])(
+    "a compare-at of %i and a price of %i give %i percent",
+    (compareAtPriceUsdCents, priceUsdCents, discountPercent) => {
+      const [p] = build({
+        products: [enabled()],
+        sizes: [size({ priceUsdCents, compareAtPriceUsdCents })],
+      });
+      expect(p?.sizes[0]?.discountPercent).toBe(discountPercent);
+    },
+  );
+
+  test.each<[string, boolean, number | null]>([
+    ["the product has it switched off", false, 9800],
+    ["the size has no compare-at price", true, null],
+    ["both", false, null],
+  ])(
+    "leaves both fields absent, not null, when %s",
+    (_label, compareAtEnabled, compareAtPriceUsdCents) => {
+      const [p] = build({
+        products: [product({ compareAtEnabled })],
+        sizes: [size({ compareAtPriceUsdCents })],
+      });
+      const [first] = p?.sizes ?? [];
+      expect(first).toBeDefined();
+      expect(Object.keys(first ?? {})).not.toContain("compareAtUsdCents");
+      expect(Object.keys(first ?? {})).not.toContain("discountPercent");
+      expect(JSON.stringify(p)).not.toContain("compareAt");
+      expect(JSON.stringify(p)).not.toContain("discountPercent");
+    },
+  );
+
+  test("never exposes compareAtEnabled itself", () => {
+    const [p] = build({
+      products: [enabled()],
+      sizes: [size({ compareAtPriceUsdCents: 9800 })],
+    });
+    expect(JSON.stringify(p)).not.toContain("compareAtEnabled");
+  });
+
+  test("decides per size, so one size may show it and another may not", () => {
+    const [p] = build({
+      products: [enabled()],
+      sizes: [
+        size({ id: ids(100), label: "A", compareAtPriceUsdCents: 9800 }),
+        size({ id: ids(101), label: "B", compareAtPriceUsdCents: null }),
+      ],
+    });
+    expect(p?.sizes.map((s) => "compareAtUsdCents" in s)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  test("skips a product whose compare-at is not above its price", () => {
+    const onInvalidProduct = vi.fn();
+    const rows = {
+      categories: [category()],
+      products: [
+        enabled(),
+        enabled({ id: ids(11), slug: "good", sortOrder: 1 }),
+      ],
+      sizes: [
+        size({ priceUsdCents: 4900, compareAtPriceUsdCents: 4900 }),
+        size({
+          id: ids(150),
+          productId: ids(11),
+          label: "g",
+          compareAtPriceUsdCents: 9800,
+        }),
+      ],
+      templates: [],
+    };
+    const products = buildPublicProducts(rows, imageUrl, { onInvalidProduct });
+    expect(products.map((p) => p.slug)).toEqual(["good"]);
+    expect(onInvalidProduct).toHaveBeenCalledExactlyOnceWith(ids(10));
+  });
+
+  describe("the category summary from-price block", () => {
+    const summary = (
+      compareAtEnabled: boolean,
+      fromCompareAtUsdCents: number | null,
+    ) =>
+      buildPublicCategories(
+        {
+          categories: [category()],
+          products: [product({ compareAtEnabled })],
+          prices: [price(ids(10), 4900, fromCompareAtUsdCents)],
+        },
+        imageUrl,
+      )[0]?.products[0];
+
+    test("carries the compare-at and discount of the lowest-priced size", () => {
+      expect(summary(true, 9800)).toEqual({
+        slug: "sample-canvas",
+        name: "Sample canvas",
+        purchaseMode: "buy",
+        imageUrl: null,
+        fromPriceUsdCents: 4900,
+        fromCompareAtUsdCents: 9800,
+        fromDiscountPercent: 50,
+        currency: "USD",
+      });
+    });
+
+    test.each<[string, boolean, number | null]>([
+      ["it is switched off", false, 9800],
+      ["the cheapest size has no compare-at", true, null],
+    ])("leaves both fields absent when %s", (_label, on, compareAt) => {
+      expect(Object.keys(summary(on, compareAt) ?? {}).sort()).toEqual([
+        "currency",
+        "fromPriceUsdCents",
+        "imageUrl",
+        "name",
+        "purchaseMode",
+        "slug",
+      ]);
+    });
+
+    test("a quote product never carries compare-at fields", () => {
+      const [first] = buildPublicCategories(
+        {
+          categories: [category()],
+          products: [enabled({ purchaseMode: "quote" })],
+          prices: [price(ids(10), 4900, 9800)],
+        },
+        imageUrl,
+      );
+      expect(first?.products[0]).toMatchObject({ fromPriceUsdCents: null });
+      expect(JSON.stringify(first)).not.toContain("compareAt");
+    });
   });
 });

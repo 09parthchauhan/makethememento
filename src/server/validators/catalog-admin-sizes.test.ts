@@ -165,3 +165,42 @@ describe("adminSizePatchSchema", () => {
     }
   });
 });
+
+// The optional reference price. The schema only checks the value itself;
+// whether it is above the size's price is decided by the service and the
+// database check constraint, because a PATCH may change either side.
+describe("compareAtPriceUsdCents", () => {
+  test("is optional on create and may be an integer or null", () => {
+    expect(create({})).toBe(true);
+    expect(create({ compareAtPriceUsdCents: 9800 })).toBe(true);
+    expect(create({ compareAtPriceUsdCents: null })).toBe(true);
+  });
+
+  test("is optional on patch and may be an integer or null", () => {
+    expect(patch({ compareAtPriceUsdCents: 9800 })).toBe(true);
+    expect(patch({ compareAtPriceUsdCents: null })).toBe(true);
+  });
+
+  test.each([2, 1_000_000])("accepts %i cents", (value) => {
+    expect(create({ compareAtPriceUsdCents: value })).toBe(true);
+    expect(patch({ compareAtPriceUsdCents: value })).toBe(true);
+  });
+
+  test.each([0, -1, 1_000_001, 12.5, "9800", true, []])(
+    "rejects %j",
+    (value) => {
+      expect(create({ compareAtPriceUsdCents: value })).toBe(false);
+      expect(patch({ compareAtPriceUsdCents: value })).toBe(false);
+    },
+  );
+
+  test("counts as the one field a patch needs besides expectedUpdatedAt", () => {
+    expect(patch({ compareAtPriceUsdCents: null })).toBe(true);
+  });
+
+  test("rejects the public field names", () => {
+    expect(create({ compareAtUsdCents: 9800 })).toBe(false);
+    expect(create({ discountPercent: 50 })).toBe(false);
+    expect(create({ compareAtEnabled: true })).toBe(false);
+  });
+});
