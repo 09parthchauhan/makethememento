@@ -32,6 +32,7 @@ const detail = {
   category: { id: categoryId, slug: "canvas-wall-art", name: "Canvas" },
   sortOrder: 0,
   active: false,
+  compareAtEnabled: false,
   imageKeys: [galleryKey],
   images: [{ key: galleryKey, url: `https://storage.invalid/${galleryKey}` }],
   sizes: [],

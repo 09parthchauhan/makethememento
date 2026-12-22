@@ -47,6 +47,7 @@ const rows: CatalogRows & CategorySummaryRows = {
       imageKeys: ["products/a.webp"],
       active: true,
       sortOrder: 0,
+      compareAtEnabled: false,
     },
   ],
   sizes: [
@@ -57,6 +58,7 @@ const rows: CatalogRows & CategorySummaryRows = {
       widthIn: 12,
       heightIn: 16,
       priceUsdCents: 4900,
+      compareAtPriceUsdCents: null,
       currency: "USD",
       attributes: {},
       active: true,
@@ -64,7 +66,13 @@ const rows: CatalogRows & CategorySummaryRows = {
     },
   ],
   templates: [],
-  prices: [{ productId: ids(10), fromPriceUsdCents: 4900 }],
+  prices: [
+    {
+      productId: ids(10),
+      fromPriceUsdCents: 4900,
+      fromCompareAtUsdCents: null,
+    },
+  ],
 };
 
 const productImageUrl = vi.fn(

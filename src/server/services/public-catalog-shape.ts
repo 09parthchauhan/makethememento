@@ -1,4 +1,5 @@
 import {
+  discountPercent,
   publicCategorySchema,
   type PurchaseMode,
   publicProductDetailSchema,
@@ -34,6 +35,7 @@ export type ProductRow = {
   imageKeys: string[];
   active: boolean;
   sortOrder: number;
+  compareAtEnabled: boolean;
 };
 
 export type SizeRow = {
@@ -43,6 +45,7 @@ export type SizeRow = {
   widthIn: number;
   heightIn: number;
   priceUsdCents: number;
+  compareAtPriceUsdCents: number | null;
   currency: string;
   attributes: unknown;
   active: boolean;
@@ -64,10 +67,14 @@ export type TemplateRow = {
   sortOrder: number;
 };
 
-/** Lowest active size price of one product, computed by the database. */
+/**
+ * Lowest active size price of one product, picked by the database, with that
+ * same size's compare-at price (null when it has none).
+ */
 export type PriceRow = {
   productId: string;
   fromPriceUsdCents: number;
+  fromCompareAtUsdCents: number | null;
 };
 
 export type CatalogRows = {
@@ -91,6 +98,24 @@ export type CategorySummaryRows = {
 export type BuildOptions = {
   onInvalidProduct?: (productId: string) => void;
 };
+
+/**
+ * The crossed-out price and its calculated discount, or no keys at all. The
+ * fields are absent rather than null, and appear only when the product has
+ * the feature switched on AND the size itself has a reference price, so a
+ * switched-off product can never leak its stored compare-at prices.
+ */
+function compareAtOf(
+  show: boolean,
+  priceUsdCents: number,
+  compareAtUsdCents: number | null,
+) {
+  if (!show || compareAtUsdCents === null) return {};
+  return {
+    compareAtUsdCents,
+    discountPercent: discountPercent(priceUsdCents, compareAtUsdCents),
+  };
+}
 
 type Ordered = { sortOrder: number; id: string };
 
@@ -205,6 +230,11 @@ export function buildPublicProducts(
           widthIn: size.widthIn,
           heightIn: size.heightIn,
           priceUsdCents: size.priceUsdCents,
+          ...compareAtOf(
+            product.compareAtEnabled,
+            size.priceUsdCents,
+            size.compareAtPriceUsdCents,
+          ),
           currency: size.currency,
         })),
         variants: productTemplates.map((template) => ({
@@ -242,23 +272,37 @@ export function buildPublicCategories(
   imageUrl: (key: string) => string,
   options: BuildOptions = {},
 ): PublicCategory[] {
-  const prices = new Map(
-    rows.prices.map((row) => [row.productId, row.fromPriceUsdCents]),
-  );
+  const prices = new Map(rows.prices.map((row) => [row.productId, row]));
   const summaries = buildEach(
     visibleProducts(rows.categories, rows.products),
     ({ product }) => product.id,
     ({ product, category }) => {
-      const fromPrice =
+      const price =
         product.purchaseMode === "quote" ? null : prices.get(product.id);
-      if (fromPrice === undefined) return null;
+      if (price === undefined) return null;
+      const fromPrice = price === null ? null : price.fromPriceUsdCents;
       const [firstKey] = product.imageKeys;
+      // The block describes the same size that sets the from-price.
+      const compareAt =
+        price === null
+          ? {}
+          : compareAtOf(
+              product.compareAtEnabled,
+              price.fromPriceUsdCents,
+              price.fromCompareAtUsdCents,
+            );
       const summary: PublicProductSummary = publicProductSummarySchema.parse({
         slug: product.slug,
         name: product.name,
         purchaseMode: product.purchaseMode,
         imageUrl: firstKey === undefined ? null : imageUrl(firstKey),
         fromPriceUsdCents: fromPrice,
+        ...("compareAtUsdCents" in compareAt
+          ? {
+              fromCompareAtUsdCents: compareAt.compareAtUsdCents,
+              fromDiscountPercent: compareAt.discountPercent,
+            }
+          : {}),
         currency: "USD",
       });
       return { categoryId: category.id, summary };

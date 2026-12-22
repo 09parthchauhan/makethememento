@@ -33,6 +33,7 @@ export function toAdminSize(row: SizeRow): AdminSize {
     widthIn: row.widthIn,
     heightIn: row.heightIn,
     priceUsdCents: row.priceUsdCents,
+    compareAtPriceUsdCents: row.compareAtPriceUsdCents,
     currency: "USD", // product_sizes_currency_check
     attributes: row.attributes,
     sortOrder: row.sortOrder,
@@ -47,10 +48,41 @@ const auditedFields = (row: SizeRow) => ({
   widthIn: row.widthIn,
   heightIn: row.heightIn,
   priceUsdCents: row.priceUsdCents,
+  compareAtPriceUsdCents: row.compareAtPriceUsdCents,
   attributes: row.attributes,
   sortOrder: row.sortOrder,
   active: row.active,
 });
+
+/**
+ * The two compare-at rules for the state a size write leaves behind. The
+ * reference price must stay above the price the customer pays, whichever
+ * side the write moved; and while the product shows compare-at prices, every
+ * active size needs one, so a create, a price edit, a removal or a restore
+ * that would leave a gap is refused instead of switching the product off.
+ */
+function assertCompareAt(
+  size: {
+    priceUsdCents: number;
+    compareAtPriceUsdCents: number | null;
+    active: boolean;
+  },
+  product: { compareAtEnabled: boolean },
+): void {
+  if (
+    size.compareAtPriceUsdCents !== null &&
+    size.compareAtPriceUsdCents <= size.priceUsdCents
+  ) {
+    throw new AdminCatalogError("invalid_input");
+  }
+  if (
+    product.compareAtEnabled &&
+    size.active &&
+    size.compareAtPriceUsdCents === null
+  ) {
+    throw new AdminCatalogError("rule_violation");
+  }
+}
 
 /**
  * Creates a size for a buy product. The parent product row is locked first
@@ -64,7 +96,10 @@ export async function createAdminSize(
   if (auth.role !== "admin") throw new ForbiddenError();
   return withDbActor(auth.actor, async (tx) => {
     const [product] = await tx
-      .select({ purchaseMode: products.purchaseMode })
+      .select({
+        purchaseMode: products.purchaseMode,
+        compareAtEnabled: products.compareAtEnabled,
+      })
       .from(products)
       .where(eq(products.id, productId))
       .for("update");
@@ -72,6 +107,14 @@ export async function createAdminSize(
     if (product.purchaseMode === "quote") {
       throw new AdminCatalogError("rule_violation");
     }
+    assertCompareAt(
+      {
+        priceUsdCents: input.priceUsdCents,
+        compareAtPriceUsdCents: input.compareAtPriceUsdCents ?? null,
+        active: input.active ?? true,
+      },
+      product,
+    );
 
     let created: SizeRow | undefined;
     try {
@@ -83,6 +126,7 @@ export async function createAdminSize(
           widthIn: input.widthIn,
           heightIn: input.heightIn,
           priceUsdCents: input.priceUsdCents,
+          compareAtPriceUsdCents: input.compareAtPriceUsdCents ?? null,
           attributes: input.attributes ?? {},
           sortOrder: input.sortOrder ?? 0,
           active: input.active ?? true,
@@ -118,7 +162,11 @@ export async function updateAdminSize(
   if (auth.role !== "admin") throw new ForbiddenError();
   return withDbActor(auth.actor, async (tx) => {
     const [product] = await tx
-      .select({ active: products.active, purchaseMode: products.purchaseMode })
+      .select({
+        active: products.active,
+        purchaseMode: products.purchaseMode,
+        compareAtEnabled: products.compareAtEnabled,
+      })
       .from(products)
       .where(eq(products.id, productId))
       .for("update");
@@ -138,6 +186,7 @@ export async function updateAdminSize(
     const diff = auditChanges(beforeFields, afterFields);
     if (Object.keys(diff).length === 0) return toAdminSize(before);
 
+    assertCompareAt(afterFields, product);
     if (
       !before.active &&
       afterFields.active &&
