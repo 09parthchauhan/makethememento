@@ -35,12 +35,32 @@ describe("isSameOrigin", () => {
     ["the string null", "null"],
     ["garbage", "not a url"],
     ["an empty value", ""],
+    ["a different case", "HTTPS://STORE.INVALID"],
+    ["an upper-case host", "https://Store.invalid"],
+    ["a trailing slash", "https://store.invalid/"],
+    ["an explicit default port", "https://store.invalid:443"],
+    ["userinfo", "https://user:pw@store.invalid"],
+    ["a path", "https://store.invalid/shop"],
   ])("refuses %s", (_label, origin) => {
     expect(isSameOrigin(requestWith(origin), APP_URL)).toBe(false);
   });
 
   test("refuses a missing Origin header", () => {
     expect(isSameOrigin(requestWith(), APP_URL)).toBe(false);
+  });
+
+  test("compares against the origin of an APP_URL with an explicit default port", () => {
+    const appUrl = "https://store.invalid:443/shop";
+    expect(isSameOrigin(requestWith("https://store.invalid"), appUrl)).toBe(
+      true,
+    );
+    expect(isSameOrigin(requestWith("https://store.invalid:443"), appUrl)).toBe(
+      false,
+    );
+  });
+
+  test("refuses the string null even when APP_URL has an opaque origin", () => {
+    expect(isSameOrigin(requestWith("null"), "data:text/plain,x")).toBe(false);
   });
 
   test("refuses everything when APP_URL itself is malformed", () => {
