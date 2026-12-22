@@ -85,5 +85,5 @@ export async function readJsonBody<S extends z.ZodType>(
 export function parseId(value: string): string {
   const parsed = z.uuid().safeParse(value);
   if (!parsed.success) throw new AdminCatalogError("not_found");
-  return parsed.data;
+  return parsed.data.toLowerCase();
 }
