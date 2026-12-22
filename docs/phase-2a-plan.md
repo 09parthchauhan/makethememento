@@ -1,7 +1,8 @@
 # Phase 2a plan: catalogue, admin products and audit log
 
-Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; only PR 5 (images)
-remains in Phase 2a.
+Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; PR 5 (images) is built
+(`phase-2a-product-images`). Upload limits and shapes follow `docs/api-contract.md` (8 MB file, 8.5 MB request,
+product-images stays public read with server-only writes).
 
 APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
 together with `docs/api-contract.md` (endpoint shapes) and `docs/database-security.md`.
@@ -247,4 +248,5 @@ no storage is touched in a shared environment without the backend owner's explic
   address. Cancellations and refunds become admin only; staff are limited to the address and
   phone needed for one order or query. Narrow both in policies or in the service layer.
 - Two-factor enrolment and enforcement must exist before any non-developer gets admin access.
-- Orphan product images are kept for now; add a cleanup job later.
+- Backlog: orphan object cleanup. Removed product images and objects orphaned by a failed upload
+  transaction (`product_image_orphan`) are kept; add a cleanup job later.
