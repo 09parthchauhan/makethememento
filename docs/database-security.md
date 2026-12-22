@@ -131,11 +131,15 @@ Actor summary:
     `updated_at`.
   - `products`: `category_id`, `slug`, `name`, `description`,
     `product_type`, `image_keys`, `active`, `sort_order`, `updated_at`,
-    and `purchase_mode` (added by migration
+    `purchase_mode` (added by migration
     `0006_products_purchase_mode.sql`, which revokes UPDATE and grants
-    the full list again).
+    the full list again), and `compare_at_enabled` (added the same way by
+    `0007_sizes_compare_at_price.sql`).
   - `product_sizes`: `label`, `width_in`, `height_in`, `price_usd_cents`,
-    `attributes`, `active`, `sort_order`, `updated_at`.
+    `compare_at_price_usd_cents` (added by migration
+    `0007_sizes_compare_at_price.sql`, which revokes UPDATE and grants
+    the full list again), `attributes`, `active`, `sort_order`,
+    `updated_at`.
   - `product_templates`: `product_size_id`, `variant_label`,
     `template_image_key`, `print_area`, `bleed_px`, `edge_mode`,
     `thickness_mm`, `material`, `active`, `sort_order`, `updated_at`.
@@ -187,6 +191,31 @@ Actor summary:
   SECURITY INVOKER with an empty `search_path` and revoked from PUBLIC. Row-level security policies are unchanged: an active
   quote product in an active category is publicly visible without any size.
 
+- `product_sizes.compare_at_price_usd_cents` is the optional crossed-out
+  reference price. It is nullable, and `product_sizes_compare_at_check`
+  requires it to be null or both strictly above `price_usd_cents` and at
+  most 1,000,000 cents. The check is re-evaluated on every insert and
+  update, so raising a price to or above its own reference price is
+  refused for every role, the table owner included. The customer always
+  pays `price_usd_cents`; the discount percentage is calculated on read
+  and never stored.
+- `products.compare_at_enabled` is `boolean`, never null and defaults to
+  `false`, so products that existed before migration 0007 show no
+  reference price. The rule "an enabled product has a compare-at price on
+  every active size" is deliberately **not** a database guard trigger: it
+  spans two tables in both directions, and an archived size is exempt, so
+  the admin service enforces it inside the one transaction that already
+  holds the product row with `FOR UPDATE`. Switching the flag on while an
+  active size has no reference price, and any size write (create, price
+  change, removal of the reference price, restore from archive) that would
+  leave an enabled product with such a size, both answer HTTP 409
+  `rule_violation`; the product is never silently switched off. Both
+  writes take the same product row lock, so a size write and a toggle
+  cannot race past each other. A compare-at price that is not above the
+  price answers HTTP 400 `invalid_input`, with the check constraint as the
+  backstop. Row-level security is unchanged: the two columns are additions
+  to tables that already have it enabled and forced, and no policy, table
+  or DELETE grant changed.
 - `product_sizes.attributes` is `jsonb`, never null, defaults to `{}` and
   must be a JSON object (check constraint). Entry count and name and value
   limits are enforced by the Zod validators, not the database.
@@ -260,6 +289,11 @@ only as SHA-256 hex digests, enforced by check constraints.
 - Migration `0006_products_purchase_mode.sql` adds the column with its
   default, so existing products become `buy` without any row-level backfill;
   it needs no change to forced row-level security.
+- Migration `0007_sizes_compare_at_price.sql` adds one nullable column and
+  one column with a default, so it runs no row-level DML either and needs
+  no change to forced row-level security. Existing sizes keep no reference
+  price and existing products stay switched off, so the migration changes
+  nothing a customer sees.
 - Integration tests rebuild a disposable database whose name must end in
   `_test`, set by `TEST_DATABASE_URL` in the environment or `.env.local`:
   `pnpm test:integration`. CI runs the same suite against a `postgres:17`
