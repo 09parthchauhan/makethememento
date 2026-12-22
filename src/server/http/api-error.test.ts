@@ -27,7 +27,9 @@ describe("apiError", () => {
     ["rule_violation", 409],
     ["payload_too_large", 413],
     ["unsupported_media_type", 415],
+    ["rate_limited", 429],
     ["internal_error", 500],
+    ["service_unavailable", 503],
   ] as const)(
     "%s answers HTTP %i in the standard envelope",
     async (code, status) => {
@@ -91,6 +93,7 @@ describe("adminErrorResponse", () => {
     ["name_taken", 409],
     ["stale_write", 409],
     ["rule_violation", 409],
+    ["unsupported_media_type", 415],
   ] as const)("maps AdminCatalogError %s to HTTP %i", async (code, status) => {
     const response = adminErrorResponse(new AdminCatalogError(code));
     expect(response.status).toBe(status);

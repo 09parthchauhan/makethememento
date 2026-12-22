@@ -55,6 +55,7 @@ describe("admin route inventory", () => {
     expect(adminRoutes).toEqual([
       "admin/categories/[id]/route.ts",
       "admin/categories/route.ts",
+      "admin/products/[id]/images/route.ts",
       "admin/products/[id]/route.ts",
       "admin/products/[id]/sizes/[sizeId]/route.ts",
       "admin/products/[id]/sizes/route.ts",
