@@ -1,7 +1,7 @@
 # Phase 2a plan: catalogue, admin products and audit log
 
-Status: PRs 1 (contract), 2 (schema) and 3 (read API) are merged on `main`; PRs 4 (admin API) and
-5 (images) remain.
+Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; only PR 5 (images)
+remains in Phase 2a.
 
 APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
 together with `docs/api-contract.md` (endpoint shapes) and `docs/database-security.md`.
