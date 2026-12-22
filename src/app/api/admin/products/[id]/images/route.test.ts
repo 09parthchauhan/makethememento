@@ -203,6 +203,49 @@ describe("POST /api/admin/products/[id]/images", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret-file-name");
   });
 
+  test("an uppercase product id is canonicalised: 201 with a lowercase key", async () => {
+    const { productImageKey } = await import("@/server/storage/buckets");
+    service.uploadProductImage.mockImplementationOnce(
+      async (_auth: unknown, id: string) => {
+        const key = productImageKey(id, "template");
+        return {
+          purpose: "template",
+          key,
+          url: `https://storage.invalid/${key}`,
+        };
+      },
+    );
+    const lettered = "aabbccdd-1111-4111-8111-1111111111ef";
+    const response = await POST(
+      upload("template"),
+      context(lettered.toUpperCase()),
+    );
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as { key: string };
+    expect(body.key).toMatch(new RegExp(`^templates/${lettered}/`));
+    expect(service.uploadProductImage).toHaveBeenCalledWith(
+      admin,
+      lettered,
+      expect.anything(),
+    );
+  });
+
+  test("an unknown uppercase product id is 404", async () => {
+    service.uploadProductImage.mockRejectedValueOnce(
+      new AdminCatalogError("not_found"),
+    );
+    const response = await POST(
+      upload(),
+      context("99999999-9999-4999-8999-99999999ABCD"),
+    );
+    expect(response.status).toBe(404);
+    expect(service.uploadProductImage).toHaveBeenCalledWith(
+      admin,
+      "99999999-9999-4999-8999-99999999abcd",
+      expect.anything(),
+    );
+  });
+
   test("exports only POST", () => {
     expect(Object.keys(others)).toEqual([]);
   });
