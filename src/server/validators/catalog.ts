@@ -173,3 +173,228 @@ export type PublicProduct = z.infer<typeof publicProductSchema>;
 export type PublicProductDetail = z.infer<typeof publicProductDetailSchema>;
 export type PublicProductSummary = z.infer<typeof publicProductSummarySchema>;
 export type PublicCategory = z.infer<typeof publicCategorySchema>;
+
+export const auditEntities = [
+  "category",
+  "product",
+  "size",
+  "template",
+] as const;
+export type AuditEntity = (typeof auditEntities)[number];
+
+/** Every action Phase 2a admin writes may record in admin_audit_log. */
+export const auditActionSchema = z.enum([
+  ...auditEntities.flatMap((entity) =>
+    (["create", "update", "archive", "restore"] as const).map(
+      (verb) => `${entity}.${verb}` as const,
+    ),
+  ),
+  "product.images_update",
+]);
+export type AuditAction = z.infer<typeof auditActionSchema>;
+
+const hasForbiddenCharacter = (value: string, allowLineFeed: boolean) =>
+  [...value].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    if (character === "<" || character === ">") return true;
+    if (code === 0x0a) return !allowLineFeed;
+    return code <= 0x1f || code === 0x7f;
+  });
+
+/**
+ * Admin text: counted in characters (code points), with no `<`, `>` or
+ * control characters. Single-line unless `multiline` allows `\n`.
+ */
+export function safeText(
+  min: number,
+  max: number,
+  options: { multiline?: boolean } = {},
+) {
+  return z
+    .string()
+    .refine(
+      (value) => {
+        const length = [...value].length;
+        return length >= min && length <= max;
+      },
+      { message: "Invalid length." },
+    )
+    .refine(
+      (value) => !hasForbiddenCharacter(value, options.multiline ?? false),
+      {
+        message: "Invalid characters.",
+      },
+    );
+}
+
+/** At most 6000 UTF-8 bytes so old and new text fit one audit row (16 KiB). */
+const DESCRIPTION_MAX_BYTES = 6000;
+export const adminDescriptionSchema = safeText(0, 2000, {
+  multiline: true,
+}).refine(
+  (value) => new TextEncoder().encode(value).length <= DESCRIPTION_MAX_BYTES,
+  { message: "Too many bytes." },
+);
+
+export const adminNameSchema = safeText(1, 120);
+export const adminSortOrderSchema = z.number().int().min(0).max(10000);
+
+/** ISO 8601 UTC with a trailing Z, the value of a record's updatedAt. */
+export const expectedUpdatedAtSchema = z.iso.datetime();
+
+const hasFieldBesidesExpectedUpdatedAt = (value: Record<string, unknown>) =>
+  Object.entries(value).some(
+    ([key, field]) => key !== "expectedUpdatedAt" && field !== undefined,
+  );
+
+export const adminCategoryPatchSchema = z
+  .strictObject({
+    name: adminNameSchema.optional(),
+    description: adminDescriptionSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminCategoryPatch = z.infer<typeof adminCategoryPatchSchema>;
+
+export const adminCategorySchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminCategory = z.infer<typeof adminCategorySchema>;
+
+export const adminCategoriesResponseSchema = z.object({
+  categories: z.array(adminCategorySchema),
+});
+
+export const adminProductTypeSchema = z.string().regex(/^[a-z0-9_-]{1,40}$/);
+export const adminImageKeySchema = z.string().min(1).max(300);
+
+export const adminProductCreateSchema = z.strictObject({
+  categoryId: z.uuid(),
+  slug: productSlugSchema,
+  name: adminNameSchema,
+  description: adminDescriptionSchema,
+  productType: adminProductTypeSchema,
+  purchaseMode: purchaseModeSchema.optional(),
+  sortOrder: adminSortOrderSchema.optional(),
+});
+export type AdminProductCreate = z.infer<typeof adminProductCreateSchema>;
+
+export const adminProductPatchSchema = z
+  .strictObject({
+    categoryId: z.uuid().optional(),
+    slug: productSlugSchema.optional(),
+    name: adminNameSchema.optional(),
+    description: adminDescriptionSchema.optional(),
+    productType: adminProductTypeSchema.optional(),
+    purchaseMode: purchaseModeSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    imageKeys: z
+      .array(adminImageKeySchema)
+      .refine((keys) => new Set(keys).size === keys.length, {
+        message: "Duplicate image keys.",
+      })
+      .optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminProductPatch = z.infer<typeof adminProductPatchSchema>;
+
+export const adminProductsQuerySchema = z.strictObject({
+  category: productSlugSchema.optional(),
+  status: z.enum(["active", "archived", "all"]).default("all"),
+});
+export type AdminProductsQuery = z.infer<typeof adminProductsQuerySchema>;
+
+const adminCategoryRefSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+});
+
+export const productSummarySchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  productType: z.string(),
+  purchaseMode: purchaseModeSchema,
+  category: adminCategoryRefSchema,
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  imageCount: z.number().int().min(0),
+  activeSizeCount: z.number().int().min(0),
+  fromPriceUsdCents: priceUsdCents.nullable(),
+  currency: z.literal("USD"),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type ProductSummary = z.infer<typeof productSummarySchema>;
+
+export const adminProductsResponseSchema = z.object({
+  products: z.array(productSummarySchema),
+});
+
+export const adminSizeSchema = z.object({
+  id: z.uuid(),
+  label: z.string(),
+  widthIn: z.number().positive(),
+  heightIn: z.number().positive(),
+  priceUsdCents,
+  currency: z.literal("USD"),
+  attributes: z.record(z.string(), z.string()),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminSize = z.infer<typeof adminSizeSchema>;
+
+export const adminTemplateSchema = z.object({
+  id: z.uuid(),
+  sizeId: z.uuid().nullable(),
+  variantLabel: z.string(),
+  templateImageKey: z.string(),
+  templateImageUrl: z.string().min(1),
+  printArea: printAreaSchema,
+  bleedPx: z.int().min(0),
+  edgeMode: z.enum(["none", "wrap", "mirror"]),
+  thicknessMm: z.number().nullable(),
+  material: z.string().nullable(),
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminTemplate = z.infer<typeof adminTemplateSchema>;
+
+export const adminProductDetailSchema = z.object({
+  id: z.uuid(),
+  slug: z.string(),
+  name: z.string(),
+  description: z.string(),
+  productType: z.string(),
+  purchaseMode: purchaseModeSchema,
+  category: adminCategoryRefSchema,
+  sortOrder: z.number().int(),
+  active: z.boolean(),
+  imageKeys: z.array(z.string()),
+  images: z.array(z.object({ key: z.string(), url: z.string().min(1) })),
+  sizes: z.array(adminSizeSchema),
+  templates: z.array(adminTemplateSchema),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type AdminProductDetail = z.infer<typeof adminProductDetailSchema>;
