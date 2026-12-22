@@ -30,14 +30,18 @@ vi.mock("@/server/storage/service", () => ({
 // call to a second connection (sessionDb) to run two real sessions at once;
 // the connection is chosen synchronously when the service starts.
 let sessionDb: TestDb | undefined;
+let isolationLevel: "repeatable read" | undefined;
 vi.mock("@/server/db/client", () => ({
   withDbActor: vi.fn(
     <T>(actor: DbActor, fn: (tx: TestTx) => Promise<T>): Promise<T> =>
-      (sessionDb ?? db).transaction(async (tx) => {
-        await tx.execute(sql`set local role mm_app`);
-        await tx.execute(actorSettingsQuery(actor));
-        return fn(tx);
-      }),
+      (sessionDb ?? db).transaction(
+        async (tx) => {
+          await tx.execute(sql`set local role mm_app`);
+          await tx.execute(actorSettingsQuery(actor));
+          return fn(tx);
+        },
+        isolationLevel ? { isolationLevel } : undefined,
+      ),
   ),
 }));
 vi.mock("@/server/services/audit", async (importOriginal) => {
@@ -72,6 +76,7 @@ let counter = 0;
 
 beforeEach(async () => {
   sessionDb = undefined;
+  isolationLevel = undefined;
   await resetData(db);
   const rows = await db
     .insert(adminUsers)
@@ -352,6 +357,27 @@ describe("purchaseMode changes", () => {
     const before = await current(product.id);
     await expectCode(
       patch(product.id, { purchaseMode: "quote" }),
+      "rule_violation",
+    );
+    expect(await current(product.id)).toEqual(before);
+    expect(await audits()).toHaveLength(0);
+  });
+});
+
+describe("database guard errors", () => {
+  test("a purchase_mode guard error (23514) from the database maps to rule_violation", async () => {
+    // Under REPEATABLE READ the guard refuses every switch to quote, so the
+    // service's own checks pass and the database error is what answers.
+    const product = await seedProduct({ purchaseMode: "buy" });
+    const before = await current(product.id);
+    isolationLevel = "repeatable read";
+    await expectCode(
+      updateAdminProduct(
+        admin,
+        product.id,
+        { purchaseMode: "quote" },
+        iso(before.updatedAt),
+      ),
       "rule_violation",
     );
     expect(await current(product.id)).toEqual(before);
@@ -749,6 +775,8 @@ describe("locking: product activation and category archiving cannot race", () =>
       new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms)),
     ]);
 
+  // The held transaction is always released, and both calls are awaited, so
+  // one failed assertion cannot leave a transaction open and hang the suite.
   test("an activation in flight makes a concurrent category archive wait, then fail", async () => {
     const product = await withImages({ purchaseMode: "quote" });
     const categoryBefore = (
@@ -760,26 +788,33 @@ describe("locking: product activation and category archiving cannot race", () =>
       await held.promise;
       return auditActual.writeAudit(...args);
     });
-    const activation = patch(product.id, { active: true });
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const archive = onSecondSession(() =>
-      updateAdminCategory(
-        admin,
-        canvas.id,
-        { active: false },
-        iso(categoryBefore.updatedAt),
-      ),
-    );
-    expect(await isSettled(archive, 500)).toBe(false);
-    held.release();
-    await expect(activation).resolves.toMatchObject({ active: true });
-    await expectCode(archive, "rule_violation");
-    expect(
-      (
-        await db.select().from(categories).where(eq(categories.id, canvas.id))
-      )[0]?.active,
-    ).toBe(true);
-    expect((await current(product.id)).active).toBe(true);
+    let activation: Promise<unknown> = Promise.resolve();
+    let archive: Promise<unknown> = Promise.resolve();
+    try {
+      activation = patch(product.id, { active: true });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      archive = onSecondSession(() =>
+        updateAdminCategory(
+          admin,
+          canvas.id,
+          { active: false },
+          iso(categoryBefore.updatedAt),
+        ),
+      );
+      expect(await isSettled(archive, 500)).toBe(false);
+      held.release();
+      await expect(activation).resolves.toMatchObject({ active: true });
+      await expectCode(archive, "rule_violation");
+      expect(
+        (
+          await db.select().from(categories).where(eq(categories.id, canvas.id))
+        )[0]?.active,
+      ).toBe(true);
+      expect((await current(product.id)).active).toBe(true);
+    } finally {
+      held.release();
+      await Promise.allSettled([activation, archive]);
+    }
   });
 
   test("a category archive in flight makes a concurrent activation wait, then fail", async () => {
@@ -794,26 +829,33 @@ describe("locking: product activation and category archiving cannot race", () =>
       await held.promise;
       return auditActual.writeAudit(...args);
     });
-    const archive = updateAdminCategory(
-      admin,
-      canvas.id,
-      { active: false },
-      iso(categoryBefore.updatedAt),
-    );
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const activation = onSecondSession(() =>
-      updateAdminProduct(
+    let archive: Promise<unknown> = Promise.resolve();
+    let activation: Promise<unknown> = Promise.resolve();
+    try {
+      archive = updateAdminCategory(
         admin,
-        product.id,
-        { active: true },
-        iso(productBefore.updatedAt),
-      ),
-    );
-    expect(await isSettled(activation, 500)).toBe(false);
-    held.release();
-    await expect(archive).resolves.toMatchObject({ active: false });
-    await expectCode(activation, "rule_violation");
-    expect((await current(product.id)).active).toBe(false);
+        canvas.id,
+        { active: false },
+        iso(categoryBefore.updatedAt),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      activation = onSecondSession(() =>
+        updateAdminProduct(
+          admin,
+          product.id,
+          { active: true },
+          iso(productBefore.updatedAt),
+        ),
+      );
+      expect(await isSettled(activation, 500)).toBe(false);
+      held.release();
+      await expect(archive).resolves.toMatchObject({ active: false });
+      await expectCode(activation, "rule_violation");
+      expect((await current(product.id)).active).toBe(false);
+    } finally {
+      held.release();
+      await Promise.allSettled([archive, activation]);
+    }
   });
 
   test("two sessions editing the same product serialize: one wins, the other is stale", async () => {
