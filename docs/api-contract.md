@@ -480,6 +480,22 @@ The server generates the storage key; the client never sends one.
 `bytes` and `sha256` describe the stored (re-encoded) object. Audit rows and logs never contain file bytes or
 the original filename. An unknown product returns `not_found` (404).
 
+Archived (`active: false`) products accept uploads in the same way as active ones; an upload never changes
+`active`. A gallery upload changes `imageKeys`, so it sets a new `updatedAt` on the product. An admin form that
+was loaded before the upload and then sends the old `expectedUpdatedAt` in a `PATCH` gets `stale_write` (409) and
+must reload. A template upload changes no product column and leaves `updatedAt` alone.
+
+If the database write fails after the object was stored, the server deletes the object and answers with the
+normal error. It writes one JSON log line per event, and each line carries only the fields listed here:
+
+| Event                    | When                                                           | Fields             |
+| ------------------------ | -------------------------------------------------------------- | ------------------ |
+| `image_upload_db_failed` | The transaction failed after the object was uploaded           | `key`, `errorType` |
+| `product_image_orphan`   | The cleanup delete also failed, so the object stays in storage | `key`              |
+
+`key` is the server-generated storage key and `errorType` is the error class name. No log line contains file
+bytes, the original filename, a message or a stack trace.
+
 There is no `DELETE`. Removing an image is a `PATCH /api/admin/products/[id]` of `imageKeys` (removing the
 last image of an active product returns `rule_violation`). Removed or orphaned objects stay in storage until a
 later cleanup job. Template writes still check only the format of `templateImageKey`, not that the object exists.
