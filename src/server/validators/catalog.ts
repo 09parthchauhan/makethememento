@@ -190,6 +190,7 @@ export const auditActionSchema = z.enum([
     ),
   ),
   "product.images_update",
+  "product.template_image_upload",
 ]);
 export type AuditAction = z.infer<typeof auditActionSchema>;
 
@@ -553,3 +554,16 @@ export const adminProductDetailSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export type AdminProductDetail = z.infer<typeof adminProductDetailSchema>;
+
+/** The multipart `purpose` field of POST /api/admin/products/[id]/images. */
+export const imageUploadPurposeSchema = z.enum(["gallery", "template"]);
+export type ImageUploadPurpose = z.infer<typeof imageUploadPurposeSchema>;
+
+/** Response of a template image upload; `key` goes into a template write. */
+export const adminTemplateImageUploadSchema = z.strictObject({
+  key: z.string().min(1),
+  url: z.string().min(1),
+});
+export type AdminTemplateImageUpload = z.infer<
+  typeof adminTemplateImageUploadSchema
+>;
