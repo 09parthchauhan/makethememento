@@ -6,6 +6,7 @@ const messages = {
   name_taken: "That name is already in use.",
   stale_write: "This record was changed by someone else. Reload and try again.",
   rule_violation: "This change breaks a catalogue rule.",
+  unsupported_media_type: "This file type is not supported.",
 } as const;
 
 export type AdminCatalogErrorCode = keyof typeof messages;

@@ -148,6 +148,12 @@ describe("parseId", () => {
     expect(parseId(id)).toBe(id);
   });
 
+  test("returns the lowercase canonical form of an uppercase UUID", () => {
+    expect(parseId("C47E9000-0000-4000-8000-00000000ABCD")).toBe(
+      "c47e9000-0000-4000-8000-00000000abcd",
+    );
+  });
+
   test.each(["", "abc", "1", "c47e9000-0000-4000-8000-00000000000", "../x"])(
     "throws not_found for %j",
     (value) => {

@@ -1,6 +1,7 @@
 import { PHASE_DEVELOPMENT_SERVER } from "next/constants";
 import type { NextConfig } from "next";
 
+import { productImageRemotePatterns } from "./src/lib/product-image-remote-patterns";
 import { getSecurityHeaders } from "./src/lib/security-headers";
 
 const nextConfig = (phase: string): NextConfig => {
@@ -10,6 +11,9 @@ const nextConfig = (phase: string): NextConfig => {
   return {
     poweredByHeader: false,
     reactStrictMode: true,
+    images: {
+      remotePatterns: productImageRemotePatterns(process.env.STORAGE_URL),
+    },
     async headers() {
       return [
         {

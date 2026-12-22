@@ -120,6 +120,9 @@ async function loadDetail(
   };
 }
 
+/** AdminProductDetail inside the caller's transaction. */
+export const loadAdminProductDetail = loadDetail;
+
 /** Every product, archived ones included. Staff and admins may read. */
 export async function listAdminProducts(
   auth: Auth,

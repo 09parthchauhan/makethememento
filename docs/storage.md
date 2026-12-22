@@ -12,7 +12,7 @@ or contacted as part of this change.
 `src/server/storage/buckets.ts` is the shared source of truth for the application
 and `scripts/setup-storage.mjs`:
 
-- `product-images`: public product photos.
+- `product-images`: public-read product photos and print templates; server-only writes.
 - `customer-originals`: private originals.
 - `customer-previews`: private previews.
 - `print-files`: private server-generated print files.
@@ -27,7 +27,7 @@ is a deployment requirement: the service cannot make a misconfigured public
 bucket private. Provision and verify each environment separately before use.
 Public read does not authorize public writes; privileged keys stay server-side.
 Do not create permissive Storage object policies for anonymous or authenticated
-clients. Product-image upload/admin-write behavior is not implemented here.
+clients. Product-image uploads are described in "Product image upload pipeline" below.
 
 ## Service contract
 
@@ -62,6 +62,49 @@ Client-supplied keys and other extra request fields are rejected.
 Call `productImageUrl("product-images", key)` for a public product photo. It
 refuses every private bucket and unsafe object paths. There is no general
 public-URL helper for arbitrary buckets.
+
+## Product image upload pipeline (Phase 2a PR 5)
+
+`POST /api/admin/products/[id]/images` is the only writer of the `product-images`
+bucket. Shapes and status codes are in `docs/api-contract.md`.
+
+- Access: `requireAdmin` (staff get 403) runs before the body is read, then the
+  same-origin check and the per-admin Upstash rate limit (30 per 10 minutes,
+  fails closed with 503).
+- Body: `multipart/form-data` only (415 before 413). The request is read as a
+  capped stream (8.5 MB) and aborted once the cap is crossed; the file itself
+  is at most 8 MB.
+- Untrusted input: the filename, extension and client Content-Type are ignored.
+  `src/server/services/product-images/pipeline.ts` detects PNG, JPEG or WebP
+  from magic bytes, refuses trailing data after the end marker (polyglots) and
+  animation (APNG `acTL`, animated WebP, multi-page), then decodes with sharp
+  using `limitInputPixels: 40_000_000` and `failOn: "error"`.
+- Re-encode always: `.rotate()` applies EXIF orientation, the longest side is
+  capped at 2400 px, and metadata is never copied (EXIF, GPS, XMP and comments
+  are dropped). Gallery images are stored as WebP (quality 85), print templates
+  as PNG. The original bytes are never stored.
+- Keys: `productImageKey(productId, purpose)` in `buckets.ts` generates
+  `products/{productId}/{uuid}.webp` or `templates/{productId}/{uuid}.png`,
+  with `productId` equal to the URL product. The client never supplies a key.
+- Storage: `createProductImageStore()` in `product-image-store.ts` writes only
+  to the literal `product-images` bucket with `upsert: false`, the re-encoded
+  content type and a one-year cache. It refuses any other key shape. Tests use
+  an in-memory store and never contact Supabase.
+- Order: validate and re-encode, then upload, then one `withDbActor`
+  transaction that re-checks the product, appends gallery keys (max 10) and
+  writes the audit row (`productId`, key, stored byte size and sha256 only).
+  A storage failure writes nothing to the database. If the transaction fails,
+  `image_upload_db_failed` is logged with the key and error class, the object
+  is deleted (best effort), and if that delete fails `product_image_orphan` is
+  logged with the key only.
+- Visibility: `product-images` stays a public-read bucket (product photos and
+  print templates are not customer data). Writes happen only on the server
+  with the privileged key; create no public insert, update, delete or list
+  policies on it. Keys are unguessable UUIDs. `next.config.ts` allows
+  `next/image` to load only `/storage/v1/object/public/product-images/**` from
+  the `STORAGE_URL` host. Customer buckets remain private with signed links.
+- No `DELETE`: removing an image is a product `PATCH` of `imageKeys`. Removed
+  and orphaned objects are kept; a cleanup job is backlog work.
 
 ## Errors and expiry
 

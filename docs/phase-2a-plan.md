@@ -1,7 +1,8 @@
 # Phase 2a plan: catalogue, admin products and audit log
 
-Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; only PR 5 (images)
-remains in Phase 2a.
+Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; PR 5 (images) is built
+(`phase-2a-product-images`). Upload limits and shapes follow `docs/api-contract.md` (8 MB file, 8.5 MB request,
+product-images stays public read with server-only writes).
 
 APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
 together with `docs/api-contract.md` (endpoint shapes) and `docs/database-security.md`.
@@ -178,7 +179,8 @@ mirroring `designFileKey`.
 Write order: upload with upsert:false, correct contentType and long cacheControl; then in one
 transaction append the key to image_keys (gallery only, max 10) and write the audit row; if
 the transaction fails, remove the uploaded object; if that removal also fails, log the safe
-event code `product_image_orphan` with productId and key (not personal data).
+event code `product_image_orphan` with the key only (the key already contains the productId; not personal data).
+The failed transaction itself is logged as `image_upload_db_failed` with the key and error class.
 Storage service: extend the StorageClient interface with upload and remove; writes only to
 the product-images bucket (literal name, never caller input). Optional hardening in
 `scripts/setup-storage.mjs`: bucket allowedMimeTypes and fileSizeLimit (only effective when an
@@ -247,4 +249,7 @@ no storage is touched in a shared environment without the backend owner's explic
   address. Cancellations and refunds become admin only; staff are limited to the address and
   phone needed for one order or query. Narrow both in policies or in the service layer.
 - Two-factor enrolment and enforcement must exist before any non-developer gets admin access.
-- Orphan product images are kept for now; add a cleanup job later.
+- Backlog: cap on multipart part count and header size for the image upload (today only the 8.5 MB request
+  cap bounds parsing).
+- Backlog: orphan object cleanup. Removed product images and objects orphaned by a failed upload
+  transaction (`product_image_orphan`) are kept; add a cleanup job later.

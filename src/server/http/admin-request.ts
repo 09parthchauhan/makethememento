@@ -14,11 +14,17 @@ function isJson(request: Request): boolean {
   return mediaType?.trim().toLowerCase() === "application/json";
 }
 
-/** Reads at most MAX_BODY_BYTES; returns null as soon as the cap is crossed. */
-async function readCapped(request: Request): Promise<string | null> {
+/**
+ * Reads at most maxBytes of the body; returns null as soon as the declared
+ * length or the streamed total crosses the cap, cancelling the stream.
+ */
+export async function readCappedBytes(
+  request: Request,
+  maxBytes: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
   const declared = request.headers.get("content-length");
-  if (declared !== null && Number(declared) > MAX_BODY_BYTES) return null;
-  if (!request.body) return "";
+  if (declared !== null && Number(declared) > maxBytes) return null;
+  if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -26,7 +32,7 @@ async function readCapped(request: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     total += value.byteLength;
-    if (total > MAX_BODY_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       return null;
     }
@@ -38,7 +44,12 @@ async function readCapped(request: Request): Promise<string | null> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
+}
+
+async function readCapped(request: Request): Promise<string | null> {
+  const bytes = await readCappedBytes(request, MAX_BODY_BYTES);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 /**
@@ -74,5 +85,5 @@ export async function readJsonBody<S extends z.ZodType>(
 export function parseId(value: string): string {
   const parsed = z.uuid().safeParse(value);
   if (!parsed.success) throw new AdminCatalogError("not_found");
-  return parsed.data;
+  return parsed.data.toLowerCase();
 }

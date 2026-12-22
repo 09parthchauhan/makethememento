@@ -73,7 +73,7 @@ The fixed category slugs are:
 | PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                | 2a    | live     |
 | POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                | 2a    | live     |
 | PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                | 2a    | live     |
-| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                | 2a    | planned  |
+| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                | 2a    | live     |
 
 ## Shapes
 
@@ -255,7 +255,8 @@ Every admin request is checked in this order. The first failing step answers:
 4. Writes only: check `Content-Type` before body size. The `Content-Type` media type must be
    `application/json` (parameters such as `charset` are allowed); otherwise `unsupported_media_type`
    (415). A body larger than 64 KB (65,536 bytes) returns `payload_too_large` (413). Invalid JSON
-   returns `invalid_input` (400).
+   returns `invalid_input` (400). The image upload endpoint uses `multipart/form-data` and its own size limits
+   instead (see [Image uploads](#image-uploads)).
 5. The body is validated with a strict schema. Unknown keys (for example `id`, `createdAt`, `updatedAt`,
    `currency`, `productId`, or `slug` on a category) and values outside the limits below return
    `invalid_input` (400).
@@ -436,17 +437,68 @@ A PATCH that sends `attributes` replaces the whole map. Attributes have these ru
   A `quote` product may still hold archived sizes.
 - A `sizeId` in the body that is not a size of the same product returns `invalid_input` (400).
 - A duplicate `variantLabel` for the same `sizeId` (or for "every size") returns HTTP 409 with `label_taken`.
-- Phase 2a checks only the format of `templateImageKey`. The storage existence check arrives with the image
-  upload endpoint.
+- Phase 2a checks only the format of `templateImageKey`. Template image keys are issued by the image upload
+  endpoint; a storage existence check is not part of Phase 2a.
 
 #### Image uploads
 
-`POST /api/admin/products/[id]/images` accepts multipart form data with:
+`POST /api/admin/products/[id]/images` (admin only) accepts `multipart/form-data` with exactly two parts:
 
-- `file`: one JPEG, PNG or WebP image, at most 8 MB. The server re-encodes the image before storing it.
+- `file`: one JPEG, PNG or WebP image, at most 8 MB (8,388,608 bytes). The filename and the part's
+  Content-Type are ignored.
 - `purpose`: either `"gallery"` or `"template"`.
 
-Gallery images must have a shortest side of at least 1200 px. A product can have at most 10 gallery images.
+Request order: guard (401/403, body never read), same-origin check (403), path id (404), rate limit, then the
+body. Rate limit: 30 uploads per 10 minutes per admin; over the limit returns `rate_limited` (429), and if the
+limiter cannot answer the upload is refused with `service_unavailable` (503). A `Content-Type` other than
+`multipart/form-data` returns `unsupported_media_type` (415), checked before size. A request body over
+8.5 MB (8,912,896 bytes, the file plus multipart framing), or a `file` over 8 MB, returns `payload_too_large`
+(413); the body is read as a capped stream and aborted as soon as the cap is crossed. A missing, repeated or
+extra part, an empty file, or an unknown `purpose` returns `invalid_input` (400).
+
+The server decides the type from the file's magic bytes. Anything other than PNG, JPEG or WebP (SVG, GIF,
+HEIC, PDF, text) returns `unsupported_media_type` (415). A PNG, JPEG or WebP that is corrupt or truncated, is
+animated, carries data after its end marker (polyglot), has more than 40,000,000 pixels, or (gallery only) has
+a shortest side under 1200 px returns `invalid_input` (400). Every accepted image is re-encoded: EXIF
+orientation is applied, the longest side is reduced to at most 2400 px (never enlarged), and all metadata
+(EXIF, GPS, XMP, comments) is dropped. The original bytes are never stored.
+
+The server generates the storage key; the client never sends one.
+
+- `gallery`: stored as WebP at `products/{productId}/{uuid}.webp` and appended to `imageKeys`. A product can
+  have at most 10 gallery images; an 11th upload returns `rule_violation` (409). Returns `AdminProductDetail`
+  with HTTP 201. Audit action `product.images_update` with
+  `{ "imageKeys": { "from": [...], "to": [...] }, "upload": { "key": "string", "bytes": 0, "sha256": "hex" } }`.
+- `template`: allowed for `buy` products only; a `quote` product returns `rule_violation` (409). Stored as PNG
+  at `templates/{productId}/{uuid}.png`; no product column changes. Returns HTTP 201 with
+  `{ "key": "templates/<productId>/<uuid>.png", "url": "string", "width": 2400, "height": 1600, "downscaled": true }`;
+  pass `key` as `templateImageKey` in a template `POST` or `PATCH`. `width` and `height` are the pixel size of the
+  stored PNG after re-encoding, and `downscaled` is `true` when the original's longest side was over 2400 px and
+  was reduced to 2400 px. Measure `printArea` against the stored `width` and `height`, not the original file.
+  Audit action `product.template_image_upload` with `{ "upload": { ... } }`.
+
+`bytes` and `sha256` describe the stored (re-encoded) object. Audit rows and logs never contain file bytes or
+the original filename. An unknown product returns `not_found` (404).
+
+Archived (`active: false`) products accept uploads in the same way as active ones; an upload never changes
+`active`. A gallery upload changes `imageKeys`, so it sets a new `updatedAt` on the product. An admin form that
+was loaded before the upload and then sends the old `expectedUpdatedAt` in a `PATCH` gets `stale_write` (409) and
+must reload. A template upload changes no product column and leaves `updatedAt` alone.
+
+If the database write fails after the object was stored, the server deletes the object and answers with the
+normal error. It writes one JSON log line per event, and each line carries only the fields listed here:
+
+| Event                    | When                                                           | Fields             |
+| ------------------------ | -------------------------------------------------------------- | ------------------ |
+| `image_upload_db_failed` | The transaction failed after the object was uploaded           | `key`, `errorType` |
+| `product_image_orphan`   | The cleanup delete also failed, so the object stays in storage | `key`              |
+
+`key` is the server-generated storage key and `errorType` is the error class name. No log line contains file
+bytes, the original filename, a message or a stack trace.
+
+There is no `DELETE`. Removing an image is a `PATCH /api/admin/products/[id]` of `imageKeys` (removing the
+last image of an active product returns `rule_violation`). Removed or orphaned objects stay in storage until a
+later cleanup job. Template writes still check only the format of `templateImageKey`, not that the object exists.
 
 #### Error codes
 
@@ -465,7 +517,9 @@ All errors use the envelope in [Conventions](#conventions).
 | `rule_violation`         | 409         |
 | `payload_too_large`      | 413         |
 | `unsupported_media_type` | 415         |
+| `rate_limited`           | 429         |
 | `internal_error`         | 500         |
+| `service_unavailable`    | 503         |
 
 `internal_error` is the only code whose message this contract fixes: `"Something went wrong."`. It never
 carries database errors, causes or request data.

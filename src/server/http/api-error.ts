@@ -23,9 +23,17 @@ const errors = {
   payload_too_large: { status: 413, message: "The request body is too large." },
   unsupported_media_type: {
     status: 415,
-    message: "Content-Type must be application/json.",
+    message: "This Content-Type is not supported here.",
+  },
+  rate_limited: {
+    status: 429,
+    message: "Too many requests. Try again later.",
   },
   internal_error: { status: 500, message: "Something went wrong." },
+  service_unavailable: {
+    status: 503,
+    message: "This service is unavailable. Try again later.",
+  },
 } as const;
 
 export type ApiErrorCode = keyof typeof errors;

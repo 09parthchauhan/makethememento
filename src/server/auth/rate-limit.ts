@@ -117,3 +117,69 @@ export function clientIp(headers: Headers): string | null {
       : headers.get("x-real-ip")?.trim();
   return candidate && isIP(candidate) ? candidate : null;
 }
+
+/** Sliding window for admin product and template image uploads. */
+export const ADMIN_UPLOAD_LIMIT = { requests: 30, window: "10 m" } as const;
+
+export type AdminUploadLimitResult = "allowed" | "limited" | "unavailable";
+
+type Window = Parameters<typeof Ratelimit.slidingWindow>[1];
+
+/** One Upstash sliding-window limiter, built lazily on first use. */
+export function createUpstashLimiter({
+  url,
+  token,
+  prefix,
+  requests,
+  window,
+}: {
+  url: string;
+  token: string;
+  prefix: string;
+  requests: number;
+  window: Window;
+}): Limiter {
+  let limiter: Ratelimit | undefined;
+  return {
+    limit(key) {
+      assertBackendServicesAvailable(process.env);
+      limiter ??= new Ratelimit({
+        redis: new Redis({ url, token }),
+        limiter: Ratelimit.slidingWindow(requests, window),
+        prefix,
+        timeout: LIMITER_TIMEOUT_MS,
+        analytics: false,
+      });
+      return limiter.limit(key);
+    },
+  };
+}
+
+/**
+ * Checks one admin upload against the per-admin limit. The Redis key is an
+ * HMAC of the admin user id. Any limiter failure or timeout refuses.
+ */
+export function createAdminUploadLimiter({
+  limiter,
+  secret,
+}: {
+  limiter: Limiter;
+  secret: string;
+}) {
+  return async function checkAdminUpload(
+    adminUserId: string,
+  ): Promise<AdminUploadLimitResult> {
+    assertBackendServicesAvailable(process.env);
+    try {
+      const result = await limiter.limit(
+        createHmac("sha256", secret)
+          .update(`admin-upload:${adminUserId}`)
+          .digest("hex"),
+      );
+      if (result.reason === "timeout") return "unavailable";
+      return result.success ? "allowed" : "limited";
+    } catch {
+      return "unavailable";
+    }
+  };
+}
