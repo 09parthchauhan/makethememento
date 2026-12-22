@@ -358,6 +358,54 @@ export const adminProductsResponseSchema = z.object({
   products: z.array(productSummarySchema),
 });
 
+/** Greater than 0, at most 9999.99, at most 2 decimals (numeric(6,2)). */
+export const adminDimensionSchema = z
+  .number()
+  .gt(0)
+  .max(9999.99)
+  .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6, {
+    message: "At most 2 decimal places.",
+  });
+
+const adminAttributeName = z.string().regex(/^[a-z0-9_]{1,32}$/);
+
+/** Option name to display text; never a price. The whole map is replaced on PATCH. */
+export const adminSizeAttributesSchema = z
+  .record(adminAttributeName, safeText(1, 64))
+  .refine((attributes) => Object.keys(attributes).length <= 8, {
+    message: "At most 8 attributes.",
+  });
+
+const adminPriceSchema = z.int().min(1).max(1_000_000);
+const adminSizeLabelSchema = safeText(1, 120);
+
+export const adminSizeCreateSchema = z.strictObject({
+  label: adminSizeLabelSchema,
+  widthIn: adminDimensionSchema,
+  heightIn: adminDimensionSchema,
+  priceUsdCents: adminPriceSchema,
+  sortOrder: adminSortOrderSchema.optional(),
+  active: z.boolean().optional(),
+  attributes: adminSizeAttributesSchema.optional(),
+});
+export type AdminSizeCreate = z.infer<typeof adminSizeCreateSchema>;
+
+export const adminSizePatchSchema = z
+  .strictObject({
+    label: adminSizeLabelSchema.optional(),
+    widthIn: adminDimensionSchema.optional(),
+    heightIn: adminDimensionSchema.optional(),
+    priceUsdCents: adminPriceSchema.optional(),
+    sortOrder: adminSortOrderSchema.optional(),
+    active: z.boolean().optional(),
+    attributes: adminSizeAttributesSchema.optional(),
+    expectedUpdatedAt: expectedUpdatedAtSchema,
+  })
+  .refine(hasFieldBesidesExpectedUpdatedAt, {
+    message: "At least one field to change is required.",
+  });
+export type AdminSizePatch = z.infer<typeof adminSizePatchSchema>;
+
 export const adminSizeSchema = z.object({
   id: z.uuid(),
   label: z.string(),

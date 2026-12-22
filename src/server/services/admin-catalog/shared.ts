@@ -28,6 +28,7 @@ const uniqueViolations = {
   categories_name_unique: "name_taken",
   categories_slug_unique: "slug_taken",
   products_slug_unique: "slug_taken",
+  product_sizes_product_label_key: "label_taken",
 } as const;
 
 // Foreign keys whose failure means the request named a record that is not there.

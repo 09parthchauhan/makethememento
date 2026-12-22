@@ -27,6 +27,7 @@ import type {
 } from "@/server/validators/catalog";
 
 import { AdminCatalogError } from "../admin-catalog-errors";
+import { toAdminSize } from "./sizes";
 import {
   activationProblems,
   assertFresh,
@@ -111,19 +112,7 @@ async function loadDetail(
     active: product.active,
     imageKeys: product.imageKeys,
     images: product.imageKeys.map((key) => ({ key, url: imageUrl(key) })),
-    sizes: sizes.map((size) => ({
-      id: size.id,
-      label: size.label,
-      widthIn: size.widthIn,
-      heightIn: size.heightIn,
-      priceUsdCents: size.priceUsdCents,
-      currency: "USD" as const, // product_sizes_currency_check
-      attributes: size.attributes,
-      sortOrder: size.sortOrder,
-      active: size.active,
-      createdAt: size.createdAt.toISOString(),
-      updatedAt: size.updatedAt.toISOString(),
-    })),
+    sizes: sizes.map(toAdminSize),
     templates: templates.map((template) => ({
       id: template.id,
       sizeId: template.productSizeId,
