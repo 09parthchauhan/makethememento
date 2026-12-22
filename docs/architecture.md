@@ -209,7 +209,16 @@ The cart stays in the customer's browser until checkout, so it needs no endpoint
 | GET | /api/admin/orders | List orders by status | Admin or staff |
 | GET | /api/admin/orders/\[id\] | Order detail with address and print file link | Admin or staff |
 | PATCH | /api/admin/orders/\[id\] | Update status, CanvasChamp reference, tracking and notes | Admin or staff |
-| PUT | /api/admin/products/\[id\] | Create or edit a product and its sizes | Admin |
+| GET | /api/admin/categories | List categories, including archived | Admin or staff |
+| PATCH | /api/admin/categories/\[id\] | Edit or archive a category | Admin |
+| GET | /api/admin/products | List products, including archived | Admin or staff |
+| POST | /api/admin/products | Create an inactive product | Admin |
+| GET | /api/admin/products/\[id\] | Get one product with its sizes and templates | Admin or staff |
+| PATCH | /api/admin/products/\[id\] | Edit or archive a product | Admin |
+| POST | /api/admin/products/\[id\]/sizes | Create a product size | Admin |
+| PATCH | /api/admin/products/\[id\]/sizes/\[sizeId\] | Edit or archive a size | Admin |
+| POST | /api/admin/products/\[id\]/templates | Create a product template | Admin |
+| PATCH | /api/admin/products/\[id\]/templates/\[templateId\] | Edit or archive a template | Admin |
 
 ## Key flows
 
