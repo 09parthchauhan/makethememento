@@ -10,14 +10,42 @@ const allRoutes = globSync("**/route.ts", { cwd: apiDir }).sort();
 
 type Handler = { method: string; body: string };
 
-function handlers(source: string): Handler[] {
-  const pattern =
-    /export\s+(?:async\s+)?(?:function\s+|const\s+)(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\b/g;
+const METHODS = "GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS";
+
+function stripComments(source: string): string {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
+}
+
+function handlers(rawSource: string): Handler[] {
+  const source = stripComments(rawSource);
+  const pattern = new RegExp(
+    `export\\s+(?:async\\s+)?(?:function\\s+|const\\s+|let\\s+|var\\s+)(${METHODS})\\b`,
+    "g",
+  );
   const found = [...source.matchAll(pattern)];
-  return found.map((match, index) => ({
+  const declared = found.map((match, index) => ({
     method: match[1] ?? "",
     body: source.slice(match.index, found[index + 1]?.index ?? source.length),
   }));
+  // `export { handler as DELETE }` and `export { DELETE }` have no inline body,
+  // so they carry an empty body and fail any guard check.
+  const listed = [...source.matchAll(/export\s*\{([^}]*)\}/g)].flatMap(
+    (match) =>
+      (match[1] ?? "")
+        .split(",")
+        .map(
+          (part) =>
+            part
+              .trim()
+              .split(/\s+as\s+/)
+              .pop() ?? "",
+        )
+        .filter((name) => new RegExp(`^(?:${METHODS})$`).test(name))
+        .map((method) => ({ method, body: "" })),
+  );
+  return [...declared, ...listed];
 }
 
 const read = (file: string) => readFileSync(join(apiDir, file), "utf8");
@@ -90,5 +118,46 @@ describe("admin route inventory", () => {
     expect(handlers(sample).map((h) => h.method)).toEqual(["GET", "DELETE"]);
     expect(handlers(sample)[0]?.body).toContain("requireStaffOrAdmin");
     expect(handlers(sample)[0]?.body).not.toContain("DELETE");
+  });
+
+  test.each([
+    ["a const export", "export const DELETE = async () => {};"],
+    ["an aliased export list", "export { handler as DELETE };"],
+    ["a plain export list", "export { GET, DELETE };"],
+    ["a multi-line export list", "export {\n  a as GET,\n  b as DELETE,\n};"],
+  ])("detects a DELETE hidden in %s", (_label, sample) => {
+    expect(handlers(sample).map((h) => h.method)).toContain("DELETE");
+  });
+
+  test("an export list handler has no guard, so the guard check fails it", () => {
+    const [handler] = handlers("export { handler as GET };");
+    expect(handler?.body).not.toMatch(/\brequire(StaffOrAdmin|Admin)\(\)/);
+  });
+
+  test.each([
+    [
+      "a line comment",
+      "export async function POST() {\n  // requireAdmin()\n}",
+    ],
+    [
+      "a block comment",
+      "export async function POST() {\n  /* requireAdmin() */\n}",
+    ],
+    [
+      "a multi-line block comment",
+      "export async function POST() {\n  /*\n   requireAdmin();\n  */\n}",
+    ],
+  ])("ignores a guard that only appears in %s", (_label, sample) => {
+    const [handler] = handlers(sample);
+    expect(handler?.method).toBe("POST");
+    expect(handler?.body).not.toMatch(/\brequireAdmin\(\)/);
+  });
+
+  test("keeps a real guard call and a URL string", () => {
+    const [handler] = handlers(
+      'export async function GET() {\n  const u = "https://x.test"; // note\n  await requireAdmin();\n}',
+    );
+    expect(handler?.body).toMatch(/\brequireAdmin\(\)/);
+    expect(handler?.body).toContain("https://x.test");
   });
 });
