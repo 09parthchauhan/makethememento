@@ -35,7 +35,14 @@ export type ImageUploadInput = {
 
 export type ImageUploadResult =
   | { purpose: "gallery"; product: AdminProductDetail }
-  | { purpose: "template"; key: string; url: string };
+  | {
+      purpose: "template";
+      key: string;
+      url: string;
+      width: number;
+      height: number;
+      downscaled: boolean;
+    };
 
 export const MAX_GALLERY_IMAGES = 10;
 
@@ -122,7 +129,14 @@ export async function uploadProductImage(
             PRODUCT_IMAGES_BUCKET,
             key,
           );
-          return { purpose, key, url };
+          return {
+            purpose,
+            key,
+            url,
+            width: image.width,
+            height: image.height,
+            downscaled: image.downscaled,
+          };
         }
         const imageKeys = [...product.imageKeys, key];
         await tx

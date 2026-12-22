@@ -35,6 +35,9 @@ export async function POST(request: Request, context: Context) {
       adminTemplateImageUploadSchema.parse({
         key: result.key,
         url: result.url,
+        width: result.width,
+        height: result.height,
+        downscaled: result.downscaled,
       }),
       { status: 201 },
     );

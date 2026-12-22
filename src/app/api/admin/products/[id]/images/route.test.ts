@@ -218,6 +218,9 @@ describe("POST /api/admin/products/[id]/images", () => {
           purpose: "template",
           key,
           url: `https://storage.invalid/${key}`,
+          width: 800,
+          height: 600,
+          downscaled: false,
         };
       },
     );

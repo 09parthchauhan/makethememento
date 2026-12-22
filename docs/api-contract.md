@@ -471,8 +471,11 @@ The server generates the storage key; the client never sends one.
   `{ "imageKeys": { "from": [...], "to": [...] }, "upload": { "key": "string", "bytes": 0, "sha256": "hex" } }`.
 - `template`: allowed for `buy` products only; a `quote` product returns `rule_violation` (409). Stored as PNG
   at `templates/{productId}/{uuid}.png`; no product column changes. Returns HTTP 201 with
-  `{ "key": "templates/<productId>/<uuid>.png", "url": "string" }`; pass `key` as `templateImageKey` in a
-  template `POST` or `PATCH`. Audit action `product.template_image_upload` with `{ "upload": { ... } }`.
+  `{ "key": "templates/<productId>/<uuid>.png", "url": "string", "width": 2400, "height": 1600, "downscaled": true }`;
+  pass `key` as `templateImageKey` in a template `POST` or `PATCH`. `width` and `height` are the pixel size of the
+  stored PNG after re-encoding, and `downscaled` is `true` when the original's longest side was over 2400 px and
+  was reduced to 2400 px. Measure `printArea` against the stored `width` and `height`, not the original file.
+  Audit action `product.template_image_upload` with `{ "upload": { ... } }`.
 
 `bytes` and `sha256` describe the stored (re-encoded) object. Audit rows and logs never contain file bytes or
 the original filename. An unknown product returns `not_found` (404).

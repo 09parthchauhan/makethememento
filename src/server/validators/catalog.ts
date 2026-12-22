@@ -563,6 +563,9 @@ export type ImageUploadPurpose = z.infer<typeof imageUploadPurposeSchema>;
 export const adminTemplateImageUploadSchema = z.strictObject({
   key: z.string().min(1),
   url: z.string().min(1),
+  width: z.int().min(1),
+  height: z.int().min(1),
+  downscaled: z.boolean(),
 });
 export type AdminTemplateImageUpload = z.infer<
   typeof adminTemplateImageUploadSchema
