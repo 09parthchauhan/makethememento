@@ -50,6 +50,13 @@
       "when": 1797787018917,
       "tag": "0006_products_purchase_mode",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797944969273,
+      "tag": "0007_sizes_compare_at_price",
+      "breakpoints": true
     }
   ]
 }

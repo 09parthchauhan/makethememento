@@ -99,6 +99,12 @@ export const products = pgTable(
       .default(sql`'{}'::text[]`),
     active: boolean("active").notNull().default(true),
     sortOrder: integer("sort_order").notNull().default(0),
+    /**
+     * Whether the storefront may show each size's crossed-out reference
+     * price. Off until an admin switches it on; the customer always pays
+     * `price_usd_cents` either way (migration 0007).
+     */
+    compareAtEnabled: boolean("compare_at_enabled").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -150,6 +156,12 @@ export const productSizes = pgTable(
       mode: "number",
     }).notNull(),
     priceUsdCents: integer("price_usd_cents").notNull(),
+    /**
+     * Optional crossed-out reference price, always above the price the
+     * customer pays. Null means the size has none; the discount percentage
+     * is calculated on read and never stored (migration 0007).
+     */
+    compareAtPriceUsdCents: integer("compare_at_price_usd_cents"),
     currency: currency(),
     /** Option name to display value; never used to calculate a price. */
     attributes: jsonb("attributes")
@@ -173,6 +185,12 @@ export const productSizes = pgTable(
     check(
       "product_sizes_price_check",
       sql`${t.priceUsdCents} between 1 and 1000000`,
+    ),
+    // Re-checked on every insert and update, so raising the price to or
+    // above the reference price is refused for every role.
+    check(
+      "product_sizes_compare_at_check",
+      sql`${t.compareAtPriceUsdCents} is null or (${t.compareAtPriceUsdCents} > ${t.priceUsdCents} and ${t.compareAtPriceUsdCents} <= 1000000)`,
     ),
     nonNegative("product_sizes_sort_order_check", t.sortOrder),
     usdOnly("product_sizes_currency_check", t.currency),
