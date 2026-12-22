@@ -572,23 +572,39 @@ describe("updateAdminProduct basics", () => {
     expect(await audits()).toHaveLength(0);
   });
 
-  test("the worst-case audit entry (long non-ASCII text plus other fields) fits the 16 KiB limit", async () => {
+  test("the worst-case audit entry (every audited field at maximum length, 4-byte characters) fits the 16 KiB limit", async () => {
+    const emoji = "\u{1F600}";
     const product = await seedProduct({
-      description: "€".repeat(2000),
-      name: "n".repeat(120),
+      description: emoji.repeat(1500),
+      name: emoji.repeat(120),
+      slug: "a".repeat(200),
+      productType: "a".repeat(40),
+      sortOrder: 10000,
+      active: false,
+      purchaseMode: "quote",
     });
+    const longKey = (n: number) => `${String(n).repeat(1)}${emoji.repeat(299)}`;
+    const before = Array.from({ length: 10 }, (_, i) => longKey(i));
     await db
       .update(products)
-      .set({ imageKeys: [imageKey(product.id, 1), imageKey(product.id, 2)] })
+      .set({ imageKeys: before })
       .where(eq(products.id, product.id));
     await patch(product.id, {
-      description: "ü".repeat(2000),
-      name: "m".repeat(120),
-      slug: "s".repeat(200),
-      productType: "t".repeat(40),
-      imageKeys: [imageKey(product.id, 2), imageKey(product.id, 1)],
+      categoryId: posters.id,
+      description: "\u{1F680}".repeat(1500),
+      name: "\u{1F680}".repeat(120),
+      slug: "b".repeat(200),
+      productType: "b".repeat(40),
+      sortOrder: 9999,
+      purchaseMode: "buy",
+      imageKeys: [...before].reverse(),
     });
-    expect(await audits()).toHaveLength(1);
+    const rows = await audits();
+    expect(rows).toHaveLength(1);
+    const [size] = await db.execute<{ bytes: number }>(
+      sql`select pg_column_size(changes) as bytes from admin_audit_log`,
+    );
+    expect(Number(size?.bytes)).toBeLessThanOrEqual(16 * 1024);
   });
 });
 
