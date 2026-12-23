@@ -583,6 +583,12 @@ describe("compare-at price", () => {
       (c) => c.slug === "canvas-wall-art",
     );
     expect(canvas?.products[0]).toMatchObject({ fromPriceUsdCents: 4900 });
+    expect(Object.keys(canvas?.products[0] ?? {})).not.toContain(
+      "fromDiscountPercent",
+    );
+    expect(Object.keys(canvas?.products[0] ?? {})).not.toContain(
+      "fromCompareAtUsdCents",
+    );
   });
 
   test("the from-block follows the cheapest size, not the one with the biggest discount", async () => {
@@ -593,6 +599,41 @@ describe("compare-at price", () => {
       .update(productSizes)
       .set({ compareAtPriceUsdCents: 100_000 })
       .where(eq(productSizes.label, "Large"));
+    const { body } = await get("/api/categories");
+    const canvas = (body as CategoryBody).categories.find(
+      (c) => c.slug === "canvas-wall-art",
+    );
+    expect(canvas?.products[0]).toMatchObject({
+      fromPriceUsdCents: 4900,
+      fromCompareAtUsdCents: 9800,
+      fromDiscountPercent: 50,
+    });
+  });
+
+  test("two active sizes with the same lowest price: the lowest id sets the from-block", async () => {
+    await enable();
+    await db.delete(productSizes).where(eq(productSizes.productId, productId));
+    // Inserted in the opposite order of their ids, with different reference prices.
+    await db.insert(productSizes).values([
+      {
+        id: "b0000000-0000-4000-8000-000000000002",
+        productId,
+        label: "Twin B",
+        widthIn: 10,
+        heightIn: 10,
+        priceUsdCents: 4900,
+        compareAtPriceUsdCents: 20000,
+      },
+      {
+        id: "b0000000-0000-4000-8000-000000000001",
+        productId,
+        label: "Twin A",
+        widthIn: 12,
+        heightIn: 12,
+        priceUsdCents: 4900,
+        compareAtPriceUsdCents: 9800,
+      },
+    ]);
     const { body } = await get("/api/categories");
     const canvas = (body as CategoryBody).categories.find(
       (c) => c.slug === "canvas-wall-art",

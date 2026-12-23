@@ -25,6 +25,7 @@ const MIGRATIONS = "src/server/db/migrations";
 const OWNER_ROLE = "mm_upgrade_owner_test";
 const LAST_LEGACY_MIGRATION = "0003_designs_update_columns";
 const LAST_BEFORE_PURCHASE_MODE = "0005_catalogue_privileges";
+const LAST_BEFORE_COMPARE_AT = "0006_products_purchase_mode";
 
 const testUrl = new URL(requireTestDatabaseUrl());
 const testName = decodeURIComponent(testUrl.pathname.replace(/^\//, ""));
@@ -273,6 +274,70 @@ describe("upgrading a database that already has products", () => {
         sql`select relforcerowsecurity as forced from pg_class where relname = 'products'`,
     );
     expect(forced).toEqual([{ forced: true }]);
+  });
+
+  test("adds compare-at as switched off and empty for existing data, with its check and grants", async () => {
+    await migrateAsOwner(migrationsUpTo(LAST_BEFORE_COMPARE_AT));
+    await inspect(async (sql) => {
+      await sql`
+        insert into products (id, category_id, slug, name, description, product_type, active)
+        values (${CANVAS_ID}, 'c47e9000-0000-4000-8000-000000000001', 'legacy-canvas', 'Legacy canvas', 'Synthetic', 'canvas', true)
+      `;
+      await sql`
+        insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents)
+        values
+          (${CANVAS_ID}, '12 x 16 in', 12, 16, 4900),
+          (${CANVAS_ID}, '16 x 20 in', 16, 20, 6900)
+      `;
+    });
+    expect(await appliedMigrations()).toBe(7);
+
+    await migrateAsOwner(MIGRATIONS);
+
+    expect(await appliedMigrations()).toBe(journal.entries.length);
+    const state = await inspect(async (sql) => ({
+      sizes: await sql`
+        select label, price_usd_cents as price, compare_at_price_usd_cents as "compareAt"
+        from product_sizes order by label
+      `,
+      products: await sql`
+        select slug, compare_at_enabled as enabled from products
+      `,
+      check: await sql`
+        select pg_get_constraintdef(oid) as def from pg_constraint
+        where conname = 'product_sizes_compare_at_check'
+          and conrelid = 'public.product_sizes'::regclass
+      `,
+      // Column-level ACLs only: INSERT is table-level and already covers the
+      // new columns, so each new column must carry just UPDATE for mm_app.
+      grants: await sql`
+        select c.relname as "table", a.attname as "column", a.attacl::text as acl
+        from pg_attribute a join pg_class c on c.oid = a.attrelid
+        where c.relnamespace = 'public'::regnamespace
+          and ((c.relname = 'product_sizes' and a.attname = 'compare_at_price_usd_cents')
+            or (c.relname = 'products' and a.attname = 'compare_at_enabled'))
+        order by c.relname
+      `,
+    }));
+
+    expect(state.sizes).toEqual([
+      { label: "12 x 16 in", price: 4900, compareAt: null },
+      { label: "16 x 20 in", price: 6900, compareAt: null },
+    ]);
+    expect(state.products).toEqual([{ slug: "legacy-canvas", enabled: false }]);
+    expect(state.check).toHaveLength(1);
+    expect(state.grants).toEqual([
+      {
+        table: "product_sizes",
+        column: "compare_at_price_usd_cents",
+        acl: `{mm_app=w/${OWNER_ROLE}}`,
+      },
+      {
+        table: "products",
+        column: "compare_at_enabled",
+        acl: `{mm_app=w/${OWNER_ROLE}}`,
+      },
+    ]);
   });
 
   test("fails and changes nothing when a product has an unknown type", async () => {

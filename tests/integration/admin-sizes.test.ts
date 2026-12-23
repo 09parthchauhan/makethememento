@@ -55,9 +55,13 @@ const auditActual = await vi.importActual<typeof AuditModule>(
 
 const { db, close } = connectAsOwner();
 const second = connectAsOwner();
+const holder = connectAsOwner();
+const monitor = connectAsOwner();
 afterAll(async () => {
   await close();
   await second.close();
+  await holder.close();
+  await monitor.close();
 });
 
 const [canvas] = FIXED_CATEGORIES;
@@ -819,5 +823,107 @@ describe("locking", () => {
       held.release();
       await Promise.allSettled([switching, creating]);
     }
+  });
+
+  // A separate pool holds the product row lock until both writes are queued
+  // behind it, so they can only run one after the other. Without the lock on
+  // either path the unlocked write would not wait and the check below fails.
+  async function raceSwitchOnAgainst(
+    productId: string,
+    otherWrite: () => Promise<unknown>,
+  ) {
+    const before = (await db.select().from(products)).find(
+      (row) => row.id === productId,
+    );
+    if (!before) throw new Error("product");
+    const held = gate();
+    const locked = gate();
+    const holding = holder.db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select id from products where id = ${productId} for update`,
+      );
+      locked.release();
+      await held.promise;
+    });
+    let switching: Promise<unknown> = Promise.resolve();
+    let other: Promise<unknown> = Promise.resolve();
+    try {
+      await locked.promise;
+      switching = updateAdminProduct(
+        admin,
+        productId,
+        { compareAtEnabled: true },
+        iso(before.updatedAt),
+      );
+      sessionDb = second.db;
+      try {
+        other = otherWrite();
+      } finally {
+        sessionDb = undefined;
+      }
+      let waiting = 0;
+      for (let i = 0; i < 50 && waiting < 2; i += 1) {
+        const rows = await monitor.db.execute(sql`
+          select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `);
+        waiting = Number((rows[0] as { waiting: number }).waiting);
+        if (waiting < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(waiting).toBe(2);
+      expect(await isSettled(switching, 200)).toBe(false);
+      expect(await isSettled(other, 200)).toBe(false);
+      held.release();
+      await holding;
+      const results = await Promise.allSettled([switching, other]);
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+      const rejected = results.find((r) => r.status === "rejected");
+      expect(rejected?.reason).toBeInstanceOf(AdminCatalogError);
+      expect(rejected?.reason).toMatchObject({ code: "rule_violation" });
+    } finally {
+      held.release();
+      await Promise.allSettled([holding, switching, other]);
+    }
+    const [product] = await db
+      .select()
+      .from(products)
+      .where(eq(products.id, productId));
+    const gaps = (
+      await db
+        .select()
+        .from(productSizes)
+        .where(eq(productSizes.productId, productId))
+    ).filter((size) => size.active && size.compareAtPriceUsdCents === null);
+    expect(product?.compareAtEnabled === true && gaps.length > 0).toBe(false);
+  }
+
+  test("removing a size's compare-at races an in-flight switch-on without leaving a gap", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    const target = await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    await raceSwitchOnAgainst(product.id, async () =>
+      updateAdminSize(
+        admin,
+        product.id,
+        target.id,
+        { compareAtPriceUsdCents: null },
+        iso(target.updatedAt),
+      ),
+    );
+  });
+
+  test("restoring an archived size without a compare-at races an in-flight switch-on without leaving a gap", async () => {
+    const product = await seedProduct();
+    await seedSize(product.id, { compareAtPriceUsdCents: 9800 });
+    const archived = await seedSize(product.id, { active: false });
+    await raceSwitchOnAgainst(product.id, async () =>
+      updateAdminSize(
+        admin,
+        product.id,
+        archived.id,
+        { active: true },
+        iso(archived.updatedAt),
+      ),
+    );
   });
 });
