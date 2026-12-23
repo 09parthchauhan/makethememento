@@ -868,7 +868,8 @@ describe("locking", () => {
           where datname = current_database() and wait_event_type = 'Lock'
         `);
         waiting = Number((rows[0] as { waiting: number }).waiting);
-        if (waiting < 2) await new Promise((resolve) => setTimeout(resolve, 100));
+        if (waiting < 2)
+          await new Promise((resolve) => setTimeout(resolve, 100));
       }
       expect(waiting).toBe(2);
       expect(await isSettled(switching, 200)).toBe(false);

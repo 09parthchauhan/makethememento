@@ -33,7 +33,7 @@ A size may also have an optional **compare-at price**: a crossed-out reference p
 `priceUsdCents`. The customer always pays `priceUsdCents`. A product carries `compareAtEnabled`, and the
 storefront is told about a reference price only when that flag is on AND the size itself has one; otherwise
 the public fields are **absent**, never `null`. The discount percentage is calculated on every read as
-`floor((1 - price / compareAt) * 100)` and is never stored.
+`floor((compareAt - price) * 100 / compareAt)` using integer arithmetic only (for example price 8700 and compare-at 10000 give 13; never use floating point), and is never stored.
 
 Optional templates hold customizer settings. A template with `sizeId: null` applies to every size of its
 product.
@@ -440,6 +440,10 @@ The compare-at price is a crossed-out reference only; the customer always pays `
   allowed only when every **active** size already has a compare-at price; otherwise HTTP 409 with
   `rule_violation`. Archived sizes and a product with no sizes never block it. Switching it off is
   always allowed.
+- Switching it on for a `quote` product, or for a product with no active sizes, is allowed. It cannot
+  leak anything, because the public fields appear only for a size that has a compare-at price. Any size
+  added or restored later must carry a compare-at price while the product is switched on (HTTP 409
+  `rule_violation` otherwise).
 - While a product is switched on, a size write that would leave an active size without a reference
   price returns HTTP 409 with `rule_violation`: creating such a size, removing its compare-at price,
   or restoring it from the archive without one. The product is never silently switched off, so an
