@@ -33,6 +33,7 @@ const detail = {
   },
   sortOrder: 0,
   active: false,
+  compareAtEnabled: false,
   imageKeys: [],
   images: [],
   sizes: [],

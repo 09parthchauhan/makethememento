@@ -37,6 +37,7 @@ const summary = {
   activeSizeCount: 0,
   fromPriceUsdCents: null,
   currency: "USD",
+  compareAtEnabled: false,
   createdAt: stamp,
   updatedAt: stamp,
 };
@@ -50,6 +51,7 @@ const detail = {
   category,
   sortOrder: 0,
   active: false,
+  compareAtEnabled: false,
   imageKeys: [],
   images: [],
   sizes: [],

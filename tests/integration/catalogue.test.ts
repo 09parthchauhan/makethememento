@@ -371,6 +371,7 @@ describe("catalogue schema", () => {
       [
         "active",
         "category_id",
+        "compare_at_enabled",
         "description",
         "image_keys",
         "name",
@@ -386,6 +387,7 @@ describe("catalogue schema", () => {
       [
         "active",
         "attributes",
+        "compare_at_price_usd_cents",
         "height_in",
         "label",
         "price_usd_cents",
@@ -523,6 +525,70 @@ describe("catalogue constraints", () => {
       );
     },
   );
+
+  // The compare-at price is optional, must be strictly above the price the
+  // customer pays, and shares the price's upper bound. Migration 0007.
+  describe("compare-at price", () => {
+    const setCompareAt = (cents: number | null) =>
+      sql`update product_sizes set compare_at_price_usd_cents = ${cents} where id = ${c.sizeId}`;
+
+    test("defaults to null and products default to switched off", async () => {
+      const [row] = await ownerRows<{
+        compareAt: number | null;
+        enabled: boolean;
+      }>(sql`
+        select s.compare_at_price_usd_cents as "compareAt", p.compare_at_enabled as enabled
+        from product_sizes s join products p on p.id = s.product_id
+        where s.id = ${c.sizeId}
+      `);
+      expect(row).toEqual({ compareAt: null, enabled: false });
+    });
+
+    test.each([4901, 1_000_000])(
+      "accepts %i cents above a 4900 cent price",
+      async (cents) => {
+        await db.execute(setCompareAt(cents));
+      },
+    );
+
+    test("accepts null, which clears it", async () => {
+      await db.execute(setCompareAt(9800));
+      await db.execute(setCompareAt(null));
+    });
+
+    test.each([4900, 4899, 0, -1, 1_000_001])(
+      "rejects %i cents against a 4900 cent price",
+      async (cents) => {
+        await expectPgError(
+          db.execute(setCompareAt(cents)),
+          SQLSTATE.checkViolation,
+        );
+      },
+    );
+
+    test("refuses a price change that would reach the compare-at price", async () => {
+      await db.execute(setCompareAt(5900));
+      await expectPgError(
+        db.execute(
+          sql`update product_sizes set price_usd_cents = 5900 where id = ${c.sizeId}`,
+        ),
+        SQLSTATE.checkViolation,
+      );
+      await db.execute(
+        sql`update product_sizes set price_usd_cents = 5899 where id = ${c.sizeId}`,
+      );
+    });
+
+    test("refuses an insert whose compare-at is not above its price", async () => {
+      await expectPgError(
+        db.execute(sql`
+          insert into product_sizes (product_id, label, width_in, height_in, price_usd_cents, compare_at_price_usd_cents)
+          values (${c.productId}, 'Bad compare-at', 1, 1, 500, 500)
+        `),
+        SQLSTATE.checkViolation,
+      );
+    });
+  });
 
   test.each(CATALOGUE_TABLES)(
     "rejects a negative sort order in %s",
@@ -861,14 +927,14 @@ describe("catalogue writes", () => {
         sql`update products set category_id = ${c.archivedCategoryId}, slug = 'renamed',
               name = 'Renamed', description = 'New', product_type = 'acrylic',
               image_keys = array['products/x/y.webp'], active = false, sort_order = 3,
-              updated_at = now()
+              compare_at_enabled = true, updated_at = now()
             where id = ${c.productId} returning id`,
       ),
       sizes: await appRows<{ id: string }>(
         tx,
         sql`update product_sizes set label = 'Renamed', width_in = 11, height_in = 14,
-              price_usd_cents = 5900, active = false, sort_order = 2,
-              attributes = '{"shape":"Circle"}'::jsonb, updated_at = now()
+              price_usd_cents = 5900, compare_at_price_usd_cents = 7900, active = false,
+              sort_order = 2, attributes = '{"shape":"Circle"}'::jsonb, updated_at = now()
             where id = ${c.sizeId} returning id`,
       ),
       templates: await appRows<{ id: string }>(

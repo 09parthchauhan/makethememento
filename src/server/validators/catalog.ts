@@ -67,15 +67,83 @@ function quoteHasNoSizes(
 
 const publicImageSchema = z.object({ url: z.string().min(1), alt: z.string() });
 
-export const publicSizeSchema = z.object({
-  id: z.uuid(),
-  label: z.string(),
-  attributes: z.record(z.string(), z.string()).default({}),
-  widthIn: z.number().positive(),
-  heightIn: z.number().positive(),
-  priceUsdCents,
-  currency: z.literal("USD"),
-});
+/**
+ * The crossed-out reference price as a whole-number discount:
+ * floor((1 - price / compareAt) * 100), in integer arithmetic so a value such
+ * as 6600 of 10000 gives 34 and not 33. Never stored.
+ */
+export function discountPercent(
+  priceUsdCents: number,
+  compareAtUsdCents: number,
+): number {
+  return Math.floor(
+    ((compareAtUsdCents - priceUsdCents) * 100) / compareAtUsdCents,
+  );
+}
+
+const compareAtUsdCents = z.int().min(2).max(1_000_000);
+/** 0 is possible (a one cent saving on $10,000); 100 is not. */
+const discountPercentSchema = z.int().min(0).max(99);
+
+/**
+ * Both compare-at fields are present together or not at all: a response never
+ * carries them as null, so the storefront shows the crossed-out price exactly
+ * when it sees them.
+ */
+function comparePair(
+  compareAt: number | undefined,
+  discount: number | undefined,
+  price: number | null,
+  ctx: z.RefinementCtx,
+  path: [string, string],
+) {
+  if (compareAt === undefined && discount === undefined) return;
+  if (compareAt === undefined || discount === undefined || price === null) {
+    ctx.addIssue({
+      code: "custom",
+      path: [path[0]],
+      message: "The compare-at price and its discount go together.",
+    });
+    return;
+  }
+  if (compareAt <= price) {
+    ctx.addIssue({
+      code: "custom",
+      path: [path[0]],
+      message: "A compare-at price is above the price.",
+    });
+    return;
+  }
+  if (discount !== discountPercent(price, compareAt)) {
+    ctx.addIssue({
+      code: "custom",
+      path: [path[1]],
+      message: "The discount must be calculated from the two prices.",
+    });
+  }
+}
+
+export const publicSizeSchema = z
+  .object({
+    id: z.uuid(),
+    label: z.string(),
+    attributes: z.record(z.string(), z.string()).default({}),
+    widthIn: z.number().positive(),
+    heightIn: z.number().positive(),
+    priceUsdCents,
+    compareAtUsdCents: compareAtUsdCents.optional(),
+    discountPercent: discountPercentSchema.optional(),
+    currency: z.literal("USD"),
+  })
+  .superRefine((size, ctx) =>
+    comparePair(
+      size.compareAtUsdCents,
+      size.discountPercent,
+      size.priceUsdCents,
+      ctx,
+      ["compareAtUsdCents", "discountPercent"],
+    ),
+  );
 
 export const publicVariantSchema = z.object({
   label: z.string(),
@@ -137,6 +205,8 @@ export const publicProductSummarySchema = z
     purchaseMode: purchaseModeSchema,
     imageUrl: z.string().nullable(),
     fromPriceUsdCents: priceUsdCents.nullable(),
+    fromCompareAtUsdCents: compareAtUsdCents.optional(),
+    fromDiscountPercent: discountPercentSchema.optional(),
     currency: z.literal("USD"),
   })
   .superRefine((summary, ctx) => {
@@ -150,6 +220,14 @@ export const publicProductSummarySchema = z
         message: "Only a quote product has no price.",
       });
     }
+    // The block describes the size that sets fromPriceUsdCents.
+    comparePair(
+      summary.fromCompareAtUsdCents,
+      summary.fromDiscountPercent,
+      summary.fromPriceUsdCents,
+      ctx,
+      ["fromCompareAtUsdCents", "fromDiscountPercent"],
+    );
   });
 
 /** One item of GET /api/categories. */
@@ -311,6 +389,9 @@ export const adminProductPatchSchema = z
     purchaseMode: purchaseModeSchema.optional(),
     sortOrder: adminSortOrderSchema.optional(),
     active: z.boolean().optional(),
+    // Switching this on needs a compare-at price on every active size; the
+    // service decides that under the product row lock.
+    compareAtEnabled: z.boolean().optional(),
     imageKeys: z
       .array(adminImageKeySchema)
       .max(10)
@@ -350,6 +431,7 @@ export const productSummarySchema = z.object({
   activeSizeCount: z.number().int().min(0),
   fromPriceUsdCents: priceUsdCents.nullable(),
   currency: z.literal("USD"),
+  compareAtEnabled: z.boolean(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -402,6 +484,9 @@ export const adminSizeAttributesSchema = noReservedAttributeNames.pipe(
 );
 
 const adminPriceSchema = z.int().min(1).max(1_000_000);
+// Above the price, so 1 cent can never be one. The service compares it with
+// the price the write leaves behind; the database check does so again.
+const adminCompareAtSchema = z.int().min(2).max(1_000_000).nullable();
 const adminSizeLabelSchema = safeText(1, 120);
 
 export const adminSizeCreateSchema = z.strictObject({
@@ -409,6 +494,7 @@ export const adminSizeCreateSchema = z.strictObject({
   widthIn: adminDimensionSchema,
   heightIn: adminDimensionSchema,
   priceUsdCents: adminPriceSchema,
+  compareAtPriceUsdCents: adminCompareAtSchema.optional(),
   sortOrder: adminSortOrderSchema.optional(),
   active: z.boolean().optional(),
   attributes: adminSizeAttributesSchema.optional(),
@@ -421,6 +507,7 @@ export const adminSizePatchSchema = z
     widthIn: adminDimensionSchema.optional(),
     heightIn: adminDimensionSchema.optional(),
     priceUsdCents: adminPriceSchema.optional(),
+    compareAtPriceUsdCents: adminCompareAtSchema.optional(),
     sortOrder: adminSortOrderSchema.optional(),
     active: z.boolean().optional(),
     attributes: adminSizeAttributesSchema.optional(),
@@ -437,6 +524,7 @@ export const adminSizeSchema = z.object({
   widthIn: z.number().positive(),
   heightIn: z.number().positive(),
   priceUsdCents,
+  compareAtPriceUsdCents: z.int().min(2).max(1_000_000).nullable(),
   currency: z.literal("USD"),
   attributes: z.record(z.string(), z.string()),
   sortOrder: z.number().int(),
@@ -546,6 +634,7 @@ export const adminProductDetailSchema = z.object({
   category: adminCategoryRefSchema,
   sortOrder: z.number().int(),
   active: z.boolean(),
+  compareAtEnabled: z.boolean(),
   imageKeys: z.array(z.string()),
   images: z.array(z.object({ key: z.string(), url: z.string().min(1) })),
   sizes: z.array(adminSizeSchema),

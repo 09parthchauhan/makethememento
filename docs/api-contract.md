@@ -29,6 +29,12 @@ option selectors instead of parsing the label. For example:
 
 Price comes only from `priceUsdCents`. The server never calculates a price from `attributes`.
 
+A size may also have an optional **compare-at price**: a crossed-out reference price, always above
+`priceUsdCents`. The customer always pays `priceUsdCents`. A product carries `compareAtEnabled`, and the
+storefront is told about a reference price only when that flag is on AND the size itself has one; otherwise
+the public fields are **absent**, never `null`. The discount percentage is calculated on every read as
+`floor((compareAt - price) * 100 / compareAt)` using integer arithmetic only (for example price 8700 and compare-at 10000 give 13; never use floating point), and is never stored.
+
 Optional templates hold customizer settings. A template with `sizeId: null` applies to every size of its
 product.
 
@@ -101,6 +107,8 @@ Response:
           "purchaseMode": "buy | quote",
           "imageUrl": "string | null",
           "fromPriceUsdCents": "number | null",
+          "fromCompareAtUsdCents": 9800,
+          "fromDiscountPercent": 50,
           "currency": "USD"
         }
       ]
@@ -110,6 +118,11 @@ Response:
 ```
 
 `fromPriceUsdCents` is the lowest active size price for `buy` products, and `null` for `quote` products.
+
+`fromCompareAtUsdCents` and `fromDiscountPercent` describe the same size that sets `fromPriceUsdCents` (the
+cheapest active one, not the one with the largest discount). Both keys are present together, or both are
+absent: they appear only when the product's `compareAtEnabled` is `true` and that cheapest size has a
+compare-at price. They are never `null`, and a `quote` product never carries them.
 
 #### GET /api/products?category=&lt;slug&gt;
 
@@ -138,6 +151,8 @@ Response:
           "widthIn": 12,
           "heightIn": 16,
           "priceUsdCents": 4900,
+          "compareAtUsdCents": 9800,
+          "discountPercent": 50,
           "currency": "USD"
         }
       ],
@@ -180,6 +195,8 @@ Response is one product list item, not wrapped in `products`, plus `templates`:
       "widthIn": 12,
       "heightIn": 16,
       "priceUsdCents": 4900,
+      "compareAtUsdCents": 9800,
+      "discountPercent": 50,
       "currency": "USD"
     }
   ],
@@ -288,6 +305,8 @@ Every admin request is checked in this order. The first failing step answers:
 | `label` (size)                    | Text, 1 to 120 characters, unique per product                                                                                   |
 | `widthIn`, `heightIn`             | Number greater than 0, at most 9999.99, at most 2 decimal places                                                                |
 | `priceUsdCents`                   | Integer from 1 through 1000000                                                                                                  |
+| `compareAtPriceUsdCents`          | Integer from 2 through 1000000, or `null`; optional on create and PATCH. Must be above `priceUsdCents`                          |
+| `compareAtEnabled` (product)      | Boolean; PATCH only. A product is always created switched off                                                                   |
 | `variantLabel`                    | Text, 1 to 80 characters                                                                                                        |
 | `material`                        | Text, 1 to 60 characters, or `null`                                                                                             |
 | `thicknessMm`                     | Number greater than 0, at most 9999.99, at most 2 decimal places, or `null`                                                     |
@@ -322,7 +341,7 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
 { "id": "uuid", "slug": "string", "name": "string", "productType": "string", "purchaseMode": "buy | quote",
   "category": { "id": "uuid", "slug": "string", "name": "string" },
   "sortOrder": 0, "active": false, "imageCount": 0, "activeSizeCount": 0,
-  "fromPriceUsdCents": "number | null", "currency": "USD",
+  "fromPriceUsdCents": "number | null", "currency": "USD", "compareAtEnabled": false,
   "createdAt": "date", "updatedAt": "date" }
 ```
 
@@ -333,9 +352,13 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
 
 ```
 { "id": "uuid", "label": "string", "widthIn": 12, "heightIn": 16, "priceUsdCents": 4900,
+  "compareAtPriceUsdCents": "number | null",
   "currency": "USD", "attributes": { "<name>": "string" }, "sortOrder": 0, "active": true,
   "createdAt": "date", "updatedAt": "date" }
 ```
+
+Unlike the public shapes, admin responses always carry `compareAtPriceUsdCents` and `compareAtEnabled`,
+whichever way they are set, so an admin screen can edit a reference price while it is switched off.
 
 `AdminTemplate`:
 
@@ -353,7 +376,7 @@ All money is integer cents with `currency: "USD"`. All dates are ISO 8601 UTC st
 { "id": "uuid", "slug": "string", "name": "string", "description": "string", "productType": "string",
   "purchaseMode": "buy | quote",
   "category": { "id": "uuid", "slug": "string", "name": "string" },
-  "sortOrder": 0, "active": false,
+  "sortOrder": 0, "active": false, "compareAtEnabled": false,
   "imageKeys": [ "products/<productId>/<uuid>.webp" ],
   "images": [ { "key": "string", "url": "string" } ],
   "sizes": [ AdminSize ], "templates": [ AdminTemplate ],
@@ -385,7 +408,7 @@ Category slugs are immutable. The four fixed categories are the only categories 
   `active: false` and no images, and returns `AdminProductDetail` with HTTP 201. A `categoryId` that does
   not exist returns `invalid_input` (400).
 - `PATCH /api/admin/products/[id]` accepts `categoryId`, `slug`, `name`, `description`, `productType`,
-  `purchaseMode`, `sortOrder`, `active` and `imageKeys`, plus `expectedUpdatedAt`. It returns
+  `purchaseMode`, `sortOrder`, `active`, `compareAtEnabled` and `imageKeys`, plus `expectedUpdatedAt`. It returns
   `AdminProductDetail`. `purchaseMode` may be changed only while the product has no active sizes; changing it
   while the product has an active size returns HTTP 409 with `rule_violation`. `imageKeys` has at most 10
   entries (more returns `invalid_input`) and can only reorder or remove keys already attached: a duplicate key returns `invalid_input` (400) and a key not already
@@ -404,10 +427,37 @@ that would break this returns HTTP 409 with `rule_violation`:
 - changing `purchaseMode` while the product has an active size;
 - archiving a category that has an active product.
 
+#### Compare-at price
+
+The compare-at price is a crossed-out reference only; the customer always pays `priceUsdCents`.
+
+- `compareAtPriceUsdCents` is optional on a size `POST` and `PATCH`, and is an integer or `null`
+  (`null` removes it). `GET` and write responses always include it.
+- The reference price must stay strictly above the price the write leaves behind. A compare-at at or
+  below the price, and a price change that would reach or pass the stored compare-at, both return
+  HTTP 400 with `invalid_input`. Both may move in one `PATCH` as long as the result still holds.
+- `compareAtEnabled` is switched per product with `PATCH /api/admin/products/[id]`. Switching it on is
+  allowed only when every **active** size already has a compare-at price; otherwise HTTP 409 with
+  `rule_violation`. Archived sizes and a product with no sizes never block it. Switching it off is
+  always allowed.
+- Switching it on for a `quote` product, or for a product with no active sizes, is allowed. It cannot
+  leak anything, because the public fields appear only for a size that has a compare-at price. Any size
+  added or restored later must carry a compare-at price while the product is switched on (HTTP 409
+  `rule_violation` otherwise).
+- While a product is switched on, a size write that would leave an active size without a reference
+  price returns HTTP 409 with `rule_violation`: creating such a size, removing its compare-at price,
+  or restoring it from the archive without one. The product is never silently switched off, so an
+  admin either gives the size a reference price, archives it, or switches the product off first.
+  Archiving such a size, and creating one that is already archived, stay allowed.
+- The toggle and every size write take the same product row lock, so a size write that races a toggle
+  waits for it and is then judged against the committed result.
+- Both values are recorded in the audit entry like any other field, with their old and new values.
+
 #### Size writes
 
 `POST /api/admin/products/[id]/sizes` accepts `label`, `widthIn`, `heightIn`, `priceUsdCents`, and optional
-`sortOrder`, `active` (default `true`) and `attributes` (default `{}`). It returns `AdminSize` with HTTP 201.
+`compareAtPriceUsdCents` (default `null`), `sortOrder`, `active` (default `true`) and `attributes`
+(default `{}`). It returns `AdminSize` with HTTP 201.
 Creating a size for a product whose `purchaseMode` is `"quote"` returns HTTP 409 with `rule_violation`.
 A `quote` product may still hold archived sizes.
 `PATCH /api/admin/products/[id]/sizes/[sizeId]` accepts the same fields, all optional, plus

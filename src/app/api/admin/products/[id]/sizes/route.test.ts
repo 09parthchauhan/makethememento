@@ -22,6 +22,7 @@ const size = {
   widthIn: 12,
   heightIn: 16,
   priceUsdCents: 4900,
+  compareAtPriceUsdCents: null,
   currency: "USD",
   attributes: {},
   sortOrder: 0,

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray, min } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import { withDbActor, type DbTransaction } from "@/server/db/client";
 import {
@@ -53,6 +53,7 @@ const productColumns = {
   imageKeys: products.imageKeys,
   active: products.active,
   sortOrder: products.sortOrder,
+  compareAtEnabled: products.compareAtEnabled,
 };
 
 const emptyRows: CatalogRows = {
@@ -80,6 +81,7 @@ async function loadChildren(
       widthIn: productSizes.widthIn,
       heightIn: productSizes.heightIn,
       priceUsdCents: productSizes.priceUsdCents,
+      compareAtPriceUsdCents: productSizes.compareAtPriceUsdCents,
       currency: productSizes.currency,
       attributes: productSizes.attributes,
       active: productSizes.active,
@@ -120,8 +122,11 @@ async function loadChildren(
 }
 
 /**
- * Category summaries need only each product's lowest active price, so the
- * database computes it instead of returning every size and template.
+ * Category summaries need only each product's cheapest active size, so the
+ * database picks that one row (DISTINCT ON, one statement whatever the
+ * number of sizes) instead of returning every size and template. The
+ * compare-at price must come from that same size, so a plain min() over the
+ * prices is not enough. The id breaks a price tie so the pick is stable.
  */
 async function loadSummaries(tx: DbTransaction): Promise<CategorySummaryRows> {
   const categoryRows = await tx
@@ -138,9 +143,10 @@ async function loadSummaries(tx: DbTransaction): Promise<CategorySummaryRows> {
     return { categories: categoryRows, products: [], prices: [] };
   }
   const priceRows = await tx
-    .select({
+    .selectDistinctOn([productSizes.productId], {
       productId: productSizes.productId,
-      fromPriceUsdCents: min(productSizes.priceUsdCents),
+      fromPriceUsdCents: productSizes.priceUsdCents,
+      fromCompareAtUsdCents: productSizes.compareAtPriceUsdCents,
     })
     .from(productSizes)
     .where(
@@ -152,13 +158,15 @@ async function loadSummaries(tx: DbTransaction): Promise<CategorySummaryRows> {
         eq(productSizes.active, true),
       ),
     )
-    .groupBy(productSizes.productId);
+    .orderBy(
+      asc(productSizes.productId),
+      asc(productSizes.priceUsdCents),
+      asc(productSizes.id),
+    );
   return {
     categories: categoryRows,
     products: productRows,
-    prices: priceRows.flatMap(({ productId, fromPriceUsdCents }) =>
-      fromPriceUsdCents === null ? [] : [{ productId, fromPriceUsdCents }],
-    ),
+    prices: priceRows,
   };
 }
 

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, count, eq, min, sql } from "drizzle-orm";
+import { and, asc, count, eq, isNull, min, sql } from "drizzle-orm";
 
 import { ForbiddenError } from "@/server/auth/errors";
 import type { StaffOrAdminAuth } from "@/server/auth/guards";
@@ -67,6 +67,7 @@ const auditedFields = (row: ProductRow) => ({
   purchaseMode: row.purchaseMode,
   sortOrder: row.sortOrder,
   active: row.active,
+  compareAtEnabled: row.compareAtEnabled,
   imageKeys: row.imageKeys,
 });
 
@@ -111,6 +112,7 @@ async function loadDetail(
     category: row.category,
     sortOrder: product.sortOrder,
     active: product.active,
+    compareAtEnabled: product.compareAtEnabled,
     imageKeys: product.imageKeys,
     images: product.imageKeys.map((key) => ({ key, url: imageUrl(key) })),
     sizes: sizes.map(toAdminSize),
@@ -182,6 +184,7 @@ export async function listAdminProducts(
       fromPriceUsdCents:
         product.purchaseMode === "quote" ? null : (stats.fromPrice ?? null),
       currency: "USD" as const,
+      compareAtEnabled: product.compareAtEnabled,
       createdAt: product.createdAt.toISOString(),
       updatedAt: product.updatedAt.toISOString(),
     }));
@@ -290,6 +293,14 @@ export async function updateAdminProduct(
         throw new AdminCatalogError("rule_violation");
       }
     }
+    // Switching compare-at on needs every active size to have a reference
+    // price. The product row is already locked, so a size write either
+    // waits for this transaction or is refused afterwards by the same rule.
+    if (afterFields.compareAtEnabled && !before.compareAtEnabled) {
+      if ((await countSizesWithoutCompareAt(tx, id)) > 0) {
+        throw new AdminCatalogError("rule_violation");
+      }
+    }
     if (afterFields.active && category) {
       const activeSizes =
         afterFields.purchaseMode === "buy" ? await countActiveSizes(tx, id) : 0;
@@ -332,6 +343,24 @@ async function countActiveSizes(
     .from(productSizes)
     .where(
       and(eq(productSizes.productId, productId), eq(productSizes.active, true)),
+    );
+  return row?.total ?? 0;
+}
+
+/** Active sizes with no compare-at price; archived sizes never block the switch. */
+async function countSizesWithoutCompareAt(
+  tx: DbTransaction,
+  productId: string,
+): Promise<number> {
+  const [row] = await tx
+    .select({ total: count() })
+    .from(productSizes)
+    .where(
+      and(
+        eq(productSizes.productId, productId),
+        eq(productSizes.active, true),
+        isNull(productSizes.compareAtPriceUsdCents),
+      ),
     );
   return row?.total ?? 0;
 }

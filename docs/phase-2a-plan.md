@@ -1,8 +1,8 @@
 # Phase 2a plan: catalogue, admin products and audit log
 
-Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) are done; PR 5 (images) is built
-(`phase-2a-product-images`). Upload limits and shapes follow `docs/api-contract.md` (8 MB file, 8.5 MB request,
-product-images stays public read with server-only writes).
+Status: PRs 1 (contract), 2 (schema), 3 (read API), 4a and 4b (admin API) and 5 (images) are merged.
+PR 6 (`phase-2a-compare-at-price`) adds the optional compare-at price. Upload limits and shapes follow
+`docs/api-contract.md` (8 MB file, 8.5 MB request, product-images stays public read with server-only writes).
 
 APPROVED by the backend owner with the decisions below. Source of truth for Phase 2a
 together with `docs/api-contract.md` (endpoint shapes) and `docs/database-security.md`.
@@ -29,6 +29,11 @@ code win. Every later session working on Phase 2a must read this file first.
 - Split Canvas layouts etc. are separate products as listed. Templates may differ per size.
 - Admin may create categories. A product belongs to exactly one category.
 - Prices: integer cents, 1 to 1,000,000; $0 is invalid.
+- Compare-at price (PR 6, agreed with the client): a size may carry an optional crossed-out reference
+  price above its own price, the customer always pays the real price, and the storefront shows the
+  reference price only when the admin switched it on for that product. The discount percentage is
+  calculated on read, never stored. No "Lowest price guaranteed" or "Ships in 24 hours" claim is part
+  of this work.
 - Product images: max 8 MB, minimum 1200 px on the shortest side, max 10 gallery images,
   jpeg/png/webp only, removed objects are kept for now (cleanup job later).
 - Activation rule: a product can go live only with at least one active size, at least one
@@ -234,11 +239,18 @@ admin product endpoints`.
    rule 14).
 3. `phase-2a-catalogue-read-api` (merged): test then feat: validators and public output shapes, public
    read service, GET categories, products, product by slug.
-4. `phase-2a-catalogue-admin-api` (remaining): test then feat: same-origin check, audit diff and atomic
+4. `phase-2a-catalogue-admin-api` (merged): test then feat: same-origin check, audit diff and atomic
    writes, then categories, products, sizes, templates (each a test commit then a feature
    commit), then the admin route guard inventory test.
-5. `phase-2a-product-images` (remaining): test then feat: validation and re-encode pipeline, server-side
+5. `phase-2a-product-images` (merged): test then feat: validation and re-encode pipeline, server-side
    upload and remove, admin upload endpoint, next/image remotePatterns.
+6. `phase-2a-compare-at-price`: test then feat: migration 0007 (`product_sizes.compare_at_price_usd_cents`
+   with its check constraint, `products.compare_at_enabled`, the two column-level UPDATE grants), the
+   validators, the admin size and product rules, and the public fields. The "an enabled product has a
+   compare-at price on every active size" rule lives in the service under the product row lock, not in a
+   database trigger; a later gap is refused with 409 `rule_violation` instead of switching the product off.
+   The public query count stays at most 6: the category summary picks the cheapest active size with
+   DISTINCT ON instead of min(), because the reference price must come from that same size.
 
 Each PR runs lint, typecheck, unit tests, integration tests and build. No migration is run and
 no storage is touched in a shared environment without the backend owner's explicit go-ahead.
