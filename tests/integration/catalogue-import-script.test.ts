@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { sql } from "drizzle-orm";
@@ -145,6 +146,51 @@ describe("scripts/import-catalogue.ts", () => {
     expect(second.code, second.out).toBe(0);
     expect(second.out).toMatch(/unchanged 357/);
     expect((await db.select().from(adminAuditLog)).length).toBe(audits);
+  });
+
+  describe("--confirm reports bad rows by row number only", () => {
+    const HEADER =
+      "product_slug,product_name,category_slug,purchase_mode,product_type_hint,size_label,height_in,width_in,price_cents,compare_at_price_cents,attributes_json,sort_order";
+    const file = resolve(
+      process.cwd(),
+      "data/catalogue/zz-confirm-bad-row.test.csv",
+    );
+    afterAll(() => rmSync(file, { force: true }));
+
+    function writeCsv(row: string) {
+      writeFileSync(file, `${HEADER}\n${row}\n`);
+    }
+    const args = [
+      "--confirm",
+      "--file=data/catalogue/zz-confirm-bad-row.test.csv",
+    ];
+
+    test("a CSV problem names the row and shows no connection detail", async () => {
+      writeCsv(
+        "bad-row,Bad Row,personalized-gifts,buy,x,Label,1,1,notmoney,,{},1",
+      );
+      const result = await runScript(args, {
+        IMPORT_DATABASE_URL: loginUrl,
+        IMPORT_ADMIN_USER_ID: adminId,
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.out).toMatch(/Row 2:/);
+      expectNoLeaks(result.out);
+      expect(result.out).not.toMatch(/postgres(ql)?:\/\//i);
+    });
+
+    test("a plan problem names the row and shows no connection detail", async () => {
+      writeCsv("bad-row,Bad Row,no-such-category,buy,x,Label,1,1,1000,,{},1");
+      const result = await runScript(args, {
+        IMPORT_DATABASE_URL: loginUrl,
+        IMPORT_ADMIN_USER_ID: adminId,
+      });
+      expect(result.code).not.toBe(0);
+      expect(result.out).toMatch(/Row 2:.*category_slug/);
+      expectNoLeaks(result.out);
+      expect(result.out).not.toMatch(/postgres(ql)?:\/\//i);
+      expect(await db.select().from(products)).toHaveLength(15);
+    });
   });
 
   test("an owner or superuser connection is refused by the role gate", async () => {
