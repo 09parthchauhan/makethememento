@@ -104,12 +104,12 @@ describe("buildPlan", () => {
       ],
     ]);
     expect(
-      buildPlan(catalogue(row("a", "S", 100)), state(existing)).products[0]?.sizes[0]
-        ?.changes,
+      buildPlan(catalogue(row("a", "S", 100)), state(existing)).products[0]
+        ?.sizes[0]?.changes,
     ).toEqual({ compareAtPriceUsdCents: null });
     expect(
-      buildPlan(catalogue(row("a", "S", 100, "600")), state(existing)).products[0]
-        ?.sizes[0]?.changes,
+      buildPlan(catalogue(row("a", "S", 100, "600")), state(existing))
+        .products[0]?.sizes[0]?.changes,
     ).toEqual({ compareAtPriceUsdCents: 600 });
   });
 
@@ -125,7 +125,10 @@ describe("buildPlan", () => {
               purchaseMode: "buy",
               sizes: [
                 size({ label: "S", active: false }),
-                size({ id: "33333333-3333-4333-8333-333333333333", label: "Extra" }),
+                size({
+                  id: "33333333-3333-4333-8333-333333333333",
+                  label: "Extra",
+                }),
               ],
             },
           ],
@@ -151,7 +154,10 @@ describe("buildPlan", () => {
   });
 
   test("a category missing from the database fails the whole plan", () => {
-    const plan = buildPlan(catalogue(row("a", "S", 100)), state(new Map(), new Map()));
+    const plan = buildPlan(
+      catalogue(row("a", "S", 100)),
+      state(new Map(), new Map()),
+    );
     expect(plan.issues).toHaveLength(1);
     expect(plan.issues[0]?.row).toBe(2);
   });
@@ -165,7 +171,10 @@ describe("buildPlan", () => {
   });
 
   test("the summary lists each product and prints no secrets", () => {
-    const plan = buildPlan(catalogue(row("a", "S", 100), row("a", "M", 200)), null);
+    const plan = buildPlan(
+      catalogue(row("a", "S", 100), row("a", "M", 200)),
+      null,
+    );
     const text = formatPlanSummary(plan);
     expect(text).toContain("a");
     expect(text).toMatch(/create 2/);

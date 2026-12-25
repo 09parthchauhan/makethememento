@@ -8,7 +8,13 @@ const buy = (
   slug: string,
   label: string,
   price: string,
-  extra: { compare?: string; category?: string; attrs?: string; name?: string; type?: string } = {},
+  extra: {
+    compare?: string;
+    category?: string;
+    attrs?: string;
+    name?: string;
+    type?: string;
+  } = {},
 ) =>
   [
     slug,
@@ -24,7 +30,8 @@ const buy = (
     extra.attrs ?? "{}",
     "1",
   ].join(",");
-const load = (...lines: string[]) => loadCatalogue([header, ...lines].join("\n") + "\n");
+const load = (...lines: string[]) =>
+  loadCatalogue([header, ...lines].join("\n") + "\n");
 
 describe("loadCatalogue", () => {
   test("groups rows into products with admin-validated create inputs", () => {
@@ -53,7 +60,9 @@ describe("loadCatalogue", () => {
 
   test("accepts unicode labels and attribute values", () => {
     const { issues } = load(
-      buy("a-one", "Round · 3\u201D", "100", { attrs: '"{""shape"":""Café""}"' }),
+      buy("a-one", "Round · 3\u201D", "100", {
+        attrs: '"{""shape"":""Café""}"',
+      }),
     );
     expect(issues).toEqual([]);
   });
@@ -66,7 +75,9 @@ describe("loadCatalogue", () => {
   });
 
   test("allows the same label in different products", () => {
-    expect(load(buy("a-one", "S", "100"), buy("b-one", "S", "100")).issues).toEqual([]);
+    expect(
+      load(buy("a-one", "S", "100"), buy("b-one", "S", "100")).issues,
+    ).toEqual([]);
   });
 
   test("refuses a category that is not one of the four fixed slugs", () => {
@@ -76,8 +87,12 @@ describe("loadCatalogue", () => {
   });
 
   test("refuses compare-at that is not above the price", () => {
-    expect(load(buy("a", "S", "100", { compare: "100" })).issues).toHaveLength(1);
-    expect(load(buy("a", "S", "100", { compare: "99" })).issues).toHaveLength(1);
+    expect(load(buy("a", "S", "100", { compare: "100" })).issues).toHaveLength(
+      1,
+    );
+    expect(load(buy("a", "S", "100", { compare: "99" })).issues).toHaveLength(
+      1,
+    );
     expect(load(buy("a", "S", "100", { compare: "101" })).issues).toEqual([]);
   });
 
@@ -86,14 +101,21 @@ describe("loadCatalogue", () => {
     expect(load(buy("a", "S<b>", "100")).issues).toHaveLength(1);
     expect(load(buy("a", "S", "0")).issues).toHaveLength(1);
     expect(load(buy("a", "S", "1000001")).issues).toHaveLength(1);
-    expect(load(buy("a", "S", "100", { type: "Bad Type" })).issues.length).toBeGreaterThan(0);
-    expect(load(buy("a", "S", "100", { attrs: '"{""x"":1}"' })).issues).toHaveLength(1);
-    expect(load(buy("a", "S", "100", { attrs: '"{""Bad"":""x""}"' })).issues).toHaveLength(1);
+    expect(
+      load(buy("a", "S", "100", { type: "Bad Type" })).issues.length,
+    ).toBeGreaterThan(0);
+    expect(
+      load(buy("a", "S", "100", { attrs: '"{""x"":1}"' })).issues,
+    ).toHaveLength(1);
+    expect(
+      load(buy("a", "S", "100", { attrs: '"{""Bad"":""x""}"' })).issues,
+    ).toHaveLength(1);
   });
 
   test("refuses rows of one product that disagree, and quote products with sizes or two rows", () => {
     expect(
-      load(buy("a", "S", "100"), buy("a", "M", "100", { name: "Other" })).issues,
+      load(buy("a", "S", "100"), buy("a", "M", "100", { name: "Other" }))
+        .issues,
     ).toHaveLength(1);
     expect(
       load(
@@ -102,7 +124,10 @@ describe("loadCatalogue", () => {
       ).issues,
     ).toHaveLength(1);
     expect(
-      load(buy("a", "S", "100"), "a,Name a,personalized-gifts,quote,crystal,,,,,,{},2").issues.length,
+      load(
+        buy("a", "S", "100"),
+        "a,Name a,personalized-gifts,quote,crystal,,,,,,{},2",
+      ).issues.length,
     ).toBeGreaterThan(0);
   });
 

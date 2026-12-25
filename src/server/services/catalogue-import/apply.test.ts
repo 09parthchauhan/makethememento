@@ -9,7 +9,9 @@ const header = CATALOGUE_COLUMNS.join(",");
 const row = (slug: string, label: string, price: number) =>
   `${slug},Name ${slug},personalized-gifts,buy,crystal,${label},4,3,${price},,{},1`;
 const plan = (state: CatalogueState | null, ...lines: string[]) => {
-  const { products, issues } = loadCatalogue([header, ...lines].join("\n") + "\n");
+  const { products, issues } = loadCatalogue(
+    [header, ...lines].join("\n") + "\n",
+  );
   expect(issues).toEqual([]);
   return buildPlan(products, state);
 };
@@ -78,12 +80,14 @@ describe("applyPlan", () => {
 
   test("a failure stops the run with only the product slug and row number", async () => {
     const s = services();
-    vi.mocked(s.createSize).mockResolvedValueOnce({}).mockRejectedValueOnce(
-      Object.assign(new Error("secret detail postgres://u:p@h/db"), {
-        name: "AdminCatalogError",
-        code: "rule_violation",
-      }),
-    );
+    vi.mocked(s.createSize)
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(
+        Object.assign(new Error("secret detail postgres://u:p@h/db"), {
+          name: "AdminCatalogError",
+          code: "rule_violation",
+        }),
+      );
     const error = await applyPlan(
       plan(null, row("a", "S", 100), row("a", "M", 200), row("b", "S", 300)),
       s,
@@ -92,7 +96,9 @@ describe("applyPlan", () => {
     const failure = error as ImportApplyError;
     expect(failure.productSlug).toBe("a");
     expect(failure.rowNumber).toBe(3);
-    expect(failure.message).toBe('Import stopped at product "a", row 3 (rule_violation).');
+    expect(failure.message).toBe(
+      'Import stopped at product "a", row 3 (rule_violation).',
+    );
     expect(failure.message).not.toContain("secret");
     expect(failure.counts.sizesCreated).toBe(1);
     expect(s.createProduct).toHaveBeenCalledTimes(1);
@@ -100,7 +106,9 @@ describe("applyPlan", () => {
 
   test("an unexpected error is reported without its message", async () => {
     const s = services();
-    vi.mocked(s.createProduct).mockRejectedValueOnce(new Error("password=hunter2"));
+    vi.mocked(s.createProduct).mockRejectedValueOnce(
+      new Error("password=hunter2"),
+    );
     const error = (await applyPlan(plan(null, row("a", "S", 100)), s).catch(
       (caught: unknown) => caught,
     )) as ImportApplyError;

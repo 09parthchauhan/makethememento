@@ -34,16 +34,20 @@ describe("parseImportFlags", () => {
   });
   test("rejects unknown flags and target values", () => {
     expect(() => parseImportFlags(["--force"])).toThrow(ImportTargetError);
-    expect(() => parseImportFlags(["--target=prod"])).toThrow(ImportTargetError);
+    expect(() => parseImportFlags(["--target=prod"])).toThrow(
+      ImportTargetError,
+    );
   });
 });
 
 describe("resolveImportTarget", () => {
   test("refuses when IMPORT_DATABASE_URL is missing or blank", () => {
-    expect(refusal(() => resolveImportTarget({}, false))).toContain("IMPORT_DATABASE_URL");
-    expect(refusal(() => resolveImportTarget({ IMPORT_DATABASE_URL: "  " }, false))).toContain(
+    expect(refusal(() => resolveImportTarget({}, false))).toContain(
       "IMPORT_DATABASE_URL",
     );
+    expect(
+      refusal(() => resolveImportTarget({ IMPORT_DATABASE_URL: "  " }, false)),
+    ).toContain("IMPORT_DATABASE_URL");
   });
 
   test("never falls back to DATABASE_URL", () => {
@@ -53,7 +57,10 @@ describe("resolveImportTarget", () => {
   });
 
   test("refuses an invalid or non-Postgres URL without echoing it", () => {
-    for (const value of ["not a url " + SECRET, `mysql://u:${SECRET}@h/db_test`]) {
+    for (const value of [
+      "not a url " + SECRET,
+      `mysql://u:${SECRET}@h/db_test`,
+    ]) {
       const message = refusal(() =>
         resolveImportTarget({ IMPORT_DATABASE_URL: value }, false),
       );
@@ -62,7 +69,10 @@ describe("resolveImportTarget", () => {
   });
 
   test("accepts a _test database without --target=remote", () => {
-    const target = resolveImportTarget({ IMPORT_DATABASE_URL: url("shop_test") }, false);
+    const target = resolveImportTarget(
+      { IMPORT_DATABASE_URL: url("shop_test") },
+      false,
+    );
     expect(target.url).toBe(url("shop_test"));
   });
 
@@ -78,10 +88,21 @@ describe("resolveImportTarget", () => {
   });
 
   test("describes the target only by masked host and database name", () => {
-    const target = resolveImportTarget({ IMPORT_DATABASE_URL: url("postgres") }, true);
-    expect(target.description).toContain(maskIdentifier("db.internal-host.example"));
+    const target = resolveImportTarget(
+      { IMPORT_DATABASE_URL: url("postgres") },
+      true,
+    );
+    expect(target.description).toContain(
+      maskIdentifier("db.internal-host.example"),
+    );
     expect(target.description).toContain(maskIdentifier("postgres"));
-    for (const secret of [SECRET, "importer", "db.internal-host.example", "5432", "postgresql://"]) {
+    for (const secret of [
+      SECRET,
+      "importer",
+      "db.internal-host.example",
+      "5432",
+      "postgresql://",
+    ]) {
       expect(target.description).not.toContain(secret);
     }
   });
@@ -95,9 +116,9 @@ describe("resolveImportTarget", () => {
 describe("resolveImportAdminId", () => {
   test("requires a uuid", () => {
     expect(() => resolveImportAdminId({})).toThrow(ImportTargetError);
-    expect(() => resolveImportAdminId({ IMPORT_ADMIN_USER_ID: "nope" })).toThrow(
-      ImportTargetError,
-    );
+    expect(() =>
+      resolveImportAdminId({ IMPORT_ADMIN_USER_ID: "nope" }),
+    ).toThrow(ImportTargetError);
     const id = "44444444-4444-4444-8444-444444444444";
     expect(resolveImportAdminId({ IMPORT_ADMIN_USER_ID: id })).toBe(id);
   });

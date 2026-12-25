@@ -52,7 +52,7 @@ describe("parseCatalogueCsv", () => {
 
   test("an empty compare-at price is null and unicode survives", () => {
     const { rows, issues } = parse(
-      'p-one,Café ☕,personalized-gifts,buy,crystal,Round · 3,4,3,1000,,{},2',
+      "p-one,Café ☕,personalized-gifts,buy,crystal,Round · 3,4,3,1000,,{},2",
     );
     expect(issues).toEqual([]);
     expect(rows[0]?.compareAtCents).toBeNull();
