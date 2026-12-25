@@ -269,6 +269,7 @@ export const auditActionSchema = z.enum([
   ),
   "product.images_update",
   "product.template_image_upload",
+  "product.catalogue_import",
 ]);
 export type AuditAction = z.infer<typeof auditActionSchema>;
 

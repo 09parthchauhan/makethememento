@@ -62,8 +62,10 @@ function runScript(args: string[], env: Record<string, string>) {
       ["scripts/import-catalogue.ts", ...args],
       {
         cwd: resolve(process.cwd()),
+        stdio: ["ignore", "pipe", "pipe"],
         // Nothing from the test process or any .env file reaches the script.
         env: {
+          NODE_ENV: "test",
           PATH: process.env.PATH ?? "",
           HOME: process.env.HOME ?? "",
           ...env,
