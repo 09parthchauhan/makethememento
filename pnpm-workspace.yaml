@@ -31,3 +31,5 @@ overrides:
   cross-spawn: 7.1.2
   # GHSA-3924-r96c-gp9w: patch only the affected minimatch 11.x range.
   "minimatch@>=11.0.6 <=11.0.9": 11.0.10
+  # GHSA-26pv-57r2-4g6r: razorpay 2.9.8 pins axios 1.21.1; 1.22.0 is the patched release.
+  "axios@>=1.0.0 <1.22.0": 1.22.0

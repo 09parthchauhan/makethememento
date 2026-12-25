@@ -101,6 +101,13 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
     `insertContactMessage()` and `insertAdminAuditEntry()` from
     `src/server/db/insert.ts`.
 
+## Catalogue import
+
+`scripts/import-catalogue.ts` (runbook: `docs/catalogue-import.md`) writes the catalogue through the
+admin services. Agents may run its dry run (no database) and local tests only. Agents must **never** run it
+with `--confirm` against Supabase or any non-local database, and never set `IMPORT_DATABASE_URL` or
+`IMPORT_ADMIN_USER_ID` to anything but a local `*_test` database. A human runs it.
+
 ## Coding and testing
 
 - Keep strict TypeScript and `noUncheckedIndexedAccess` enabled. Do not silence
