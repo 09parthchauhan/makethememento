@@ -180,13 +180,20 @@ describe("scripts/import-catalogue.ts", () => {
     });
 
     test("a plan problem names the row and shows no connection detail", async () => {
-      writeCsv("bad-row,Bad Row,no-such-category,buy,x,Label,1,1,1000,,{},1");
+      await runScript(["--confirm"], {
+        IMPORT_DATABASE_URL: loginUrl,
+        IMPORT_ADMIN_USER_ID: adminId,
+      });
+      // statues is an existing quote product, so a buy row conflicts with it.
+      writeCsv(
+        "statues,Statues,personalized-gifts,buy,sculpture,Label,1,1,1000,,{},1",
+      );
       const result = await runScript(args, {
         IMPORT_DATABASE_URL: loginUrl,
         IMPORT_ADMIN_USER_ID: adminId,
       });
       expect(result.code).not.toBe(0);
-      expect(result.out).toMatch(/Row 2:.*category_slug/);
+      expect(result.out).toMatch(/Row 2: purchase_mode differs/);
       expectNoLeaks(result.out);
       expect(result.out).not.toMatch(/postgres(ql)?:\/\//i);
       expect(await db.select().from(products)).toHaveLength(15);
