@@ -44,7 +44,7 @@ Every one of the 15 products needs a real description written in the admin scree
 - `IMPORT_ADMIN_USER_ID` must be the id of an existing, enabled `admin_users` row with role `admin`
   (not `staff`). Audit rows carry that id.
 - Any problem in the CSV, or a category slug missing from the database, fails the whole run before anything
-  is written. Errors name a product slug and a row number only (the header is row 1).
+  is written. Errors name a row number and a message only, in the same `Row N: message` form in a dry run and with `--confirm` (the header is row 1). They never include a connection detail.
 - The services each use their own transaction, so there is no single transaction per product. A failure
   stops the run with a nonzero exit and leaves what was already written. Fix the cause and run the same
   command again: it plans from the database, skips what exists and finishes the job.
@@ -53,45 +53,96 @@ Every one of the 15 products needs a real description written in the admin scree
 
 ## 1. Dry run (anyone, no database)
 
+Run this on its own, in a shell with no import variables set. It opens no database connection:
+
 ```sh
 node scripts/import-catalogue.ts
 ```
 
-Expect `Products: create 15`, `Sizes: create 357`, and the "no database connection" line.
+Expect `Products: create 15`, `Sizes: create 357`, and the "no database connection" line. Any
+`Row N: ...` line means the CSV has a problem; fix it before going further.
 
 ## 2. Local rehearsal (disposable `_test` database only)
 
 Use a local database whose name ends in `_test`, migrated, with a login role that is a member of
-`mm_app` (see `docs/database-security.md`) and one enabled admin row. Then run the two commands in
-step 3 with that URL and no `--target=remote`.
+`mm_app` (see `docs/database-security.md`) and one enabled admin row. Then run the write command from
+section 3 with that URL and no `--target=remote`.
 
 ## 3. Supabase dev (a human, on their own machine)
 
-One-time setup, as the database owner, if the importing admin row does not exist yet. This is data, not a
-migration. Use your own admin email; the owner connection must be allowed to write `admin_users` (the
-Supabase `postgres` role bypasses row-level security):
+Do each step as its own paste. Do not combine steps, and never paste a whole connection string.
+
+### Step 1: dry run first
+
+Run the dry run from section 1 and read its output (`create 15`, `create 357`). Do not continue until
+it looks right.
+
+### Step 2: create the admin row (once)
+
+Skip this if the importing admin row already exists; select its `id` instead
+(`select id, role, disabled_at from admin_users where email = '<your admin email>';`). The row must have
+role `admin` (not `staff`) and no `disabled_at`.
+
+Run this as the database owner, in the Supabase SQL editor, by hand. It is data, not a migration. The
+Supabase `postgres` role bypasses row-level security, so the owner connection can write `admin_users`.
+Use your own admin email:
 
 ```sql
 insert into admin_users (email, role) values ('<your admin email>', 'admin') returning id;
 ```
 
-Then, with the app login role's URL (the role granted `mm_app`, never the owner or the migration URL):
+Copy the `id` it returns. It is the value for `IMPORT_ADMIN_USER_ID` in step 4.
+
+### Step 3: ask for the password (run this on its own)
+
+The import connects as the **app login role**, `mm_app_login`, which is a member of `mm_app`. Never use
+the owner, the `postgres` role or the migration URL. Through the Supabase session pooler the username
+form is `mm_app_login.<project-ref>`. For the dev project the project ref is `huunhzljtegvklxuzzog`, the
+host is `aws-0-us-east-1.pooler.supabase.com`, the port is `5432` and the database is `postgres`.
+
+Run this on its own:
 
 ```sh
-read -s IMPORT_DATABASE_URL        # paste the app-role URL, press Enter (nothing is echoed)
-export IMPORT_DATABASE_URL
-export IMPORT_ADMIN_USER_ID='<id returned above>'
-
-node scripts/import-catalogue.ts                              # dry run first
-node scripts/import-catalogue.ts --confirm --target=remote    # write (dev database name does not end in _test)
-
-unset IMPORT_DATABASE_URL IMPORT_ADMIN_USER_ID                # always, even after a failure
+unset IMPORT_DATABASE_URL IMPORT_ADMIN_USER_ID; read -s -p "mm_app_login password: " PW; echo
 ```
 
-The output ends with `Done. Products: created 15 ... Sizes: created 357, updated 0, unchanged 0.`
-Run the write command a second time: it must report `created 0, updated 0, unchanged 357`.
+Paste the password and press Enter. Nothing is echoed.
 
-## 4. Verify with SQL (read-only)
+> **Warning:** paste this line alone. If the `read -s` line is pasted together with the lines of step 4,
+> the silent prompt swallows the next pasted line as the password, and the next step then runs without it.
+
+### Step 4: build the URL and set the admin id (run this on its own)
+
+Run this on its own, after step 3 has returned to a normal prompt. Replace `<uuid of the admin_users row>`
+with the id from step 2:
+
+```sh
+export IMPORT_DATABASE_URL="postgresql://mm_app_login.huunhzljtegvklxuzzog:${PW}@aws-0-us-east-1.pooler.supabase.com:5432/postgres"; unset PW
+export IMPORT_ADMIN_USER_ID=<uuid of the admin_users row>
+```
+
+The password never appears in a pasted command. If it contains URL special characters (`@ : / ? #`),
+percent-encode them or set a password without them.
+
+### Step 5: write (run this on its own, after reading the step 1 dry run)
+
+The database name is `postgres`, which does not end in `_test`, so `--target=remote` is required:
+
+```sh
+node scripts/import-catalogue.ts --confirm --target=remote
+unset IMPORT_DATABASE_URL IMPORT_ADMIN_USER_ID
+```
+
+The `unset` line runs even after a failure, so the variables never stay in the shell. The output ends
+with `Done. Products: created 15 ... Sizes: created 357, updated 0, unchanged 0.` A CSV or plan problem
+prints `Row N: message` lines (and nothing about the connection) and writes nothing. To run the write
+command a second time, repeat steps 3 and 4 first, because step 5 unset the variables. The second run
+must report `created 0, updated 0, unchanged 357`.
+
+### Step 6: verify with SQL (read-only)
+
+Run this in the Supabase SQL editor after step 5. The audit counts assume an empty audit log before the
+first run: earlier product or size changes (for example from the admin screens) add to them.
 
 ```sql
 select count(*) as products,
@@ -113,7 +164,7 @@ select action, count(*) from admin_audit_log
 ## Changing a price later
 
 Edit `price_cents` (and `compare_at_price_cents` if needed) for the row in the CSV and run the same
-commands. Only that size is updated, with an audit row recording the old and new cents. Prices can still be
+commands (section 3). Only that size is updated, with an audit row recording the old and new cents. Prices can still be
 edited in the admin screens; an import run will set them back to the CSV values, so keep the CSV current.
 
 ## Adding part 2
@@ -124,5 +175,16 @@ width_in, price_cents, compare_at_price_cents, attributes_json, sort_order`.
 2. Dry run it: `node scripts/import-catalogue.ts --file=data/catalogue/launch-catalogue-part2.csv`.
 3. Add a test beside `src/server/services/catalogue-import/real-catalogue.test.ts` that loads the file and
    asserts its product and size counts.
-4. Run step 3 with `--file=data/catalogue/launch-catalogue-part2.csv`. Part 1 and part 2 do not overlap
-   unless they share a product slug; a shared slug adds only the new sizes.
+4. Run section 3 (steps 1 to 6) with `--file=data/catalogue/launch-catalogue-part2.csv` added to the
+   dry run and write commands. Part 1 and part 2 do not overlap unless they share a product slug; a
+   shared slug adds only the new sizes.
+
+Things to know when preparing the file:
+
+- **No blank lines.** The file must end right after the last row's line break. A blank line anywhere,
+  including a trailing blank line at the end, rejects the whole file.
+- **Leading zeros are accepted.** A number such as `0100` is read as `100`, so a typo like that is not
+  caught.
+- **Height and width order differs between product families.** `3d-crystal-cubes` reads the first number
+  of its size text as the width, and `lyrics-on-canvas` reads it as the height. That is fine: `height_in`
+  and `width_in` are nominal until Phase 3 (real print specs), so do not "fix" the order.
