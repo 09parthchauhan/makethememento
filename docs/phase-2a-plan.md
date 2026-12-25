@@ -42,7 +42,9 @@ code win. Every later session working on Phase 2a must read this file first.
 - Audit log kept indefinitely for now. Staff actions are logged too. Logging admin views of
   customer data comes in Phase 5.
 - Catalogue data: supplied by the client, loaded first through a seed or CSV, edited later
-  through the admin screens.
+  through the admin screens. The launch CSV is loaded by `scripts/import-catalogue.ts`
+  (`docs/catalogue-import.md`): dry run by default, admin services only, never run by agents against
+  Supabase.
 - Non-flat products (statues, sculptures, crystal cubes, playing cards, mugs): store nominal
   width and height now; real print specs come from CanvasChamp in Phase 3.
 - Two-factor: no real admin accounts in staging or live until enrolment exists. Enrolment is
