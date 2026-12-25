@@ -79,7 +79,19 @@ export async function importCatalogue(
   const { applyPlan } =
     await import("@/server/services/catalogue-import/apply");
   try {
-    const { plan, services } = await run.prepareImport(text, adminUserId);
+    let prepared;
+    try {
+      prepared = await run.prepareImport(text, adminUserId);
+    } catch (error) {
+      // Same "Row N: message" lines as the dry run; the issues carry no secrets.
+      if (error instanceof run.ImportValidationError) {
+        for (const issue of error.issues) {
+          console.error(`Row ${issue.row}: ${issue.message}`);
+        }
+      }
+      throw error;
+    }
+    const { plan, services } = prepared;
     console.log(formatPlanSummary(plan));
     const counts = await applyPlan(plan, services);
     console.log(
