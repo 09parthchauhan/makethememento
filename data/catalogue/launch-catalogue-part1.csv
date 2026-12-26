@@ -21,8 +21,8 @@ product_slug,product_name,category_slug,purchase_mode,product_type_hint,size_lab
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Apple · 1.81"" x 2.63"" · With Base",2.63,1.81,28797,64500,"{""crystal_shape"":""Apple"",""size"":""1.81\"" x 2.63\"""",""base"":""With Base""}",20
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Half Round · 3.07"" x 3.46"" · Without Base",3.46,3.07,48663,121659,"{""crystal_shape"":""Half Round"",""size"":""3.07\"" x 3.46\"""",""base"":""Without Base""}",21
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Half Round · 3.07"" x 3.46"" · With Base",3.46,3.07,51660,121659,"{""crystal_shape"":""Half Round"",""size"":""3.07\"" x 3.46\"""",""base"":""With Base""}",22
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.15"" x 1.97"" · Without Base",1.97,3.15,16002,40005,"{""crystal_shape"":""Rectangle"",""size"":""3.15\"" x 1.97\"""",""base"":""Without Base""}",23
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.15"" x 1.97"" · With Base",1.97,3.15,18999,40005,"{""crystal_shape"":""Rectangle"",""size"":""3.15\"" x 1.97\"""",""base"":""With Base""}",24
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.15"" x 1.97"" · Without Base",1.97,3.15,16002,40305,"{""crystal_shape"":""Rectangle"",""size"":""3.15\"" x 1.97\"""",""base"":""Without Base""}",23
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.15"" x 1.97"" · With Base",1.97,3.15,18999,40305,"{""crystal_shape"":""Rectangle"",""size"":""3.15\"" x 1.97\"""",""base"":""With Base""}",24
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 1.97"" x 2.36"" · Without Base",2.36,1.97,16002,40005,"{""crystal_shape"":""Rectangle"",""size"":""1.97\"" x 2.36\"""",""base"":""Without Base""}",25
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 1.97"" x 2.36"" · With Base",2.36,1.97,18999,40005,"{""crystal_shape"":""Rectangle"",""size"":""1.97\"" x 2.36\"""",""base"":""With Base""}",26
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.46"" x 2.28"" · Without Base",2.28,3.46,25800,64500,"{""crystal_shape"":""Rectangle"",""size"":""3.46\"" x 2.28\"""",""base"":""Without Base""}",27
@@ -31,8 +31,8 @@ product_slug,product_name,category_slug,purchase_mode,product_type_hint,size_lab
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 6.49"" x 2.36"" · With Base",2.36,6.49,38598,89004,"{""crystal_shape"":""Rectangle"",""size"":""6.49\"" x 2.36\"""",""base"":""With Base""}",30
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 5.82"" x 3.07"" · Without Base",3.07,5.82,61725,154314,"{""crystal_shape"":""Rectangle"",""size"":""5.82\"" x 3.07\"""",""base"":""Without Base""}",31
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 5.82"" x 3.07"" · With Base",3.07,5.82,64722,154314,"{""crystal_shape"":""Rectangle"",""size"":""5.82\"" x 3.07\"""",""base"":""With Base""}",32
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.07"" x 7.00"" · Without Base",7,3.07,61725,154314,"{""crystal_shape"":""Rectangle"",""size"":""3.07\"" x 7.00\"""",""base"":""Without Base""}",33
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.07"" x 7.00"" · With Base",7,3.07,64722,154314,"{""crystal_shape"":""Rectangle"",""size"":""3.07\"" x 7.00\"""",""base"":""With Base""}",34
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.07"" x 7.00"" · Without Base",7,3.07,61725,154614,"{""crystal_shape"":""Rectangle"",""size"":""3.07\"" x 7.00\"""",""base"":""Without Base""}",33
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 3.07"" x 7.00"" · With Base",7,3.07,64722,154614,"{""crystal_shape"":""Rectangle"",""size"":""3.07\"" x 7.00\"""",""base"":""With Base""}",34
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 6.18"" x 3.85"" · Without Base",3.85,6.18,94383,235959,"{""crystal_shape"":""Rectangle"",""size"":""6.18\"" x 3.85\"""",""base"":""Without Base""}",35
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 6.18"" x 3.85"" · With Base",3.85,6.18,97380,235959,"{""crystal_shape"":""Rectangle"",""size"":""6.18\"" x 3.85\"""",""base"":""With Base""}",36
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 7.05"" x 4.68"" · Without Base",4.68,7.05,146640,366600,"{""crystal_shape"":""Rectangle"",""size"":""7.05\"" x 4.68\"""",""base"":""Without Base""}",37
@@ -43,30 +43,30 @@ product_slug,product_name,category_slug,purchase_mode,product_type_hint,size_lab
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Rectangle · 9.84"" x 7.87"" · With Base",7.87,9.84,293337,725850,"{""crystal_shape"":""Rectangle"",""size"":""9.84\"" x 7.87\"""",""base"":""With Base""}",42
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 2.28"" x 1.45"" · Without Base",1.45,2.28,18942,47355,"{""crystal_shape"":""Cropped Rectangle"",""size"":""2.28\"" x 1.45\"""",""base"":""Without Base""}",43
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 2.28"" x 1.45"" · With Base",1.45,2.28,21939,47355,"{""crystal_shape"":""Cropped Rectangle"",""size"":""2.28\"" x 1.45\"""",""base"":""With Base""}",44
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.73"" x 3.15"" · Without Base",3.15,4.73,35601,89004,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.73\"" x 3.15\"""",""base"":""Without Base""}",45
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.73"" x 3.15"" · With Base",3.15,4.73,38598,89004,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.73\"" x 3.15\"""",""base"":""With Base""}",46
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.72"" x 2.75"" · Without Base",2.75,4.72,40824,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.72\"" x 2.75\"""",""base"":""Without Base""}",47
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.72"" x 2.75"" · With Base",2.75,4.72,43821,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.72\"" x 2.75\"""",""base"":""With Base""}",48
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.73"" x 3.15"" · Without Base",3.15,4.73,35601,102660,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.73\"" x 3.15\"""",""base"":""Without Base""}",45
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.73"" x 3.15"" · With Base",3.15,4.73,38598,102660,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.73\"" x 3.15\"""",""base"":""With Base""}",46
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.72"" x 2.75"" · Without Base",2.75,4.72,40824,102360,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.72\"" x 2.75\"""",""base"":""Without Base""}",47
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 4.72"" x 2.75"" · With Base",2.75,4.72,43821,102360,"{""crystal_shape"":""Cropped Rectangle"",""size"":""4.72\"" x 2.75\"""",""base"":""With Base""}",48
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 2.75"" x 3.93"" · Without Base",3.93,2.75,40824,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""2.75\"" x 3.93\"""",""base"":""Without Base""}",49
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 2.75"" x 3.93"" · With Base",3.93,2.75,43821,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""2.75\"" x 3.93\"""",""base"":""With Base""}",50
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.63"" x 1.85"" · Without Base",1.85,5.63,40824,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.63\"" x 1.85\"""",""base"":""Without Base""}",51
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.63"" x 1.85"" · With Base",1.85,5.63,43821,102060,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.63\"" x 1.85\"""",""base"":""With Base""}",52
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.82"" x 4.64"" · Without Base",4.64,5.82,58461,146154,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.82\"" x 4.64\"""",""base"":""Without Base""}",53
-3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.82"" x 4.64"" · With Base",4.64,5.82,61458,146154,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.82\"" x 4.64\"""",""base"":""With Base""}",54
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.82"" x 4.64"" · Without Base",4.64,5.82,58461,154614,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.82\"" x 4.64\"""",""base"":""Without Base""}",53
+3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 5.82"" x 4.64"" · With Base",4.64,5.82,61458,154614,"{""crystal_shape"":""Cropped Rectangle"",""size"":""5.82\"" x 4.64\"""",""base"":""With Base""}",54
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 3.93"" x 5.11"" · Without Base",5.11,3.93,61725,154314,"{""crystal_shape"":""Cropped Rectangle"",""size"":""3.93\"" x 5.11\"""",""base"":""Without Base""}",55
 3d-crystal-cubes,3D Crystal Cubes,personalized-gifts,buy,crystal,"Cropped Rectangle · 3.93"" x 5.11"" · With Base",5.11,3.93,64722,154314,"{""crystal_shape"":""Cropped Rectangle"",""size"":""3.93\"" x 5.11\"""",""base"":""With Base""}",56
 acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"8"" × 8""",8,8,2457,8190,"{""height_in"":""8"",""width_in"":""8""}",1
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"8"" × 10""",8,10,6648,22155,"{""height_in"":""8"",""width_in"":""10""}",2
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 12""",12,12,4569,15231,"{""height_in"":""12"",""width_in"":""12""}",3
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"11"" × 14""",11,14,7350,24501,"{""height_in"":""11"",""width_in"":""14""}",4
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 16""",12,16,8286,27624,"{""height_in"":""12"",""width_in"":""16""}",5
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 18""",12,18,8850,29499,"{""height_in"":""12"",""width_in"":""18""}",6
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"16"" × 16""",16,16,9042,30141,"{""height_in"":""16"",""width_in"":""16""}",7
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"16"" × 20""",16,20,10950,36501,"{""height_in"":""16"",""width_in"":""20""}",8
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"18"" × 24""",18,24,13650,45501,"{""height_in"":""18"",""width_in"":""24""}",9
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"20"" × 30""",20,30,16368,54561,"{""height_in"":""20"",""width_in"":""30""}",10
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"24"" × 36""",24,36,23448,78159,"{""height_in"":""24"",""width_in"":""36""}",11
-acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"30"" × 40""",30,40,29409,98031,"{""height_in"":""30"",""width_in"":""40""}",12
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"8"" × 10""",8,10,6648,47751,"{""height_in"":""8"",""width_in"":""10""}",2
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 12""",12,12,4569,49551,"{""height_in"":""12"",""width_in"":""12""}",3
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"11"" × 14""",11,14,7350,71595,"{""height_in"":""11"",""width_in"":""14""}",4
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 16""",12,16,8286,72495,"{""height_in"":""12"",""width_in"":""16""}",5
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"12"" × 18""",12,18,8850,73095,"{""height_in"":""12"",""width_in"":""18""}",6
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"16"" × 16""",16,16,9042,74268,"{""height_in"":""16"",""width_in"":""16""}",7
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"16"" × 20""",16,20,10950,88527,"{""height_in"":""16"",""width_in"":""20""}",8
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"18"" × 24""",18,24,13650,104976,"{""height_in"":""18"",""width_in"":""24""}",9
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"20"" × 30""",20,30,16368,146841,"{""height_in"":""20"",""width_in"":""30""}",10
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"24"" × 36""",24,36,23448,212433,"{""height_in"":""24"",""width_in"":""36""}",11
+acrylic-prints,Acrylic Prints,canvas-wall-art,buy,acrylic,"30"" × 40""",30,40,29409,294777,"{""height_in"":""30"",""width_in"":""40""}",12
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 25"" x 20"" · Front only",20,25,3099,12399,"{""blanket_type"":""Fleece"",""size"":""25\"" x 20\"""",""print_side"":""Front only""}",1
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 25"" x 20"" · Front and Back Both",20,25,4650,18600,"{""blanket_type"":""Fleece"",""size"":""25\"" x 20\"""",""print_side"":""Front and Back Both""}",2
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 40"" x 27"" · Front only",27,40,3753,15012,"{""blanket_type"":""Fleece"",""size"":""40\"" x 27\"""",""print_side"":""Front only""}",3
@@ -75,65 +75,65 @@ blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 40"" x 30"" · Front onl
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 40"" x 30"" · Front and Back Both",30,40,5874,23499,"{""blanket_type"":""Fleece"",""size"":""40\"" x 30\"""",""print_side"":""Front and Back Both""}",6
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 40"" · Front only",40,50,6528,26115,"{""blanket_type"":""Fleece"",""size"":""50\"" x 40\"""",""print_side"":""Front only""}",7
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 40"" · Front and Back Both",40,50,9792,39174,"{""blanket_type"":""Fleece"",""size"":""50\"" x 40\"""",""print_side"":""Front and Back Both""}",8
-blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 60"" · Front only",60,50,6747,26988,"{""blanket_type"":""Fleece"",""size"":""50\"" x 60\"""",""print_side"":""Front only""}",9
-blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 60"" · Front and Back Both",60,50,10122,40482,"{""blanket_type"":""Fleece"",""size"":""50\"" x 60\"""",""print_side"":""Front and Back Both""}",10
-blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 80"" · Front only",80,60,7557,30228,"{""blanket_type"":""Fleece"",""size"":""60\"" x 80\"""",""print_side"":""Front only""}",11
-blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 80"" · Front and Back Both",80,60,11337,45342,"{""blanket_type"":""Fleece"",""size"":""60\"" x 80\"""",""print_side"":""Front and Back Both""}",12
+blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 60"" · Front only",60,50,6747,32949,"{""blanket_type"":""Fleece"",""size"":""50\"" x 60\"""",""print_side"":""Front only""}",9
+blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 50"" x 60"" · Front and Back Both",60,50,10122,49275,"{""blanket_type"":""Fleece"",""size"":""50\"" x 60\"""",""print_side"":""Front and Back Both""}",10
+blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 80"" · Front only",80,60,7557,33249,"{""blanket_type"":""Fleece"",""size"":""60\"" x 80\"""",""print_side"":""Front only""}",11
+blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 80"" · Front and Back Both",80,60,11337,49575,"{""blanket_type"":""Fleece"",""size"":""60\"" x 80\"""",""print_side"":""Front and Back Both""}",12
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 40"" · Front only",40,60,8163,32649,"{""blanket_type"":""Fleece"",""size"":""60\"" x 40\"""",""print_side"":""Front only""}",13
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece · 60"" x 40"" · Front and Back Both",40,60,12243,48975,"{""blanket_type"":""Fleece"",""size"":""60\"" x 40\"""",""print_side"":""Front and Back Both""}",14
-blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 40"" x 27"" · Front only",27,40,6528,26115,"{""blanket_type"":""Fleece Sherpa"",""size"":""40\"" x 27\"""",""print_side"":""Front only""}",15
+blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 40"" x 27"" · Front only",27,40,6528,29028,"{""blanket_type"":""Fleece Sherpa"",""size"":""40\"" x 27\"""",""print_side"":""Front only""}",15
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 25"" x 20"" · Front only",20,25,7182,28728,"{""blanket_type"":""Fleece Sherpa"",""size"":""25\"" x 20\"""",""print_side"":""Front only""}",16
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 40"" x 30"" · Front only",30,40,7509,30036,"{""blanket_type"":""Fleece Sherpa"",""size"":""40\"" x 30\"""",""print_side"":""Front only""}",17
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 50"" x 40"" · Front only",40,50,9795,39180,"{""blanket_type"":""Fleece Sherpa"",""size"":""50\"" x 40\"""",""print_side"":""Front only""}",18
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 60"" x 40"" · Front only",40,60,12735,50937,"{""blanket_type"":""Fleece Sherpa"",""size"":""60\"" x 40\"""",""print_side"":""Front only""}",19
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 50"" x 60"" · Front only",60,50,13062,52242,"{""blanket_type"":""Fleece Sherpa"",""size"":""50\"" x 60\"""",""print_side"":""Front only""}",20
 blankets,Blankets,home-lifestyle,buy,blanket,"Fleece Sherpa · 60"" x 80"" · Front only",80,60,23838,95352,"{""blanket_type"":""Fleece Sherpa"",""size"":""60\"" x 80\"""",""print_side"":""Front only""}",21
-blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 60"" x 40"" · Front only",40,60,10197,40791,"{""blanket_type"":""Woven"",""size"":""60\"" x 40\"""",""print_side"":""Front only""}",22
-blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 50"" x 60"" · Front only",60,50,12147,48588,"{""blanket_type"":""Woven"",""size"":""50\"" x 60\"""",""print_side"":""Front only""}",23
+blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 60"" x 40"" · Front only",40,60,10197,100878,"{""blanket_type"":""Woven"",""size"":""60\"" x 40\"""",""print_side"":""Front only""}",22
+blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 50"" x 60"" · Front only",60,50,12147,101178,"{""blanket_type"":""Woven"",""size"":""50\"" x 60\"""",""print_side"":""Front only""}",23
 blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 40"" x 27"" · Front only",27,40,14040,56163,"{""blanket_type"":""Woven"",""size"":""40\"" x 27\"""",""print_side"":""Front only""}",24
 blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 40"" x 30"" · Front only",30,40,22206,88821,"{""blanket_type"":""Woven"",""size"":""40\"" x 30\"""",""print_side"":""Front only""}",25
 blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 50"" x 40"" · Front only",40,50,25146,100578,"{""blanket_type"":""Woven"",""size"":""50\"" x 40\"""",""print_side"":""Front only""}",26
 blankets,Blankets,home-lifestyle,buy,blanket,"Woven · 60"" x 80"" · Front only",80,60,29553,118215,"{""blanket_type"":""Woven"",""size"":""60\"" x 80\"""",""print_side"":""Front only""}",27
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 0.50in Canvas Lite",8,8,1260,25200,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""0.50in Canvas Lite""}",1
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 0.75in Thin Gallery Wrap",8,8,1386,27720,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""0.75in Thin Gallery Wrap""}",2
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 1.5in Thick Gallery Wrap",8,8,1803,36036,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""1.5in Thick Gallery Wrap""}",3
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 0.50in Canvas Lite",8,10,2535,23055,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""0.50in Canvas Lite""}",4
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 0.75in Thin Gallery Wrap",8,10,2790,25362,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""0.75in Thin Gallery Wrap""}",5
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 1.5in Thick Gallery Wrap",8,10,3627,32970,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""1.5in Thick Gallery Wrap""}",6
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 0.50in Canvas Lite",12,12,3537,32160,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""0.50in Canvas Lite""}",7
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 0.75in Thin Gallery Wrap",12,12,3891,35376,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""0.75in Thin Gallery Wrap""}",8
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 1.5in Thick Gallery Wrap",12,12,5058,45990,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""1.5in Thick Gallery Wrap""}",9
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 0.50in Canvas Lite",11,14,3537,32160,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""0.50in Canvas Lite""}",10
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 0.75in Thin Gallery Wrap",11,14,3891,35376,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""0.75in Thin Gallery Wrap""}",11
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 1.5in Thick Gallery Wrap",11,14,5058,45990,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""1.5in Thick Gallery Wrap""}",12
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 0.50in Canvas Lite",8,8,1260,25500,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""0.50in Canvas Lite""}",1
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 0.75in Thin Gallery Wrap",8,8,1386,28020,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""0.75in Thin Gallery Wrap""}",2
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 8"" · 1.5in Thick Gallery Wrap",8,8,1803,36336,"{""height_in"":""8"",""width_in"":""8"",""frame_depth"":""1.5in Thick Gallery Wrap""}",3
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 0.50in Canvas Lite",8,10,2535,34389,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""0.50in Canvas Lite""}",4
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 0.75in Thin Gallery Wrap",8,10,2790,37797,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""0.75in Thin Gallery Wrap""}",5
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"8"" × 10"" · 1.5in Thick Gallery Wrap",8,10,3627,49047,"{""height_in"":""8"",""width_in"":""10"",""frame_depth"":""1.5in Thick Gallery Wrap""}",6
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 0.50in Canvas Lite",12,12,3537,48114,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""0.50in Canvas Lite""}",7
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 0.75in Thin Gallery Wrap",12,12,3891,52896,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""0.75in Thin Gallery Wrap""}",8
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 12"" · 1.5in Thick Gallery Wrap",12,12,5058,68673,"{""height_in"":""12"",""width_in"":""12"",""frame_depth"":""1.5in Thick Gallery Wrap""}",9
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 0.50in Canvas Lite",11,14,3537,50541,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""0.50in Canvas Lite""}",10
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 0.75in Thin Gallery Wrap",11,14,3891,55566,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""0.75in Thin Gallery Wrap""}",11
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"11"" × 14"" · 1.5in Thick Gallery Wrap",11,14,5058,72144,"{""height_in"":""11"",""width_in"":""14"",""frame_depth"":""1.5in Thick Gallery Wrap""}",12
 canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 16"" · 0.50in Canvas Lite",12,16,6669,60636,"{""height_in"":""12"",""width_in"":""16"",""frame_depth"":""0.50in Canvas Lite""}",13
 canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 16"" · 0.75in Thin Gallery Wrap",12,16,7338,66699,"{""height_in"":""12"",""width_in"":""16"",""frame_depth"":""0.75in Thin Gallery Wrap""}",14
 canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 16"" · 1.5in Thick Gallery Wrap",12,16,9537,86709,"{""height_in"":""12"",""width_in"":""16"",""frame_depth"":""1.5in Thick Gallery Wrap""}",15
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 0.50in Canvas Lite",12,18,4398,39984,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""0.50in Canvas Lite""}",16
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 0.75in Thin Gallery Wrap",12,18,4839,43983,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""0.75in Thin Gallery Wrap""}",17
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 1.5in Thick Gallery Wrap",12,18,6288,57177,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""1.5in Thick Gallery Wrap""}",18
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 0.50in Canvas Lite",16,16,4914,44673,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""0.50in Canvas Lite""}",19
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 0.75in Thin Gallery Wrap",16,16,5406,49140,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""0.75in Thin Gallery Wrap""}",20
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 1.5in Thick Gallery Wrap",16,16,7026,63882,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""1.5in Thick Gallery Wrap""}",21
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 0.50in Canvas Lite",16,20,5037,45795,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""0.50in Canvas Lite""}",22
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 0.75in Thin Gallery Wrap",16,20,5541,50376,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""0.75in Thin Gallery Wrap""}",23
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 1.5in Thick Gallery Wrap",16,20,7203,65487,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""1.5in Thick Gallery Wrap""}",24
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 0.50in Canvas Lite",18,24,5934,53934,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""0.50in Canvas Lite""}",25
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 0.75in Thin Gallery Wrap",18,24,6525,59328,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""0.75in Thin Gallery Wrap""}",26
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 1.5in Thick Gallery Wrap",18,24,8484,77127,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""1.5in Thick Gallery Wrap""}",27
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 0.50in Canvas Lite",20,30,7683,69837,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""0.50in Canvas Lite""}",28
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 0.75in Thin Gallery Wrap",20,30,8451,76821,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""0.75in Thin Gallery Wrap""}",29
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 1.5in Thick Gallery Wrap",20,30,10986,99867,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""1.5in Thick Gallery Wrap""}",30
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 0.50in Canvas Lite",24,36,8376,76155,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""0.50in Canvas Lite""}",31
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 0.75in Thin Gallery Wrap",24,36,8376,76155,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""0.75in Thin Gallery Wrap""}",32
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 1.5in Thick Gallery Wrap",24,36,11979,108903,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""1.5in Thick Gallery Wrap""}",33
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 0.50in Canvas Lite",30,40,12081,109824,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""0.50in Canvas Lite""}",34
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 0.75in Thin Gallery Wrap",30,40,12081,109824,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""0.75in Thin Gallery Wrap""}",35
-canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 1.5in Thick Gallery Wrap",30,40,17274,157047,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""1.5in Thick Gallery Wrap""}",36
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 0.50in Canvas Lite",12,18,4398,63279,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""0.50in Canvas Lite""}",16
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 0.75in Thin Gallery Wrap",12,18,4839,69576,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""0.75in Thin Gallery Wrap""}",17
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"12"" × 18"" · 1.5in Thick Gallery Wrap",12,18,6288,90360,"{""height_in"":""12"",""width_in"":""18"",""frame_depth"":""1.5in Thick Gallery Wrap""}",18
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 0.50in Canvas Lite",16,16,4914,68571,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""0.50in Canvas Lite""}",19
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 0.75in Thin Gallery Wrap",16,16,5406,75399,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""0.75in Thin Gallery Wrap""}",20
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 16"" · 1.5in Thick Gallery Wrap",16,16,7026,97929,"{""height_in"":""16"",""width_in"":""16"",""frame_depth"":""1.5in Thick Gallery Wrap""}",21
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 0.50in Canvas Lite",16,20,5037,76008,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""0.50in Canvas Lite""}",22
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 0.75in Thin Gallery Wrap",16,20,5541,83580,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""0.75in Thin Gallery Wrap""}",23
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"16"" × 20"" · 1.5in Thick Gallery Wrap",16,20,7203,108561,"{""height_in"":""16"",""width_in"":""20"",""frame_depth"":""1.5in Thick Gallery Wrap""}",24
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 0.50in Canvas Lite",18,24,5934,93192,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""0.50in Canvas Lite""}",25
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 0.75in Thin Gallery Wrap",18,24,6525,102480,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""0.75in Thin Gallery Wrap""}",26
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"18"" × 24"" · 1.5in Thick Gallery Wrap",18,24,8484,133137,"{""height_in"":""18"",""width_in"":""24"",""frame_depth"":""1.5in Thick Gallery Wrap""}",27
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 0.50in Canvas Lite",20,30,7683,107586,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""0.50in Canvas Lite""}",28
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 0.75in Thin Gallery Wrap",20,30,8451,108480,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""0.75in Thin Gallery Wrap""}",29
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"20"" × 30"" · 1.5in Thick Gallery Wrap",20,30,10986,153720,"{""height_in"":""20"",""width_in"":""30"",""frame_depth"":""1.5in Thick Gallery Wrap""}",30
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 0.50in Canvas Lite",24,36,8376,130713,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""0.50in Canvas Lite""}",31
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 0.75in Thin Gallery Wrap",24,36,8376,130713,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""0.75in Thin Gallery Wrap""}",32
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"24"" × 36"" · 1.5in Thick Gallery Wrap",24,36,11979,186792,"{""height_in"":""24"",""width_in"":""36"",""frame_depth"":""1.5in Thick Gallery Wrap""}",33
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 0.50in Canvas Lite",30,40,12081,137217,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""0.50in Canvas Lite""}",34
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 0.75in Thin Gallery Wrap",30,40,12081,137217,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""0.75in Thin Gallery Wrap""}",35
+canvas-prints,Canvas Prints,canvas-wall-art,buy,canvas,"30"" × 40"" · 1.5in Thick Gallery Wrap",30,40,17274,196092,"{""height_in"":""30"",""width_in"":""40"",""frame_depth"":""1.5in Thick Gallery Wrap""}",36
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 8"" · Matte",8,8,2997,6660,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Matte""}",1
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 8"" · Glossy",8,8,2997,6660,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Glossy""}",2
-framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 10"" · Matte",8,10,4797,10659,"{""height_in"":""8"",""width_in"":""10"",""finish"":""Matte""}",3
-framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 10"" · Glossy",8,10,4797,10659,"{""height_in"":""8"",""width_in"":""10"",""finish"":""Glossy""}",4
+framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 10"" · Matte",8,10,4797,12627,"{""height_in"":""8"",""width_in"":""10"",""finish"":""Matte""}",3
+framed-posters,Framed Posters,posters-framed-prints,buy,poster,"8"" × 10"" · Glossy",8,10,4797,12627,"{""height_in"":""8"",""width_in"":""10"",""finish"":""Glossy""}",4
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"12"" × 12"" · Matte",12,12,6597,14661,"{""height_in"":""12"",""width_in"":""12"",""finish"":""Matte""}",5
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"12"" × 12"" · Glossy",12,12,6597,14661,"{""height_in"":""12"",""width_in"":""12"",""finish"":""Glossy""}",6
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"11"" × 14"" · Matte",11,14,6747,14994,"{""height_in"":""11"",""width_in"":""14"",""finish"":""Matte""}",7
@@ -154,18 +154,18 @@ framed-posters,Framed Posters,posters-framed-prints,buy,poster,"24"" × 36"" · 
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"24"" × 36"" · Glossy",24,36,11997,26661,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Glossy""}",22
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Matte",30,40,13497,29994,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Matte""}",23
 framed-posters,Framed Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Glossy",30,40,13497,29994,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Glossy""}",24
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"8"" × 8""",8,8,1890,,"{""height_in"":""8"",""width_in"":""8""}",1
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"8"" × 10""",8,10,3804,,"{""height_in"":""8"",""width_in"":""10""}",2
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"12"" × 12""",12,12,5307,,"{""height_in"":""12"",""width_in"":""12""}",3
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"11"" × 14""",11,14,5307,,"{""height_in"":""11"",""width_in"":""14""}",4
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"8"" × 8""",8,8,1890,2190,"{""height_in"":""8"",""width_in"":""8""}",1
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"8"" × 10""",8,10,3804,5925,"{""height_in"":""8"",""width_in"":""10""}",2
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"12"" × 12""",12,12,5307,8190,"{""height_in"":""12"",""width_in"":""12""}",3
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"11"" × 14""",11,14,5307,8589,"{""height_in"":""11"",""width_in"":""14""}",4
 lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"12"" × 16""",12,16,10005,,"{""height_in"":""12"",""width_in"":""16""}",5
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"12"" × 18""",12,18,6597,,"{""height_in"":""12"",""width_in"":""18""}",6
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"16"" × 16""",16,16,7371,,"{""height_in"":""16"",""width_in"":""16""}",7
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"16"" × 20""",16,20,7557,,"{""height_in"":""16"",""width_in"":""20""}",8
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"18"" × 24""",18,24,8901,,"{""height_in"":""18"",""width_in"":""24""}",9
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"20"" × 30""",20,30,11526,,"{""height_in"":""20"",""width_in"":""30""}",10
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"24"" × 36""",24,36,12564,,"{""height_in"":""24"",""width_in"":""36""}",11
-lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"30"" × 40""",30,40,18123,,"{""height_in"":""30"",""width_in"":""40""}",12
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"12"" × 18""",12,18,6597,10692,"{""height_in"":""12"",""width_in"":""18""}",6
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"16"" × 16""",16,16,7371,11565,"{""height_in"":""16"",""width_in"":""16""}",7
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"16"" × 20""",16,20,7557,12792,"{""height_in"":""16"",""width_in"":""20""}",8
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"18"" × 24""",18,24,8901,15627,"{""height_in"":""18"",""width_in"":""24""}",9
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"20"" × 30""",20,30,11526,18003,"{""height_in"":""20"",""width_in"":""30""}",10
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"24"" × 36""",24,36,12564,21819,"{""height_in"":""24"",""width_in"":""36""}",11
+lyrics-on-canvas,Lyrics on Canvas,canvas-wall-art,buy,canvas,"30"" × 40""",30,40,18123,24819,"{""height_in"":""30"",""width_in"":""40""}",12
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"8"" × 8"" · Matte",8,8,1788,3978,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Matte""}",1
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"8"" × 8"" · Glossy",8,8,1788,3978,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Glossy""}",2
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"8"" × 10"" · Matte",8,10,2238,4971,"{""height_in"":""8"",""width_in"":""10"",""finish"":""Matte""}",3
@@ -186,10 +186,10 @@ mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"18"" × 24"" �
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"18"" × 24"" · Glossy",18,24,11655,25899,"{""height_in"":""18"",""width_in"":""24"",""finish"":""Glossy""}",18
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"20"" × 30"" · Matte",20,30,15552,34560,"{""height_in"":""20"",""width_in"":""30"",""finish"":""Matte""}",19
 mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"20"" × 30"" · Glossy",20,30,15552,34560,"{""height_in"":""20"",""width_in"":""30"",""finish"":""Glossy""}",20
-mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"24"" × 36"" · Matte",24,36,13674,30387,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Matte""}",21
-mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"24"" × 36"" · Glossy",24,36,13674,30387,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Glossy""}",22
-mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Matte",30,40,16074,35718,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Matte""}",23
-mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Glossy",30,40,16074,35718,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Glossy""}",24
+mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"24"" × 36"" · Matte",24,36,13674,40437,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Matte""}",21
+mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"24"" × 36"" · Glossy",24,36,13674,40437,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Glossy""}",22
+mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Matte",30,40,16074,44283,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Matte""}",23
+mounted-posters,Mounted Posters,posters-framed-prints,buy,poster,"30"" × 40"" · Glossy",30,40,16074,44283,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Glossy""}",24
 playing-cards,Playing Cards,personalized-gifts,buy,playing_cards,"3.25"" H x 2"" W · Plastic PET sheet",3.25,2,2097,5244,"{""card_size"":""3.25\"" H x 2\"" W"",""material"":""Plastic PET sheet""}",1
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"8"" × 8"" · Matte",8,8,747,1656,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Matte""}",1
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"8"" × 8"" · Glossy",8,8,747,1656,"{""height_in"":""8"",""width_in"":""8"",""finish"":""Glossy""}",2
@@ -205,16 +205,16 @@ poster-prints,Poster Prints,posters-framed-prints,buy,poster,"12"" × 18"" · Ma
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"12"" × 18"" · Glossy",12,18,2517,5592,"{""height_in"":""12"",""width_in"":""18"",""finish"":""Glossy""}",12
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 16"" · Matte",16,16,2982,6627,"{""height_in"":""16"",""width_in"":""16"",""finish"":""Matte""}",13
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 16"" · Glossy",16,16,2982,6627,"{""height_in"":""16"",""width_in"":""16"",""finish"":""Glossy""}",14
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 20"" · Matte",16,20,3297,7326,"{""height_in"":""16"",""width_in"":""20"",""finish"":""Matte""}",15
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 20"" · Glossy",16,20,3297,7326,"{""height_in"":""16"",""width_in"":""20"",""finish"":""Glossy""}",16
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"18"" × 24"" · Matte",18,24,3537,7860,"{""height_in"":""18"",""width_in"":""24"",""finish"":""Matte""}",17
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"18"" × 24"" · Glossy",18,24,3537,7860,"{""height_in"":""18"",""width_in"":""24"",""finish"":""Glossy""}",18
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 20"" · Matte",16,20,3297,8034,"{""height_in"":""16"",""width_in"":""20"",""finish"":""Matte""}",15
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"16"" × 20"" · Glossy",16,20,3297,8034,"{""height_in"":""16"",""width_in"":""20"",""finish"":""Glossy""}",16
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"18"" × 24"" · Matte",18,24,3537,10641,"{""height_in"":""18"",""width_in"":""24"",""finish"":""Matte""}",17
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"18"" × 24"" · Glossy",18,24,3537,10641,"{""height_in"":""18"",""width_in"":""24"",""finish"":""Glossy""}",18
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"20"" × 30"" · Matte",20,30,6480,14400,"{""height_in"":""20"",""width_in"":""30"",""finish"":""Matte""}",19
 poster-prints,Poster Prints,posters-framed-prints,buy,poster,"20"" × 30"" · Glossy",20,30,6480,14400,"{""height_in"":""20"",""width_in"":""30"",""finish"":""Glossy""}",20
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"24"" × 36"" · Matte",24,36,5697,12660,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Matte""}",21
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"24"" × 36"" · Glossy",24,36,5697,12660,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Glossy""}",22
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"30"" × 40"" · Matte",30,40,6696,14883,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Matte""}",23
-poster-prints,Poster Prints,posters-framed-prints,buy,poster,"30"" × 40"" · Glossy",30,40,6696,14883,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Glossy""}",24
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"24"" × 36"" · Matte",24,36,5697,17904,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Matte""}",21
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"24"" × 36"" · Glossy",24,36,5697,17904,"{""height_in"":""24"",""width_in"":""36"",""finish"":""Glossy""}",22
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"30"" × 40"" · Matte",30,40,6696,20904,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Matte""}",23
+poster-prints,Poster Prints,posters-framed-prints,buy,poster,"30"" × 40"" · Glossy",30,40,6696,20904,"{""height_in"":""30"",""width_in"":""40"",""finish"":""Glossy""}",24
 sculptures,Sculptures,personalized-gifts,quote,sculpture,,,,,,{},1
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Circle · 10"" × 10"" · 0.75in Thin Gallery Wrap",10,10,5871,53376,"{""shape"":""Circle"",""height_in"":""10"",""width_in"":""10"",""frame_depth"":""0.75in Thin Gallery Wrap""}",1
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Circle · 12"" × 12"" · 0.75in Thin Gallery Wrap",12,12,6660,60552,"{""shape"":""Circle"",""height_in"":""12"",""width_in"":""12"",""frame_depth"":""0.75in Thin Gallery Wrap""}",2
@@ -255,8 +255,8 @@ shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 24"" × 24"" ·
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 28"" × 28"" · 0.75in Thin Gallery Wrap",28,28,23883,217107,"{""shape"":""Heart"",""height_in"":""28"",""width_in"":""28"",""frame_depth"":""0.75in Thin Gallery Wrap""}",37
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 32"" × 32"" · 0.75in Thin Gallery Wrap",32,32,45366,412407,"{""shape"":""Heart"",""height_in"":""32"",""width_in"":""32"",""frame_depth"":""0.75in Thin Gallery Wrap""}",38
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 36"" × 36"" · 0.75in Thin Gallery Wrap",36,36,96648,878607,"{""shape"":""Heart"",""height_in"":""36"",""width_in"":""36"",""frame_depth"":""0.75in Thin Gallery Wrap""}",39
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 40"" × 40"" · 0.75in Thin Gallery Wrap",40,40,26292,239031,"{""shape"":""Heart"",""height_in"":""40"",""width_in"":""40"",""frame_depth"":""0.75in Thin Gallery Wrap""}",40
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 44"" × 44"" · 0.75in Thin Gallery Wrap",44,44,87234,793038,"{""shape"":""Heart"",""height_in"":""44"",""width_in"":""44"",""frame_depth"":""0.75in Thin Gallery Wrap""}",41
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 40"" × 40"" · 0.75in Thin Gallery Wrap",40,40,26292,878907,"{""shape"":""Heart"",""height_in"":""40"",""width_in"":""40"",""frame_depth"":""0.75in Thin Gallery Wrap""}",40
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 44"" × 44"" · 0.75in Thin Gallery Wrap",44,44,87234,879207,"{""shape"":""Heart"",""height_in"":""44"",""width_in"":""44"",""frame_depth"":""0.75in Thin Gallery Wrap""}",41
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Heart · 48"" × 48"" · 0.75in Thin Gallery Wrap",48,48,207027,,"{""shape"":""Heart"",""height_in"":""48"",""width_in"":""48"",""frame_depth"":""0.75in Thin Gallery Wrap""}",42
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 10.4"" × 12"" · 0.75in Thin Gallery Wrap",10.4,12,8487,77145,"{""shape"":""Triangle"",""height_in"":""10.4"",""width_in"":""12"",""frame_depth"":""0.75in Thin Gallery Wrap""}",43
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 10.4"" × 12"" · 1.5in Thick Gallery Wrap",10.4,12,11031,100290,"{""shape"":""Triangle"",""height_in"":""10.4"",""width_in"":""12"",""frame_depth"":""1.5in Thick Gallery Wrap""}",44
@@ -274,10 +274,10 @@ shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 31.2"" × 36
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 31.2"" × 36"" · 1.5in Thick Gallery Wrap",31.2,36,32664,296937,"{""shape"":""Triangle"",""height_in"":""31.2"",""width_in"":""36"",""frame_depth"":""1.5in Thick Gallery Wrap""}",56
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 34.66"" × 40"" · 0.75in Thin Gallery Wrap",34.66,40,71955,654138,"{""shape"":""Triangle"",""height_in"":""34.66"",""width_in"":""40"",""frame_depth"":""0.75in Thin Gallery Wrap""}",57
 shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 34.66"" × 40"" · 1.5in Thick Gallery Wrap",34.66,40,93543,850380,"{""shape"":""Triangle"",""height_in"":""34.66"",""width_in"":""40"",""frame_depth"":""1.5in Thick Gallery Wrap""}",58
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 38.13"" × 44"" · 0.75in Thin Gallery Wrap",38.13,44,53172,483369,"{""shape"":""Triangle"",""height_in"":""38.13"",""width_in"":""44"",""frame_depth"":""0.75in Thin Gallery Wrap""}",59
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 38.13"" × 44"" · 1.5in Thick Gallery Wrap",38.13,44,69123,628380,"{""shape"":""Triangle"",""height_in"":""38.13"",""width_in"":""44"",""frame_depth"":""1.5in Thick Gallery Wrap""}",60
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 41.6"" × 48"" · 0.75in Thin Gallery Wrap",41.6,48,62346,566790,"{""shape"":""Triangle"",""height_in"":""41.6"",""width_in"":""48"",""frame_depth"":""0.75in Thin Gallery Wrap""}",61
-shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 41.6"" × 48"" · 1.5in Thick Gallery Wrap",41.6,48,81051,736827,"{""shape"":""Triangle"",""height_in"":""41.6"",""width_in"":""48"",""frame_depth"":""1.5in Thick Gallery Wrap""}",62
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 38.13"" × 44"" · 0.75in Thin Gallery Wrap",38.13,44,53172,654438,"{""shape"":""Triangle"",""height_in"":""38.13"",""width_in"":""44"",""frame_depth"":""0.75in Thin Gallery Wrap""}",59
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 38.13"" × 44"" · 1.5in Thick Gallery Wrap",38.13,44,69123,850680,"{""shape"":""Triangle"",""height_in"":""38.13"",""width_in"":""44"",""frame_depth"":""1.5in Thick Gallery Wrap""}",60
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 41.6"" × 48"" · 0.75in Thin Gallery Wrap",41.6,48,62346,654738,"{""shape"":""Triangle"",""height_in"":""41.6"",""width_in"":""48"",""frame_depth"":""0.75in Thin Gallery Wrap""}",61
+shaped-canvas,Shaped Canvas,canvas-wall-art,buy,canvas,"Triangle · 41.6"" × 48"" · 1.5in Thick Gallery Wrap",41.6,48,81051,850980,"{""shape"":""Triangle"",""height_in"":""41.6"",""width_in"":""48"",""frame_depth"":""1.5in Thick Gallery Wrap""}",62
 split-canvas,Split Canvas,canvas-wall-art,buy,canvas,"2 panels · panels 8x8, 8x8 · overall 17x17",17,17,2394,,"{""panels"":""2"",""panel_sizes_in"":""8x8,8x8"",""overall_size_in"":""17x17""}",1
 split-canvas,Split Canvas,canvas-wall-art,buy,canvas,"2 panels · panels 16x16, 16x16 · overall 32x16",32,16,9336,,"{""panels"":""2"",""panel_sizes_in"":""16x16,16x16"",""overall_size_in"":""32x16""}",2
 split-canvas,Split Canvas,canvas-wall-art,buy,canvas,"2 panels · panels 16x20, 16x20 · overall 16x40",16,40,9570,,"{""panels"":""2"",""panel_sizes_in"":""16x20,16x20"",""overall_size_in"":""16x40""}",3
@@ -338,12 +338,12 @@ wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 24x18, 
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 8x10, 8x10, 18x24, 18x12 · overall 18x50",18,50,14634,81300,"{""panels"":""4"",""panel_sizes_in"":""8x10,8x10,18x24,18x12"",""overall_size_in"":""18x50""}",9
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 24x16, 11x17, 12x8, 12x8 · overall 24x34",24,34,18012,100068,"{""panels"":""4"",""panel_sizes_in"":""24x16,11x17,12x8,12x8"",""overall_size_in"":""24x34""}",10
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 25x16, 11x18, 12x8, 12x8 · overall 25x36",25,36,21930,121833,"{""panels"":""4"",""panel_sizes_in"":""25x16,11x18,12x8,12x8"",""overall_size_in"":""25x36""}",11
-wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 37x24, 11x14, 11x14, 11x14 · overall 37x40",37,40,23850,132501,"{""panels"":""4"",""panel_sizes_in"":""37x24,11x14,11x14,11x14"",""overall_size_in"":""37x40""}",12
+wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 37x24, 11x14, 11x14, 11x14 · overall 37x40",37,40,23850,150534,"{""panels"":""4"",""panel_sizes_in"":""37x24,11x14,11x14,11x14"",""overall_size_in"":""37x40""}",12
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 34x20, 10x13, 10x13, 10x13 · overall 34x35",34,35,27042,150234,"{""panels"":""4"",""panel_sizes_in"":""34x20,10x13,10x13,10x13"",""overall_size_in"":""34x35""}",13
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"4 panels · panels 15x15, 15x15, 15x15, 15x15 · overall 32x32",32,32,27636,153534,"{""panels"":""4"",""panel_sizes_in"":""15x15,15x15,15x15,15x15"",""overall_size_in"":""32x32""}",14
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 10x8, 14x11, 20x16, 14x11, 10x8 · overall 36x62",36,62,16323,90684,"{""panels"":""5"",""panel_sizes_in"":""10x8,14x11,20x16,14x11,10x8"",""overall_size_in"":""36x62""}",15
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 20x16, 14x14, 10x20, 14x11, 10x10 · overall 40x48",40,48,22746,126366,"{""panels"":""5"",""panel_sizes_in"":""20x16,14x14,10x20,14x11,10x10"",""overall_size_in"":""40x48""}",16
-wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 12x12, 12x12, 26x26, 12x12, 12x12 · overall 26x54",26,54,25278,140433,"{""panels"":""5"",""panel_sizes_in"":""12x12,12x12,26x26,12x12,12x12"",""overall_size_in"":""26x54""}",17
+wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 12x12, 12x12, 26x26, 12x12, 12x12 · overall 26x54",26,54,25278,149517,"{""panels"":""5"",""panel_sizes_in"":""12x12,12x12,26x26,12x12,12x12"",""overall_size_in"":""26x54""}",17
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 11x11, 11x11, 24x24, 11x11, 11x11 · overall 24x50",24,50,26859,149217,"{""panels"":""5"",""panel_sizes_in"":""11x11,11x11,24x24,11x11,11x11"",""overall_size_in"":""24x50""}",18
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 20x14, 15x23, 16x11, 16x11, 20x14 · overall 33x55",33,55,35886,199368,"{""panels"":""5"",""panel_sizes_in"":""20x14,15x23,16x11,16x11,20x14"",""overall_size_in"":""33x55""}",19
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"5 panels · panels 15x54, 20x13, 16x11, 16x11, 20x13 · overall 37x54",37,54,42087,233817,"{""panels"":""5"",""panel_sizes_in"":""15x54,20x13,16x11,16x11,20x13"",""overall_size_in"":""37x54""}",20
@@ -352,9 +352,9 @@ wall-display,Wall Display,canvas-wall-art,buy,canvas,"6 panels · panels 10x10, 
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 8x8, 8x8, 8x8, 26x26, 8x8, 8x8, 8x8 · overall 26x44",26,44,19020,105666,"{""panels"":""7"",""panel_sizes_in"":""8x8,8x8,8x8,26x26,8x8,8x8,8x8"",""overall_size_in"":""26x44""}",23
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 15x20, 15x20, 8x12, 12x8, 8x12, 18x12, 13x13 · overall 32x47",32,47,34689,192717,"{""panels"":""7"",""panel_sizes_in"":""15x20,15x20,8x12,12x8,8x12,18x12,13x13"",""overall_size_in"":""32x47""}",24
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 15x20, 15x20, 10x12, 10x12, 10x12, 18x12, 12x12 · overall 32x48",32,48,37449,208050,"{""panels"":""7"",""panel_sizes_in"":""15x20,15x20,10x12,10x12,10x12,18x12,12x12"",""overall_size_in"":""32x48""}",25
-wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 24x18, 12x18, 12x18, 12x18, 24x38, 24x18, 12x18 · overall 38x78",38,78,41847,232482,"{""panels"":""7"",""panel_sizes_in"":""24x18,12x18,12x18,12x18,24x38,24x18,12x18"",""overall_size_in"":""38x78""}",26
+wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 24x18, 12x18, 12x18, 12x18, 24x38, 24x18, 12x18 · overall 38x78",38,78,41847,273000,"{""panels"":""7"",""panel_sizes_in"":""24x18,12x18,12x18,12x18,24x38,24x18,12x18"",""overall_size_in"":""38x78""}",26
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 10x14, 10x14, 20x14, 20x14, 20x14, 10x14, 10x14 · overall 44x46",44,46,43845,243582,"{""panels"":""7"",""panel_sizes_in"":""10x14,10x14,20x14,20x14,20x14,10x14,10x14"",""overall_size_in"":""44x46""}",27
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"7 panels · panels 20x14, 11x16, 11x16, 23x18, 11x16, 11x16, 20x14 · overall 33x82",33,82,49086,272700,"{""panels"":""7"",""panel_sizes_in"":""20x14,11x16,11x16,23x18,11x16,11x16,20x14"",""overall_size_in"":""33x82""}",28
-wall-display,Wall Display,canvas-wall-art,buy,canvas,"9 panels · panels 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12 · overall 40x40",40,40,30240,168000,"{""panels"":""9"",""panel_sizes_in"":""12x12,12x12,12x12,12x12,12x12,12x12,12x12,12x12,12x12"",""overall_size_in"":""40x40""}",29
+wall-display,Wall Display,canvas-wall-art,buy,canvas,"9 panels · panels 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12, 12x12 · overall 40x40",40,40,30240,211350,"{""panels"":""9"",""panel_sizes_in"":""12x12,12x12,12x12,12x12,12x12,12x12,12x12,12x12,12x12"",""overall_size_in"":""40x40""}",29
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"9 panels · panels 10x10, 10x10, 10x10, 10x10, 10x10, 10x10, 10x10, 10x10, 10x10 · overall 32x32",32,32,37989,211050,"{""panels"":""9"",""panel_sizes_in"":""10x10,10x10,10x10,10x10,10x10,10x10,10x10,10x10,10x10"",""overall_size_in"":""32x32""}",30
 wall-display,Wall Display,canvas-wall-art,buy,canvas,"10 panels · panels 16x12, 10x12, 10x12, 24x16, 18x12, 12x12, 11x16, 12x12, 20x16, 16x20 · overall 46x72",46,72,48066,267033,"{""panels"":""10"",""panel_sizes_in"":""16x12,10x12,10x12,24x16,18x12,12x12,11x16,12x12,20x16,16x20"",""overall_size_in"":""46x72""}",31
