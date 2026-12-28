@@ -165,8 +165,7 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
   never follow the Host header. The guards in `src/server/auth/guards.ts`
   (`requireCustomer`, `requireStaffOrAdmin`, `requireAdmin`) throw
   `UnauthenticatedError` (401) or `ForbiddenError` (403) and do not extend
-  sessions. One known header gap: the CSP `form-action 'self'` blocks a plain
-  HTML form posting to Google; client-side `signIn()` fetches are unaffected.
+  sessions.
 
 ## Security headers
 
@@ -182,6 +181,15 @@ permits eval for Next.js tooling and localhost WebSockets for HMR. Inline styles
 remain permitted for React style props. Static assets receive the restrictive
 fallback policy. No third-party script, image, frame, or connection origins have
 been allowed yet: review narrowly scoped origins when implementing an integration.
+
+`form-action` is `'self' https://accounts.google.com`. Google sign-in posts a
+form to `/api/auth/signin/google`, which answers with a 302 to Google's OAuth
+page, and browsers apply `form-action` to that redirect as well. Only that exact
+origin is allowed: no wildcards, no scheme-only sources, and no other directive is
+loosened. Unit tests in `src/lib/security-headers.test.ts` enforce this. The
+built-in Auth.js sign-in page loads its Google logo from `authjs.dev`; `img-src`
+deliberately stays `'self' data: blob:`, so that logo is blocked until the
+store's own sign-in page replaces the built-in one.
 Razorpay Checkout will not work under the current scaffold-only policy.
 
 ## Dependency compatibility and audit pins
