@@ -66,8 +66,52 @@ const SAFE_MESSAGES: Record<AdminApiErrorCode, string> = {
 const errorEnvelopeSchema = z.object({
   error: z.object({
     code: z.enum(apiErrorCodes),
+    message: z.string().optional(),
   }),
 });
+
+const SERVER_MESSAGE_ALLOWED_CODES: ReadonlySet<AdminApiErrorCode> = new Set([
+  "rule_violation",
+  "label_taken",
+  "name_taken",
+  "invalid_input",
+]);
+
+function hasUnsafeControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (
+      code <= 0x1f ||
+      code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function sanitizeServerMessage(
+  code: AdminApiErrorCode,
+  rawMessage: string | undefined,
+): string | null {
+  if (!SERVER_MESSAGE_ALLOWED_CODES.has(code) || rawMessage === undefined) {
+    return null;
+  }
+  const trimmed = rawMessage.trim();
+  if (trimmed.length === 0 || trimmed.length > 240) return null;
+  if (hasUnsafeControlChars(trimmed) || /[<>]/.test(trimmed)) return null;
+  if (
+    /(?:\bat\s+\S+\s+\(|\b(?:Type|Reference|Syntax|Range|SQL)?Error:|\bstack\b)/i.test(
+      trimmed,
+    )
+  ) {
+    return null;
+  }
+  return trimmed;
+}
 
 export type AdminApiClientError = {
   code: AdminApiErrorCode;
@@ -107,11 +151,17 @@ function fallbackCodeForStatus(status: number): AdminApiErrorCode {
 function toSafeError(
   code: AdminApiErrorCode,
   status: number,
+  serverMessage?: string,
 ): AdminApiResult<never> {
   return {
     ok: false,
     aborted: false,
-    error: { code, status, message: SAFE_MESSAGES[code] },
+    error: {
+      code,
+      status,
+      message:
+        sanitizeServerMessage(code, serverMessage) ?? SAFE_MESSAGES[code],
+    },
   };
 }
 
@@ -150,7 +200,10 @@ async function requestJson<T>(
     const code = parsedError.success
       ? parsedError.data.error.code
       : fallbackCodeForStatus(response.status);
-    return toSafeError(code, response.status);
+    const serverMessage = parsedError.success
+      ? parsedError.data.error.message
+      : undefined;
+    return toSafeError(code, response.status, serverMessage);
   }
 
   const parsed = schema.safeParse(json);

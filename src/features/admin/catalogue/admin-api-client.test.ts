@@ -198,14 +198,11 @@ describe("admin catalogue API client", () => {
   });
 
   test.each([
-    [400, "invalid_input"],
     [401, "unauthenticated"],
     [403, "forbidden"],
     [404, "not_found"],
     [409, "stale_write"],
-    [409, "rule_violation"],
     [409, "slug_taken"],
-    [409, "name_taken"],
     [429, "rate_limited"],
     [500, "internal_error"],
     [503, "service_unavailable"],
@@ -232,6 +229,107 @@ describe("admin catalogue API client", () => {
       }
     },
   );
+
+  test.each([
+    [
+      409,
+      "rule_violation",
+      "Cannot archive a category that has active products.",
+    ],
+    [409, "label_taken", "That label is already in use for this product."],
+    [409, "name_taken", "That category name is already in use."],
+    [
+      400,
+      "invalid_input",
+      "Category name must be between 1 and 120 characters.",
+    ],
+  ] as const)(
+    "preserves valid server message for HTTP %i (%s)",
+    async (status, code, serverMessage) => {
+      const mockFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          jsonResponse({ error: { code, message: serverMessage } }, status),
+        );
+      const result = await listAdminCategories({ fetchImpl: mockFetch });
+      expect(result.ok).toBe(false);
+      if (!result.ok && !result.aborted) {
+        expect(result.error.code).toBe(code);
+        expect(result.error.status).toBe(status);
+        expect(result.error.message).toBe(serverMessage);
+      } else {
+        throw new Error("Expected non-aborted error result.");
+      }
+    },
+  );
+
+  test("falls back to fixed message for missing, malformed, stack-trace, or unknown-code errors", async () => {
+    const cases: Array<{
+      body: unknown;
+      status: number;
+      expectedCode: string;
+      forbidden: string;
+    }> = [
+      {
+        body: { error: { code: "rule_violation" } },
+        status: 409,
+        expectedCode: "rule_violation",
+        forbidden: "undefined",
+      },
+      {
+        body: { error: { code: "name_taken", message: "   " } },
+        status: 409,
+        expectedCode: "name_taken",
+        forbidden: "   ",
+      },
+      {
+        body: {
+          error: { code: "label_taken", message: "<script>alert(1)</script>" },
+        },
+        status: 409,
+        expectedCode: "label_taken",
+        forbidden: "<script>",
+      },
+      {
+        body: {
+          error: {
+            code: "invalid_input",
+            message: "TypeError: boom\n    at handler (route.ts:12:3)",
+          },
+        },
+        status: 400,
+        expectedCode: "invalid_input",
+        forbidden: "route.ts",
+      },
+      {
+        body: {
+          error: {
+            code: "secret_unknown_code",
+            message: "raw postgres stack trace",
+          },
+        },
+        status: 500,
+        expectedCode: "internal_error",
+        forbidden: "secret_unknown_code",
+      },
+    ];
+
+    for (const item of cases) {
+      const mockFetch = vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(jsonResponse(item.body, item.status));
+      const result = await listAdminCategories({ fetchImpl: mockFetch });
+      expect(result.ok).toBe(false);
+      if (!result.ok && !result.aborted) {
+        expect(result.error.code).toBe(item.expectedCode);
+        expect(result.error.message.length).toBeGreaterThan(0);
+        expect(result.error.message).not.toContain(item.forbidden);
+        expect(result.error.message).not.toContain("raw postgres");
+      } else {
+        throw new Error("Expected non-aborted error result.");
+      }
+    }
+  });
 
   test("maps malformed JSON, schema mismatch, network failure, and abort safely", async () => {
     const badJson = vi
