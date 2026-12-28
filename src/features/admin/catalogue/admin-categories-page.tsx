@@ -1,0 +1,460 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+
+import {
+  adminCategoryPatchSchema,
+  type AdminCategory,
+} from "@/server/validators/catalog";
+
+import {
+  AdminBadge,
+  AdminEmptyState,
+  AdminErrorBanner,
+  AdminLoadingState,
+  AdminSuccessBanner,
+} from "../admin-feedback";
+import { AdminTimestamp } from "../admin-timestamp";
+import { listAdminCategories, updateAdminCategory } from "./admin-api-client";
+import { normalizeDescription } from "./admin-format";
+
+export type CategoryFormValues = {
+  name: string;
+  description: string;
+  sortOrder: string;
+};
+
+export type AdminCategoriesState =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "loaded"; categories: AdminCategory[] };
+
+export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
+  const [reloadCount, setReloadCount] = useState(0);
+  const [result, setResult] = useState<{
+    key: number;
+    state: Exclude<AdminCategoriesState, { kind: "loading" }>;
+  } | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formValues, setFormValues] = useState<CategoryFormValues | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [staleWrite, setStaleWrite] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const activeReqRef = useRef(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = activeReqRef.current + 1;
+    activeReqRef.current = requestId;
+
+    void listAdminCategories({ signal: controller.signal }).then((res) => {
+      if (controller.signal.aborted || activeReqRef.current !== requestId) {
+        return;
+      }
+      if (!res.ok) {
+        if (res.aborted) return;
+        setResult({
+          key: reloadCount,
+          state: { kind: "error", message: res.error.message },
+        });
+        return;
+      }
+      setResult({
+        key: reloadCount,
+        state: { kind: "loaded", categories: res.data },
+      });
+    });
+
+    return () => controller.abort();
+  }, [reloadCount]);
+
+  const handleRetry = useCallback(() => {
+    setErrorMessage(null);
+    setStaleWrite(false);
+    setSuccessMessage(null);
+    setEditingId(null);
+    setFormValues(null);
+    setReloadCount((count) => count + 1);
+  }, []);
+
+  const replaceCategory = useCallback((updated: AdminCategory) => {
+    setResult((current) => {
+      if (!current || current.state.kind !== "loaded") return current;
+      return {
+        key: current.key,
+        state: {
+          kind: "loaded",
+          categories: current.state.categories.map((item) =>
+            item.id === updated.id ? updated : item,
+          ),
+        },
+      };
+    });
+  }, []);
+
+  const handleStartEdit = useCallback((category: AdminCategory) => {
+    setEditingId(category.id);
+    setFormValues({
+      name: category.name,
+      description: category.description,
+      sortOrder: String(category.sortOrder),
+    });
+    setErrorMessage(null);
+    setStaleWrite(false);
+    setSuccessMessage(null);
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingId(null);
+    setFormValues(null);
+    setErrorMessage(null);
+    setStaleWrite(false);
+  }, []);
+
+  const handleFieldChange = useCallback(
+    (field: keyof CategoryFormValues, value: string) => {
+      setFormValues((prev) => (prev ? { ...prev, [field]: value } : prev));
+    },
+    [],
+  );
+
+  const handleSubmit = useCallback(
+    async (category: AdminCategory) => {
+      if (role !== "admin" || !formValues) return;
+      const sortOrderNum = Number(formValues.sortOrder);
+      if (
+        formValues.sortOrder.trim() === "" ||
+        !Number.isInteger(sortOrderNum)
+      ) {
+        setErrorMessage("Sort order must be a whole number from 0 to 10000.");
+        setStaleWrite(false);
+        return;
+      }
+
+      const normalizedDesc = normalizeDescription(formValues.description);
+      const changes: Record<string, unknown> = {
+        expectedUpdatedAt: category.updatedAt,
+      };
+      if (formValues.name !== category.name) changes.name = formValues.name;
+      if (normalizedDesc !== category.description) {
+        changes.description = normalizedDesc;
+      }
+      if (sortOrderNum !== category.sortOrder) changes.sortOrder = sortOrderNum;
+
+      if (Object.keys(changes).length === 1) {
+        setSuccessMessage("No changes to save.");
+        setErrorMessage(null);
+        return;
+      }
+
+      const parsed = adminCategoryPatchSchema.safeParse(changes);
+      if (!parsed.success) {
+        setErrorMessage(
+          "Please check category name (1–120 chars, no < or >), description (up to 2000 chars / 6000 bytes), and sort order (0–10000).",
+        );
+        setStaleWrite(false);
+        return;
+      }
+
+      setSaving(true);
+      setErrorMessage(null);
+      setStaleWrite(false);
+      setSuccessMessage(null);
+
+      const res = await updateAdminCategory(category.id, parsed.data);
+      setSaving(false);
+
+      if (!res.ok) {
+        if (res.aborted) return;
+        setErrorMessage(res.error.message);
+        setStaleWrite(res.error.code === "stale_write");
+        return;
+      }
+
+      replaceCategory(res.data);
+      setEditingId(null);
+      setFormValues(null);
+      setSuccessMessage(`Saved "${res.data.name}".`);
+    },
+    [role, formValues, replaceCategory],
+  );
+
+  const handleToggleArchive = useCallback(
+    async (category: AdminCategory) => {
+      if (role !== "admin") return;
+      const nextActive = !category.active;
+      const parsed = adminCategoryPatchSchema.safeParse({
+        active: nextActive,
+        expectedUpdatedAt: category.updatedAt,
+      });
+      if (!parsed.success) {
+        setErrorMessage("Could not prepare category status update.");
+        return;
+      }
+
+      setSaving(true);
+      setErrorMessage(null);
+      setStaleWrite(false);
+      setSuccessMessage(null);
+
+      const res = await updateAdminCategory(category.id, parsed.data);
+      setSaving(false);
+
+      if (!res.ok) {
+        if (res.aborted) return;
+        setErrorMessage(res.error.message);
+        setStaleWrite(res.error.code === "stale_write");
+        return;
+      }
+
+      replaceCategory(res.data);
+      if (editingId === category.id) {
+        setEditingId(null);
+        setFormValues(null);
+      }
+      setSuccessMessage(
+        nextActive
+          ? `Restored "${res.data.name}".`
+          : `Archived "${res.data.name}".`,
+      );
+    },
+    [role, replaceCategory, editingId],
+  );
+
+  const viewState: AdminCategoriesState =
+    result && result.key === reloadCount ? result.state : { kind: "loading" };
+
+  return (
+    <AdminCategoriesContent
+      role={role}
+      state={viewState}
+      editingId={editingId}
+      formValues={formValues}
+      saving={saving}
+      errorMessage={errorMessage}
+      staleWrite={staleWrite}
+      successMessage={successMessage}
+      onRetry={handleRetry}
+      onStartEdit={handleStartEdit}
+      onCancelEdit={handleCancelEdit}
+      onFieldChange={handleFieldChange}
+      onSubmit={handleSubmit}
+      onToggleArchive={handleToggleArchive}
+    />
+  );
+}
+
+export function AdminCategoriesContent({
+  role,
+  state,
+  editingId,
+  formValues,
+  saving,
+  errorMessage,
+  staleWrite,
+  successMessage,
+  onRetry,
+  onStartEdit,
+  onCancelEdit,
+  onFieldChange,
+  onSubmit,
+  onToggleArchive,
+}: {
+  role: "admin" | "staff";
+  state: AdminCategoriesState;
+  editingId: string | null;
+  formValues: CategoryFormValues | null;
+  saving: boolean;
+  errorMessage: string | null;
+  staleWrite: boolean;
+  successMessage: string | null;
+  onRetry: () => void;
+  onStartEdit: (category: AdminCategory) => void;
+  onCancelEdit: () => void;
+  onFieldChange: (field: keyof CategoryFormValues, value: string) => void;
+  onSubmit: (category: AdminCategory) => void;
+  onToggleArchive: (category: AdminCategory) => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <header className="border-b border-brand-camel/35 pb-5">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-chocolate/65">
+          Catalogue
+        </p>
+        <h1 className="mt-2 font-display text-4xl leading-tight text-brand-chocolate sm:text-5xl">
+          Categories
+        </h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-brand-chocolate/75">
+          The four fixed launch categories. Category creation is deferred in
+          Phase 2a and slugs are immutable.
+          {role === "staff" ? " Read-only staff access." : ""}
+        </p>
+      </header>
+
+      {successMessage ? <AdminSuccessBanner message={successMessage} /> : null}
+      {errorMessage ? (
+        <AdminErrorBanner
+          message={errorMessage}
+          onRetry={staleWrite ? onRetry : undefined}
+          retryLabel={staleWrite ? "Reload latest" : "Try again"}
+        />
+      ) : null}
+
+      {state.kind === "loading" ? (
+        <AdminLoadingState label="Loading categories…" />
+      ) : state.kind === "error" ? (
+        <AdminErrorBanner message={state.message} onRetry={onRetry} />
+      ) : state.categories.length === 0 ? (
+        <AdminEmptyState
+          title="No categories returned"
+          message="The server returned an empty category list."
+        />
+      ) : (
+        <ul className="space-y-4">
+          {state.categories.map((category) => {
+            const isEditing = role === "admin" && editingId === category.id;
+            return (
+              <li
+                key={category.id}
+                className="rounded-panel border border-brand-camel/45 bg-brand-white p-5 sm:p-6"
+              >
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h2 className="font-display text-2xl text-brand-chocolate">
+                        {category.name}
+                      </h2>
+                      <AdminBadge
+                        tone={category.active ? "active" : "archived"}
+                      >
+                        {category.active ? "Active" : "Archived"}
+                      </AdminBadge>
+                    </div>
+                    <p className="mt-1 font-mono text-xs text-brand-chocolate/65">
+                      {category.slug} · Sort order {category.sortOrder}
+                    </p>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-brand-chocolate/80">
+                      {category.description || "No description"}
+                    </p>
+                    <p className="mt-2 text-xs text-brand-chocolate/60">
+                      Updated <AdminTimestamp isoString={category.updatedAt} />
+                    </p>
+                  </div>
+
+                  {role === "admin" ? (
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => onStartEdit(category)}
+                        className="min-h-10 rounded-soft border border-brand-chocolate px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/60 disabled:opacity-60"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => onToggleArchive(category)}
+                        className="min-h-10 rounded-soft border border-brand-camel/70 px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
+                      >
+                        {category.active ? "Archive" : "Restore"}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {isEditing && formValues ? (
+                  <form
+                    className="mt-5 space-y-4 border-t border-brand-camel/30 pt-5"
+                    onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                      event.preventDefault();
+                      onSubmit(category);
+                    }}
+                  >
+                    <p className="text-xs text-brand-chocolate/65">
+                      Slug is immutable (<code>{category.slug}</code>).
+                    </p>
+                    <div className="grid gap-4 sm:grid-cols-[1fr_10rem]">
+                      <label className="block text-sm font-medium text-brand-chocolate">
+                        Name
+                        <input
+                          type="text"
+                          required
+                          maxLength={120}
+                          value={formValues.name}
+                          onChange={(event) =>
+                            onFieldChange("name", event.currentTarget.value)
+                          }
+                          className="mt-1.5 min-h-11 w-full rounded-soft border border-brand-camel/60 bg-brand-white px-3 text-sm font-normal text-brand-chocolate"
+                        />
+                      </label>
+                      <label className="block text-sm font-medium text-brand-chocolate">
+                        Sort order
+                        <input
+                          type="number"
+                          min={0}
+                          max={10000}
+                          step={1}
+                          required
+                          value={formValues.sortOrder}
+                          onChange={(event) =>
+                            onFieldChange(
+                              "sortOrder",
+                              event.currentTarget.value,
+                            )
+                          }
+                          className="mt-1.5 min-h-11 w-full rounded-soft border border-brand-camel/60 bg-brand-white px-3 text-sm font-normal text-brand-chocolate"
+                        />
+                      </label>
+                    </div>
+
+                    <label className="block text-sm font-medium text-brand-chocolate">
+                      Description
+                      <textarea
+                        rows={3}
+                        maxLength={2000}
+                        value={formValues.description}
+                        onChange={(event) =>
+                          onFieldChange(
+                            "description",
+                            event.currentTarget.value,
+                          )
+                        }
+                        className="mt-1.5 w-full rounded-soft border border-brand-camel/60 bg-brand-white px-3 py-2 text-sm font-normal text-brand-chocolate"
+                      />
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="min-h-11 rounded-soft bg-brand-chocolate px-5 text-sm font-semibold text-brand-white hover:bg-[#74421f] disabled:cursor-wait disabled:opacity-70"
+                      >
+                        {saving ? "Saving…" : "Save changes"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={onCancelEdit}
+                        className="min-h-11 rounded-soft border border-brand-camel/70 px-5 text-sm font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}

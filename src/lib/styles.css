@@ -1,1 +1,192 @@
 @import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --memento-white: #ffffff;
+  --memento-chocolate: #99582a;
+  --memento-camel: #c99d68;
+  --memento-papaya: #fdeecd;
+  --memento-font-display:
+    "Gambetta", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --memento-font-body:
+    "General Sans", "Avenir Next", "Segoe UI", Arial, sans-serif;
+  --memento-shell-gutter: clamp(1.25rem, 5vw, 5.5rem);
+  --memento-section-space: clamp(4.5rem, 8vw, 8rem);
+  --memento-content-width: 84rem;
+  --memento-radius-soft: 0.375rem;
+  --memento-radius-panel: 0.75rem;
+}
+
+@theme inline {
+  --color-brand-white: var(--memento-white);
+  --color-brand-chocolate: var(--memento-chocolate);
+  --color-brand-camel: var(--memento-camel);
+  --color-brand-papaya: var(--memento-papaya);
+  --font-display: var(--memento-font-display);
+  --font-sans: var(--memento-font-body);
+  --spacing-shell: var(--memento-shell-gutter);
+  --spacing-section: var(--memento-section-space);
+  --container-page: var(--memento-content-width);
+  --radius-soft: var(--memento-radius-soft);
+  --radius-panel: var(--memento-radius-panel);
+}
+
+html {
+  scroll-padding-top: 2rem;
+  scroll-behavior: smooth;
+}
+
+body {
+  min-width: 0;
+  background: var(--memento-white);
+  color: var(--memento-chocolate);
+  font-family: var(--memento-font-body);
+}
+
+:focus-visible {
+  outline: 2px solid var(--memento-chocolate);
+  outline-offset: 4px;
+}
+
+::selection {
+  background: var(--memento-camel);
+  color: var(--memento-white);
+}
+
+.editorial-image {
+  transition: transform 850ms cubic-bezier(0.2, 0.65, 0.3, 1);
+}
+
+.group:hover .editorial-image,
+.group:focus-within .editorial-image {
+  transform: scale(1.045);
+}
+
+.memory-strip-viewport {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.memory-strip-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.memory-strip-content,
+.memory-strip-track {
+  display: flex;
+  width: max-content;
+  gap: 0.75rem;
+}
+
+.memory-strip-track {
+  padding: 0;
+  list-style: none;
+}
+
+@keyframes memento-hero-drift {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.055);
+  }
+}
+
+@keyframes memento-hero-copy {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes memento-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-50% - 0.375rem));
+  }
+}
+
+@keyframes memento-section-reveal {
+  from {
+    opacity: 0.35;
+    transform: translateY(1.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-hero-image {
+    animation: memento-hero-drift 32s ease-in-out infinite alternate;
+  }
+
+  .home-hero-copy {
+    animation: memento-hero-copy 800ms cubic-bezier(0.2, 0.65, 0.3, 1) both;
+  }
+
+  .home-hero-copy-delay {
+    animation-delay: 120ms;
+  }
+
+  .home-hero-copy-late {
+    animation-delay: 260ms;
+  }
+
+  .memory-strip-content {
+    animation: memento-marquee 42s linear infinite;
+  }
+
+  .memory-strip-viewport:hover .memory-strip-content,
+  .memory-strip-viewport:focus-within .memory-strip-content {
+    animation-play-state: paused;
+  }
+
+  @supports (animation-timeline: view()) {
+    .scroll-reveal {
+      animation-name: memento-section-reveal;
+      animation-duration: 1ms;
+      animation-timing-function: linear;
+      animation-fill-mode: both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 25%;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (hover: none) {
+  .memory-strip-content {
+    animation: none;
+  }
+
+  .memory-strip-viewport {
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: x mandatory;
+  }
+
+  .memory-strip-track > li {
+    scroll-snap-align: start;
+  }
+}

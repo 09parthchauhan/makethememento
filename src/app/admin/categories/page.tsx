@@ -1,0 +1,11 @@
+import { resolveAdminAccess } from "@/features/admin/admin-access";
+import { AdminAccessState } from "@/features/admin/admin-feedback";
+import { AdminCategoriesPage } from "@/features/admin/catalogue/admin-categories-page";
+
+export default async function AdminCategoriesRoute() {
+  const access = await resolveAdminAccess();
+  if (access.kind !== "authorized") {
+    return <AdminAccessState kind={access.kind} />;
+  }
+  return <AdminCategoriesPage role={access.role} />;
+}
