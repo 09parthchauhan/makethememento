@@ -11,6 +11,10 @@ const nextConfig = (phase: string): NextConfig => {
   return {
     poweredByHeader: false,
     reactStrictMode: true,
+    agentRules: false,
+    experimental: {
+      agentUpgrade: false,
+    },
     images: {
       remotePatterns: productImageRemotePatterns(process.env.STORAGE_URL),
     },
