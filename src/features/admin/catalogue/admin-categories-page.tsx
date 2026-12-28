@@ -37,12 +37,55 @@ export type CategorySnapshot = {
   active: boolean;
 };
 
+export type CategoryDirtyFields = {
+  name: boolean;
+  description: boolean;
+  sortOrder: boolean;
+};
+
 export type CategoryEditDraft = {
   id: string;
   baseUpdatedAt: string;
   baseSnapshot: CategorySnapshot;
   values: CategoryFormValues;
+  dirtyFields?: CategoryDirtyFields;
 };
+
+function computeCategoryDirtyFields(
+  values: CategoryFormValues,
+  snapshot: CategorySnapshot,
+): CategoryDirtyFields {
+  return {
+    name: values.name !== snapshot.name,
+    description:
+      normalizeDescription(values.description) !== snapshot.description,
+    sortOrder: values.sortOrder.trim() !== String(snapshot.sortOrder),
+  };
+}
+
+/**
+ * Builds a minimal PATCH payload containing only fields genuinely changed
+ * relative to the draft's latest refreshed baseSnapshot.
+ */
+export function buildCategoryPatchChanges(
+  draft: CategoryEditDraft,
+  sortOrderNum: number,
+): Record<string, unknown> {
+  const normalizedDesc = normalizeDescription(draft.values.description);
+  const changes: Record<string, unknown> = {
+    expectedUpdatedAt: draft.baseUpdatedAt,
+  };
+  if (draft.values.name !== draft.baseSnapshot.name) {
+    changes.name = draft.values.name;
+  }
+  if (normalizedDesc !== draft.baseSnapshot.description) {
+    changes.description = normalizedDesc;
+  }
+  if (sortOrderNum !== draft.baseSnapshot.sortOrder) {
+    changes.sortOrder = sortOrderNum;
+  }
+  return changes;
+}
 
 export type CategoryFieldChange = {
   field: keyof CategorySnapshot;
@@ -83,8 +126,9 @@ export function computeCategoryFieldDiff(
 }
 
 /**
- * Refreshes each open draft's concurrency token and base snapshot from the
- * latest server list while preserving every value the user typed.
+ * Refreshes each open draft's concurrency token, base snapshot, and untouched
+ * fields from the latest server list while preserving fields the user edited.
+ * Dirty flags are recalculated relative to the refreshed server snapshot.
  */
 export function applyCategoryReload(
   drafts: Record<string, CategoryEditDraft>,
@@ -98,15 +142,30 @@ export function applyCategoryReload(
       next[id] = draft;
       continue;
     }
+    const priorDirty =
+      draft.dirtyFields ??
+      computeCategoryDirtyFields(draft.values, draft.baseSnapshot);
+    const nextSnapshot: CategorySnapshot = {
+      name: server.name,
+      description: server.description,
+      sortOrder: server.sortOrder,
+      active: server.active,
+    };
+    const nextValues: CategoryFormValues = {
+      name: priorDirty.name ? draft.values.name : server.name,
+      description: priorDirty.description
+        ? draft.values.description
+        : server.description,
+      sortOrder: priorDirty.sortOrder
+        ? draft.values.sortOrder
+        : String(server.sortOrder),
+    };
     next[id] = {
       ...draft,
       baseUpdatedAt: server.updatedAt,
-      baseSnapshot: {
-        name: server.name,
-        description: server.description,
-        sortOrder: server.sortOrder,
-        active: server.active,
-      },
+      baseSnapshot: nextSnapshot,
+      values: nextValues,
+      dirtyFields: computeCategoryDirtyFields(nextValues, nextSnapshot),
     };
   }
   return next;
@@ -252,6 +311,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
               description: category.description,
               sortOrder: String(category.sortOrder),
             },
+            dirtyFields: { name: false, description: false, sortOrder: false },
           },
         },
         serverChanges: nextChanges,
@@ -280,13 +340,18 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       setEditState((prev) => {
         const draft = prev.drafts[categoryId];
         if (!draft) return prev;
+        const nextValues = { ...draft.values, [field]: value };
         return {
           ...prev,
           drafts: {
             ...prev.drafts,
             [categoryId]: {
               ...draft,
-              values: { ...draft.values, [field]: value },
+              values: nextValues,
+              dirtyFields: computeCategoryDirtyFields(
+                nextValues,
+                draft.baseSnapshot,
+              ),
             },
           },
         };
@@ -310,19 +375,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
         return;
       }
 
-      const normalizedDesc = normalizeDescription(formValues.description);
-      const changes: Record<string, unknown> = {
-        expectedUpdatedAt: draft.baseUpdatedAt,
-      };
-      if (formValues.name !== draft.baseSnapshot.name) {
-        changes.name = formValues.name;
-      }
-      if (normalizedDesc !== draft.baseSnapshot.description) {
-        changes.description = normalizedDesc;
-      }
-      if (sortOrderNum !== draft.baseSnapshot.sortOrder) {
-        changes.sortOrder = sortOrderNum;
-      }
+      const changes = buildCategoryPatchChanges(draft, sortOrderNum);
 
       if (Object.keys(changes).length === 1) {
         setSuccessMessage("No changes to save.");

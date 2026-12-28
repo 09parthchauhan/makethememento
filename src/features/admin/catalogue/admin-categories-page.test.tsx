@@ -6,6 +6,7 @@ import type { AdminCategory } from "@/server/validators/catalog";
 import {
   AdminCategoriesContent,
   applyCategoryReload,
+  buildCategoryPatchChanges,
   computeCategoryFieldDiff,
   resolveAfterCategoryArchive,
   type CategoryEditDraft,
@@ -330,5 +331,105 @@ describe("AdminCategoriesContent", () => {
     expect(markup).toContain("Cancel archive");
     expect(markup).toContain('role="group"');
     expect(markup).toContain("Archive &quot;Canvas &amp; Wall Art&quot;?");
+  });
+
+  test("stale-write reload refreshes untouched fields, preserves user edits, and PATCH omits untouched remote changes", () => {
+    const [initial, second] = categories;
+    if (!initial || !second) throw new Error("Missing test fixtures.");
+
+    // User edited ONLY name; description and sortOrder remain untouched.
+    const draft: CategoryEditDraft = {
+      id: initial.id,
+      baseUpdatedAt: initial.updatedAt,
+      baseSnapshot: {
+        name: initial.name,
+        description: initial.description,
+        sortOrder: initial.sortOrder,
+        active: initial.active,
+      },
+      values: {
+        name: "My Edited Name",
+        description: initial.description,
+        sortOrder: String(initial.sortOrder),
+      },
+    };
+
+    // Another admin updated description and sortOrder on the server.
+    const serverLatest: AdminCategory = {
+      ...initial,
+      description: "Newer server description",
+      sortOrder: 4,
+      updatedAt: "2026-06-15T16:00:00.000Z",
+    };
+
+    const reloaded = applyCategoryReload({ [initial.id]: draft }, [
+      serverLatest,
+      second,
+    ])[initial.id];
+    if (!reloaded) throw new Error("Reloaded draft missing.");
+
+    // Edited field stays intact; untouched fields refresh from server.
+    expect(reloaded.values.name).toBe("My Edited Name");
+    expect(reloaded.values.description).toBe("Newer server description");
+    expect(reloaded.values.sortOrder).toBe("4");
+    expect(reloaded.baseUpdatedAt).toBe("2026-06-15T16:00:00.000Z");
+
+    // PATCH contains ONLY name + refreshed expectedUpdatedAt, never stale remote fields.
+    const patch = buildCategoryPatchChanges(reloaded, 4);
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T16:00:00.000Z",
+      name: "My Edited Name",
+    });
+    expect(patch).not.toHaveProperty("description");
+    expect(patch).not.toHaveProperty("sortOrder");
+
+    // Reverting name to latest server value removes it from PATCH (no-op).
+    const reverted: CategoryEditDraft = {
+      ...reloaded,
+      values: { ...reloaded.values, name: serverLatest.name },
+    };
+    expect(buildCategoryPatchChanges(reverted, 4)).toEqual({
+      expectedUpdatedAt: "2026-06-15T16:00:00.000Z",
+    });
+  });
+
+  test("recalculates dirty state against refreshed server values after reload", () => {
+    const [initial, second] = categories;
+    if (!initial || !second) throw new Error("Missing test fixtures.");
+
+    const draft: CategoryEditDraft = {
+      id: initial.id,
+      baseUpdatedAt: initial.updatedAt,
+      baseSnapshot: {
+        name: initial.name,
+        description: initial.description,
+        sortOrder: initial.sortOrder,
+        active: initial.active,
+      },
+      values: {
+        name: "Shared New Name",
+        description: "My Edited Desc",
+        sortOrder: String(initial.sortOrder),
+      },
+    };
+    // Server already converged on the same name the user typed.
+    const serverLatest: AdminCategory = {
+      ...initial,
+      name: "Shared New Name",
+      updatedAt: "2026-06-15T16:10:00.000Z",
+    };
+
+    const reloaded = applyCategoryReload({ [initial.id]: draft }, [
+      serverLatest,
+      second,
+    ])[initial.id];
+    if (!reloaded) throw new Error("Reloaded draft missing.");
+
+    expect(buildCategoryPatchChanges(reloaded, serverLatest.sortOrder)).toEqual(
+      {
+        expectedUpdatedAt: "2026-06-15T16:10:00.000Z",
+        description: "My Edited Desc",
+      },
+    );
   });
 });
