@@ -24,7 +24,9 @@ export function createContentSecurityPolicy(
       "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'self'",
-      "form-action 'self'",
+      // Browsers apply form-action to redirects after a form submission, so the
+      // Auth.js Google sign-in POST must be allowed to 302 to Google's OAuth origin.
+      "form-action 'self' https://accounts.google.com",
       "frame-ancestors 'none'",
       ...(!development ? ["upgrade-insecure-requests"] : []),
     ].join("; ") + ";"
