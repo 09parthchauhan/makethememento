@@ -9,6 +9,7 @@ import {
   buildCategoryPatchChanges,
   computeCategoryFieldDiff,
   resolveAfterCategoryArchive,
+  resolveArchiveFocusTarget,
   type CategoryEditDraft,
 } from "./admin-categories-page";
 
@@ -431,5 +432,88 @@ describe("AdminCategoriesContent", () => {
         description: "My Edited Desc",
       },
     );
+  });
+
+  test("renders stale-write banner only inside the affected category form and isolates open forms", () => {
+    const [catA, catB] = categories;
+    if (!catA || !catB) throw new Error("Missing test fixtures.");
+
+    const drafts: Record<string, CategoryEditDraft> = {
+      [catA.id]: {
+        id: catA.id,
+        baseUpdatedAt: catA.updatedAt,
+        baseSnapshot: {
+          name: catA.name,
+          description: catA.description,
+          sortOrder: catA.sortOrder,
+          active: catA.active,
+        },
+        values: {
+          name: "Draft A",
+          description: catA.description,
+          sortOrder: String(catA.sortOrder),
+        },
+      },
+      [catB.id]: {
+        id: catB.id,
+        baseUpdatedAt: catB.updatedAt,
+        baseSnapshot: {
+          name: catB.name,
+          description: catB.description,
+          sortOrder: catB.sortOrder,
+          active: catB.active,
+        },
+        values: {
+          name: "Draft B",
+          description: catB.description,
+          sortOrder: String(catB.sortOrder),
+        },
+      },
+    };
+
+    const markup = renderToStaticMarkup(
+      <AdminCategoriesContent
+        role="admin"
+        state={{ kind: "loaded", categories }}
+        drafts={drafts}
+        staleWriteErrors={{ [catA.id]: "Cat A was updated elsewhere." }}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onStartEdit={() => undefined}
+        onCancelEdit={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onToggleArchive={() => undefined}
+      />,
+    );
+
+    const matches = markup.match(/Cat A was updated elsewhere\./g) ?? [];
+    expect(matches).toHaveLength(1);
+    const catAIdx = markup.indexOf("Draft A");
+    const staleIdx = markup.indexOf("Cat A was updated elsewhere.");
+    const catBIdx = markup.indexOf("Draft B");
+    // Stale banner must appear inside catA's form (before catB's card), not globally before catA.
+    expect(staleIdx).toBeGreaterThan(markup.indexOf("canvas-wall-art"));
+    expect(staleIdx).toBeLessThan(catBIdx);
+    expect(catAIdx).toBeGreaterThan(staleIdx);
+    expect(markup).not.toContain("Cat B was updated elsewhere.");
+  });
+
+  test("resolves archive confirmation focus movement and restoration targets", () => {
+    expect(resolveArchiveFocusTarget("open", "cat-1")).toEqual({
+      kind: "confirmArchiveButton",
+      id: "cat-1",
+    });
+    expect(resolveArchiveFocusTarget("cancel", "cat-1")).toEqual({
+      kind: "archiveToggleButton",
+      id: "cat-1",
+    });
+    expect(resolveArchiveFocusTarget("archived", "cat-1")).toEqual({
+      kind: "archiveToggleButton",
+      id: "cat-1",
+    });
   });
 });
