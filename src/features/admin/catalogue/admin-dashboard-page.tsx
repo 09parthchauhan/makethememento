@@ -141,13 +141,13 @@ export function AdminDashboardContent({
             <SummaryCard
               label="Categories"
               value={state.categories.length}
-              detail={`${state.categories.filter((c) => c.active).length} active · ${state.categories.filter((c) => !c.active).length} archived`}
+              detail={`${state.categories.filter((c) => c.active).length} active · ${state.categories.filter((c) => !c.active).length} inactive`}
               href="/admin/categories"
             />
             <SummaryCard
               label="Products"
               value={state.products.length}
-              detail={`${state.products.filter((p) => p.active).length} active · ${state.products.filter((p) => !p.active).length} archived`}
+              detail={`${state.products.filter((p) => p.active).length} active · ${state.products.filter((p) => !p.active).length} inactive`}
               href="/admin/products"
             />
             <SummaryCard

@@ -193,7 +193,7 @@ export function AdminProductsListContent({
           </h1>
           <p className="mt-2 text-sm text-brand-chocolate/75">
             {role === "staff"
-              ? "Read-only product catalogue (includes archived records)."
+              ? "Read-only product catalogue (includes inactive records)."
               : "Browse, filter, create, and edit products."}
           </p>
         </div>
@@ -260,7 +260,7 @@ export function AdminProductsListContent({
           >
             <option value="all">All statuses</option>
             <option value="active">Active</option>
-            <option value="archived">Archived</option>
+            <option value="archived">Inactive</option>
           </select>
         </label>
 
@@ -373,7 +373,7 @@ export function AdminProductsListContent({
                     </td>
                     <td className="px-4 py-3">
                       <AdminBadge tone={product.active ? "active" : "archived"}>
-                        {product.active ? "Active" : "Archived"}
+                        {product.active ? "Active" : "Inactive"}
                       </AdminBadge>
                     </td>
                     <td className="px-4 py-3 text-xs text-brand-chocolate/80">
@@ -420,7 +420,7 @@ export function AdminProductsListContent({
                     </p>
                   </div>
                   <AdminBadge tone={product.active ? "active" : "archived"}>
-                    {product.active ? "Active" : "Archived"}
+                    {product.active ? "Active" : "Inactive"}
                   </AdminBadge>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">

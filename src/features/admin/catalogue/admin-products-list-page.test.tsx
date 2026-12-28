@@ -76,7 +76,9 @@ describe("AdminProductsListContent", () => {
     expect(markup).toContain("Compare-at on");
     expect(markup).toContain("Custom Statue");
     expect(markup).toContain("Quote only");
-    expect(markup).toContain("Archived");
+    expect(markup).toContain(">Inactive<");
+    expect(markup).not.toContain(">Archived<");
+    expect(markup).toContain('<option value="archived">Inactive</option>');
   });
 
   test("hides New product action for staff and shows empty reset state", () => {
@@ -96,6 +98,7 @@ describe("AdminProductsListContent", () => {
       />,
     );
     expect(markup).not.toContain('href="/admin/products/new"');
+    expect(markup).toContain("includes inactive records");
     expect(markup).toContain("No matching products");
     expect(markup).toContain("Reset filters");
   });

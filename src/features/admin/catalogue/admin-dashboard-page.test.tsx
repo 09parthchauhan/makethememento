@@ -96,6 +96,8 @@ describe("AdminDashboardContent", () => {
     expect(adminMarkup).toContain('href="/admin/products"');
     expect(adminMarkup).toContain('href="/admin/products/new"');
     expect(adminMarkup).toContain("gallery images");
+    expect(adminMarkup).toContain("1 active · 1 inactive");
+    expect(adminMarkup).not.toContain("1 archived");
 
     const staffMarkup = renderToStaticMarkup(
       <AdminDashboardContent
