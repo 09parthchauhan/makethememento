@@ -14,7 +14,7 @@ export function AdminShell({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-brand-white text-brand-chocolate">
+    <div className="admin-catalogue-shell min-h-screen bg-brand-white text-brand-chocolate">
       {role && twoFactorVerified === false ? <AdminMfaNotice /> : null}
       <header className="border-b border-brand-camel/40 bg-brand-papaya/30">
         <div className="mx-auto max-w-page px-shell pt-4">
