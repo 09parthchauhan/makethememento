@@ -5,8 +5,11 @@ import { describe, expect, test } from "vitest";
 
 const root = process.cwd();
 const apiDir = join(root, "src/app/api");
-const adminRoutes = globSync("admin/**/route.ts", { cwd: apiDir }).sort();
-const allRoutes = globSync("**/route.ts", { cwd: apiDir }).sort();
+const posix = (file: string) => file.replaceAll("\\", "/");
+const adminRoutes = globSync("admin/**/route.ts", { cwd: apiDir })
+  .map(posix)
+  .sort();
+const allRoutes = globSync("**/route.ts", { cwd: apiDir }).map(posix).sort();
 
 type Handler = { method: string; body: string };
 
