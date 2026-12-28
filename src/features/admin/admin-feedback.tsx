@@ -69,10 +69,22 @@ export function AdminSuccessBanner({ message }: { message: string }) {
 export function AdminLoadingState({ label }: { label: string }) {
   return (
     <div
+      role="status"
       aria-busy="true"
-      className="rounded-panel border border-brand-camel/35 bg-brand-white p-8 text-sm text-brand-chocolate/75"
+      aria-live="polite"
+      className="space-y-4 rounded-panel border border-brand-camel/35 bg-brand-white p-6 sm:p-8"
     >
-      {label}
+      <p className="text-sm text-brand-chocolate/75">{label}</p>
+      <div aria-hidden="true" className="space-y-3">
+        <div className="h-5 w-1/3 animate-pulse rounded-soft bg-brand-papaya/60" />
+        <div className="h-4 w-2/3 animate-pulse rounded-soft bg-brand-papaya/45" />
+        <div className="grid gap-3 pt-2 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="h-24 animate-pulse rounded-panel bg-brand-papaya/40" />
+          <div className="h-24 animate-pulse rounded-panel bg-brand-papaya/40" />
+          <div className="h-24 animate-pulse rounded-panel bg-brand-papaya/40" />
+          <div className="h-24 animate-pulse rounded-panel bg-brand-papaya/40" />
+        </div>
+      </div>
     </div>
   );
 }
