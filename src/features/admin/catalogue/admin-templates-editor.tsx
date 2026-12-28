@@ -827,7 +827,7 @@ export function AdminTemplatesEditorContent({
                   {sizes.map((size) => (
                     <option key={size.id} value={size.id}>
                       {size.label}
-                      {size.active ? "" : " (Archived)"}
+                      {size.active ? "" : " (Inactive)"}
                     </option>
                   ))}
                 </select>
@@ -1006,7 +1006,7 @@ export function AdminTemplatesEditorContent({
                       <AdminBadge
                         tone={template.active ? "active" : "archived"}
                       >
-                        {template.active ? "Active" : "Archived"}
+                        {template.active ? "Active" : "Inactive"}
                       </AdminBadge>
                     </div>
                     <p className="text-xs text-brand-chocolate/80">

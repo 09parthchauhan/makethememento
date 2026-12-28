@@ -84,6 +84,51 @@ describe("AdminTemplatesEditorContent", () => {
     expect(markup).not.toContain("Add template");
   });
 
+  test("labels inactive templates and sizes as Inactive rather than Archived", () => {
+    const markup = renderToStaticMarkup(
+      <AdminTemplatesEditorContent
+        role="staff"
+        purchaseMode="buy"
+        sizes={[{ ...sampleSize, active: false }]}
+        templates={[{ ...sampleTemplate, active: false }]}
+        editingKey="new"
+        formValues={{
+          sizeId: "",
+          variantLabel: "",
+          templateImageKey: "",
+          x: "0",
+          y: "0",
+          width: "",
+          height: "",
+          bleedPx: "0",
+          edgeMode: "none",
+          thicknessMm: "",
+          material: "",
+          sortOrder: "0",
+        }}
+        uploadedPreview={null}
+        selectedFileName={null}
+        uploading={false}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onSelectFile={() => undefined}
+        onUpload={() => undefined}
+        onStartCreate={() => undefined}
+        onStartEdit={() => undefined}
+        onCancel={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onToggleArchive={() => undefined}
+        onReload={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain(">Inactive<");
+    expect(markup).not.toContain(">Archived<");
+  });
+
   test("shows quote-product notice when purchaseMode is quote", () => {
     const markup = renderToStaticMarkup(
       <AdminTemplatesEditorContent
