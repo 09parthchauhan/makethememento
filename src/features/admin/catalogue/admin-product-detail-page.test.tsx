@@ -105,6 +105,8 @@ describe("AdminProductDetailContent", () => {
 
     expect(markup).toContain("Save changes");
     expect(markup).toContain("Reload latest");
+    expect(markup).toContain(">Inactive<");
+    expect(markup).not.toContain(">Archived<");
     expect(markup).toContain("Activation checklist");
     expect(markup).toContain("At least one gallery image uploaded");
     expect(markup).toContain("Add size");

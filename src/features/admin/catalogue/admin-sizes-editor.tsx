@@ -702,7 +702,7 @@ export function AdminSizesEditorContent({
                       {size.label}
                     </span>
                     <AdminBadge tone={size.active ? "active" : "archived"}>
-                      {size.active ? "Active" : "Archived"}
+                      {size.active ? "Active" : "Inactive"}
                     </AdminBadge>
                   </div>
                   <p className="text-sm text-brand-chocolate/80">

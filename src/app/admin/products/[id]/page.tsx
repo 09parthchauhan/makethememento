@@ -11,7 +11,7 @@ export default async function AdminProductDetailRoute({
 }: AdminProductDetailRouteProps) {
   const access = await resolveAdminAccess();
   if (access.kind !== "authorized") {
-    return <AdminAccessState kind={access.kind} />;
+    return <AdminAccessState kind={access.kind} returnTo="/admin/products" />;
   }
   const { id } = await params;
   return <AdminProductDetailPage role={access.role} productId={id} />;

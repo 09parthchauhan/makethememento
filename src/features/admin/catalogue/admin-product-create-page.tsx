@@ -211,7 +211,7 @@ export function AdminProductCreateContent({
           New product
         </h1>
         <p className="mt-2 text-sm leading-6 text-brand-chocolate/75">
-          Every new product is created archived (<code>active: false</code>),
+          Every new product is created inactive (<code>active: false</code>),
           with <code>compareAtEnabled: false</code> and no gallery images.
         </p>
       </header>

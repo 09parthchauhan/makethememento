@@ -5,7 +5,9 @@ import { AdminProductCreatePage } from "@/features/admin/catalogue/admin-product
 export default async function AdminProductCreateRoute() {
   const access = await resolveAdminAccess();
   if (access.kind !== "authorized") {
-    return <AdminAccessState kind={access.kind} />;
+    return (
+      <AdminAccessState kind={access.kind} returnTo="/admin/products/new" />
+    );
   }
   return <AdminProductCreatePage role={access.role} />;
 }

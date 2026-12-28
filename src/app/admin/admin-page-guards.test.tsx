@@ -28,6 +28,8 @@ vi.mock("next/navigation", () => ({
 import AdminCategoriesRoute from "./categories/page";
 import AdminLayout from "./layout";
 import AdminHomeRoute from "./page";
+import AdminProductDetailRoute from "./products/[id]/page";
+import AdminProductCreateRoute from "./products/new/page";
 import AdminProductsRoute from "./products/page";
 
 const deniedCases = [
@@ -73,6 +75,19 @@ describe("Admin layout and page access guards", () => {
     { name: "AdminHomeRoute", render: () => AdminHomeRoute() },
     { name: "AdminCategoriesRoute", render: () => AdminCategoriesRoute() },
     { name: "AdminProductsRoute", render: () => AdminProductsRoute() },
+    {
+      name: "AdminProductCreateRoute",
+      render: () => AdminProductCreateRoute(),
+    },
+    {
+      name: "AdminProductDetailRoute",
+      render: () =>
+        AdminProductDetailRoute({
+          params: Promise.resolve({
+            id: "00000000-0000-4000-8000-000000000002",
+          }),
+        }),
+    },
   ])("$name enforces access guard for all denied paths", async ({ render }) => {
     for (const { kind, expectedText } of deniedCases) {
       mockResolveAdminAccess.mockReset();

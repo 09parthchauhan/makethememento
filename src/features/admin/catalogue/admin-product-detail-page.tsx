@@ -419,7 +419,7 @@ export function AdminProductDetailContent({
               {product.name}
             </h1>
             <AdminBadge tone={product.active ? "active" : "archived"}>
-              {product.active ? "Active" : "Archived"}
+              {product.active ? "Active" : "Inactive"}
             </AdminBadge>
             <AdminBadge tone={product.purchaseMode}>
               {product.purchaseMode === "buy" ? "Buy" : "Quote"}

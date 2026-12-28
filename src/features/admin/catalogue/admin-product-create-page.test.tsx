@@ -66,7 +66,8 @@ describe("AdminProductCreateContent", () => {
       />,
     );
     expect(markup).toContain("Create product");
-    expect(markup).toContain("archived");
+    expect(markup).toContain("inactive");
+    expect(markup).not.toContain("created archived");
     expect(markup).toContain("compareAtEnabled");
     expect(markup).toContain("That slug is already in use");
     expect(markup).toContain('value="buy"');
