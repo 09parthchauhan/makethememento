@@ -1,16 +1,70 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const ADMIN_APP_DIR = join(process.cwd(), "src", "app", "admin");
+const SOURCE_EXT_PATTERN = /\.(?:ts|tsx|js|jsx)$/;
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.(?:ts|tsx|js|jsx)$/;
+const ROUTE_ENTRY_PATTERN =
+  /^(?:page|layout|template|default)\.(?:ts|tsx|js|jsx)$/;
+const EXEMPT_BOUNDARY_PATTERN =
+  /^(?:loading|error|not-found)\.(?:ts|tsx|js|jsx)$/;
 
-function collectAdminLayoutsAndPages(dir: string): string[] {
+function stripComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\r\n]*/g, "");
+}
+
+function isRouteRenderingEntry(filePath: string, source: string): boolean {
+  const name = basename(filePath);
+  if (TEST_FILE_PATTERN.test(name) || EXEMPT_BOUNDARY_PATTERN.test(name)) {
+    return false;
+  }
+  if (ROUTE_ENTRY_PATTERN.test(name)) return true;
+  // Detect custom .ts/.tsx/.js/.jsx files under src/app/admin that export a
+  // default React component / JSX-returning route UI, without flagging helpers.
+  const stripped = stripComments(source);
+  const exportsDefaultFn = /\bexport\s+default\s+(?:async\s+)?function\b/.test(
+    stripped,
+  );
+  const rendersJsx = /<[A-Za-z][\w.]*[\s/>]/.test(stripped);
+  return exportsDefaultFn && rendersJsx;
+}
+
+function hasAccessGuard(source: string): boolean {
+  const stripped = stripComments(source);
+  const importsGuard =
+    /import\s*\{[^}]*\bresolveAdminAccess\b[^}]*\}\s*from\s*["']@\/features\/admin\/admin-access["']/.test(
+      stripped,
+    );
+  const callsGuard = /\bawait\s+resolveAdminAccess\s*\(\s*\)/.test(stripped);
+  const checksAuthorized = /access\.kind\s*!==\s*["']authorized["']/.test(
+    stripped,
+  );
+  return importsGuard && callsGuard && checksAuthorized;
+}
+
+function findUnguardedEntries(
+  entries: readonly { path: string; source: string }[],
+): string[] {
+  return entries
+    .filter(
+      (entry) =>
+        isRouteRenderingEntry(entry.path, entry.source) &&
+        !hasAccessGuard(entry.source),
+    )
+    .map((entry) => entry.path);
+}
+
+function collectAdminSourceFiles(dir: string): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
-      results.push(...collectAdminLayoutsAndPages(fullPath));
-    } else if (entry.name === "page.tsx" || entry.name === "layout.tsx") {
+      results.push(...collectAdminSourceFiles(fullPath));
+    } else if (
+      SOURCE_EXT_PATTERN.test(entry.name) &&
+      !TEST_FILE_PATTERN.test(entry.name)
+    ) {
       results.push(fullPath);
     }
   }
@@ -21,39 +75,102 @@ function toPosix(filePath: string): string {
   return relative(process.cwd(), filePath).split(sep).join("/");
 }
 
-function stripComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\r\n]*/g, "");
-}
+describe("admin route-guard inventory", () => {
+  const entries = collectAdminSourceFiles(ADMIN_APP_DIR).map((file) => ({
+    path: toPosix(file),
+    source: readFileSync(file, "utf8"),
+  }));
 
-describe("admin layout/page guard inventory", () => {
-  const files = collectAdminLayoutsAndPages(ADMIN_APP_DIR);
-
-  test("discovers at least the admin layout and pages (non-vacuous)", () => {
-    const rel = files.map(toPosix);
-    expect(rel).toContain("src/app/admin/layout.tsx");
-    expect(rel).toContain("src/app/admin/page.tsx");
+  test("discovers the admin layout and pages (non-vacuous)", () => {
+    const discovered = entries
+      .filter((entry) => isRouteRenderingEntry(entry.path, entry.source))
+      .map((entry) => entry.path);
+    expect(discovered).toContain("src/app/admin/layout.tsx");
+    expect(discovered).toContain("src/app/admin/page.tsx");
+    expect(discovered).toContain("src/app/admin/categories/page.tsx");
+    expect(discovered).toContain("src/app/admin/products/page.tsx");
+    expect(discovered).toContain("src/app/admin/products/new/page.tsx");
+    expect(discovered).toContain("src/app/admin/products/[id]/page.tsx");
   });
 
-  test("every admin layout.tsx and page.tsx imports and invokes resolveAdminAccess()", () => {
-    const unguarded: string[] = [];
-    for (const file of files) {
-      const source = stripComments(readFileSync(file, "utf8"));
-      const importsGuard =
-        /import\s*\{[^}]*\bresolveAdminAccess\b[^}]*\}\s*from\s*["']@\/features\/admin\/admin-access["']/.test(
-          source,
-        );
-      const callsGuard = /\bawait\s+resolveAdminAccess\s*\(\s*\)/.test(source);
-      const checksAuthorized = /access\.kind\s*!==\s*["']authorized["']/.test(
-        source,
-      );
-      if (!importsGuard || !callsGuard || !checksAuthorized) {
-        unguarded.push(toPosix(file));
-      }
-    }
-
+  test("every discovered route-rendering entry invokes resolveAdminAccess()", () => {
+    const unguarded = findUnguardedEntries(entries);
     expect(
       unguarded,
-      `Unguarded admin layout/page file(s) missing resolveAdminAccess() check: ${unguarded.join(", ")}`,
+      `Unguarded admin route file(s) missing resolveAdminAccess() check: ${unguarded.join(", ")}`,
     ).toEqual([]);
+  });
+
+  test("flags unguarded template, default, js/jsx, or custom route-rendering files without false positives", () => {
+    const synthetic = [
+      {
+        path: "src/app/admin/template.tsx",
+        source:
+          "export default function AdminTemplate({ children }: { children: React.ReactNode }) { return <div>{children}</div>; }",
+      },
+      {
+        path: "src/app/admin/default.tsx",
+        source:
+          "export default function AdminDefault() { return <div>Fallback</div>; }",
+      },
+      {
+        path: "src/app/admin/secret/page.jsx",
+        source:
+          "export default function SecretPage() { return <main>Oops</main>; }",
+      },
+      {
+        path: "src/app/admin/custom-view.tsx",
+        source:
+          "export default function CustomView() { return <section>Unprotected</section>; }",
+      },
+      {
+        path: "src/app/admin/helpers.ts",
+        source:
+          "export function formatLabel(value: string) { return value.trim(); }",
+      },
+      {
+        path: "src/app/admin/loading.tsx",
+        source:
+          "export default function Loading() { return <div>Loading</div>; }",
+      },
+      {
+        path: "src/app/admin/error.tsx",
+        source: "export default function Error() { return <div>Error</div>; }",
+      },
+      {
+        path: "src/app/admin/page.tsx",
+        source: `
+          import { resolveAdminAccess } from "@/features/admin/admin-access";
+          export default async function Page() {
+            const access = await resolveAdminAccess();
+            if (access.kind !== "authorized") return null;
+            return <main>OK</main>;
+          }
+        `,
+      },
+    ];
+
+    expect(findUnguardedEntries(synthetic)).toEqual([
+      "src/app/admin/template.tsx",
+      "src/app/admin/default.tsx",
+      "src/app/admin/secret/page.jsx",
+      "src/app/admin/custom-view.tsx",
+    ]);
+  });
+
+  test("fails if a guard is removed from a route file", () => {
+    const existingLayout = entries.find(
+      (entry) => entry.path === "src/app/admin/layout.tsx",
+    );
+    if (!existingLayout) throw new Error("Missing admin layout fixture.");
+    const guardStripped = existingLayout.source.replace(
+      "await resolveAdminAccess()",
+      "Promise.resolve({ kind: 'authorized' as const })",
+    );
+    expect(
+      findUnguardedEntries([
+        { path: existingLayout.path, source: guardStripped },
+      ]),
+    ).toEqual(["src/app/admin/layout.tsx"]);
   });
 });
