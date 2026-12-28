@@ -30,6 +30,105 @@ export type CategoryFormValues = {
   sortOrder: string;
 };
 
+export type CategorySnapshot = {
+  name: string;
+  description: string;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type CategoryEditDraft = {
+  id: string;
+  baseUpdatedAt: string;
+  baseSnapshot: CategorySnapshot;
+  values: CategoryFormValues;
+};
+
+export type CategoryFieldChange = {
+  field: keyof CategorySnapshot;
+  from: string;
+  to: string;
+};
+
+export function computeCategoryFieldDiff(
+  base: CategorySnapshot,
+  server: AdminCategory,
+): CategoryFieldChange[] {
+  const changes: CategoryFieldChange[] = [];
+  if (base.name !== server.name) {
+    changes.push({ field: "name", from: base.name, to: server.name });
+  }
+  if (base.description !== server.description) {
+    changes.push({
+      field: "description",
+      from: base.description,
+      to: server.description,
+    });
+  }
+  if (base.sortOrder !== server.sortOrder) {
+    changes.push({
+      field: "sortOrder",
+      from: String(base.sortOrder),
+      to: String(server.sortOrder),
+    });
+  }
+  if (base.active !== server.active) {
+    changes.push({
+      field: "active",
+      from: base.active ? "Active" : "Inactive",
+      to: server.active ? "Active" : "Inactive",
+    });
+  }
+  return changes;
+}
+
+/**
+ * Refreshes each open draft's concurrency token and base snapshot from the
+ * latest server list while preserving every value the user typed.
+ */
+export function applyCategoryReload(
+  drafts: Record<string, CategoryEditDraft>,
+  latestCategories: readonly AdminCategory[],
+): Record<string, CategoryEditDraft> {
+  const byId = new Map(latestCategories.map((item) => [item.id, item]));
+  const next: Record<string, CategoryEditDraft> = {};
+  for (const [id, draft] of Object.entries(drafts)) {
+    const server = byId.get(id);
+    if (!server) {
+      next[id] = draft;
+      continue;
+    }
+    next[id] = {
+      ...draft,
+      baseUpdatedAt: server.updatedAt,
+      baseSnapshot: {
+        name: server.name,
+        description: server.description,
+        sortOrder: server.sortOrder,
+        active: server.active,
+      },
+    };
+  }
+  return next;
+}
+
+/**
+ * Removes only the archived category's draft on success; leaves all other open
+ * edit forms intact, and changes nothing on failure.
+ */
+export function resolveAfterCategoryArchive(
+  drafts: Record<string, CategoryEditDraft>,
+  categoryId: string,
+  succeeded: boolean,
+): Record<string, CategoryEditDraft> {
+  if (!succeeded || !(categoryId in drafts)) return drafts;
+  const next: Record<string, CategoryEditDraft> = {};
+  for (const [id, draft] of Object.entries(drafts)) {
+    if (id !== categoryId) next[id] = draft;
+  }
+  return next;
+}
+
 export type AdminCategoriesState =
   | { kind: "loading" }
   | { kind: "error"; message: string }
@@ -41,8 +140,11 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     key: number;
     state: Exclude<AdminCategoriesState, { kind: "loading" }>;
   } | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [formValues, setFormValues] = useState<CategoryFormValues | null>(null);
+  const [editState, setEditState] = useState<{
+    drafts: Record<string, CategoryEditDraft>;
+    serverChanges: Record<string, CategoryFieldChange[]>;
+  }>({ drafts: {}, serverChanges: {} });
+  const { drafts, serverChanges } = editState;
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [staleWrite, setStaleWrite] = useState(false);
@@ -66,6 +168,19 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
         });
         return;
       }
+      setEditState((current) => {
+        const nextChanges = { ...current.serverChanges };
+        for (const cat of res.data) {
+          const draft = current.drafts[cat.id];
+          if (!draft) continue;
+          const changed = computeCategoryFieldDiff(draft.baseSnapshot, cat);
+          if (changed.length > 0) nextChanges[cat.id] = changed;
+        }
+        return {
+          drafts: applyCategoryReload(current.drafts, res.data),
+          serverChanges: nextChanges,
+        };
+      });
       setResult({
         key: reloadCount,
         state: { kind: "loaded", categories: res.data },
@@ -79,8 +194,6 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     setErrorMessage(null);
     setStaleWrite(false);
     setSuccessMessage(null);
-    setEditingId(null);
-    setFormValues(null);
     setReloadCount((count) => count + 1);
   }, []);
 
@@ -100,34 +213,73 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
   }, []);
 
   const handleStartEdit = useCallback((category: AdminCategory) => {
-    setEditingId(category.id);
-    setFormValues({
-      name: category.name,
-      description: category.description,
-      sortOrder: String(category.sortOrder),
+    setEditState((prev) => {
+      const nextChanges = { ...prev.serverChanges };
+      delete nextChanges[category.id];
+      return {
+        drafts: {
+          ...prev.drafts,
+          [category.id]: {
+            id: category.id,
+            baseUpdatedAt: category.updatedAt,
+            baseSnapshot: {
+              name: category.name,
+              description: category.description,
+              sortOrder: category.sortOrder,
+              active: category.active,
+            },
+            values: {
+              name: category.name,
+              description: category.description,
+              sortOrder: String(category.sortOrder),
+            },
+          },
+        },
+        serverChanges: nextChanges,
+      };
     });
     setErrorMessage(null);
     setStaleWrite(false);
     setSuccessMessage(null);
   }, []);
 
-  const handleCancelEdit = useCallback(() => {
-    setEditingId(null);
-    setFormValues(null);
+  const handleCancelEdit = useCallback((categoryId: string) => {
+    setEditState((prev) => {
+      const nextDrafts = { ...prev.drafts };
+      delete nextDrafts[categoryId];
+      const nextChanges = { ...prev.serverChanges };
+      delete nextChanges[categoryId];
+      return { drafts: nextDrafts, serverChanges: nextChanges };
+    });
     setErrorMessage(null);
     setStaleWrite(false);
   }, []);
 
   const handleFieldChange = useCallback(
-    (field: keyof CategoryFormValues, value: string) => {
-      setFormValues((prev) => (prev ? { ...prev, [field]: value } : prev));
+    (categoryId: string, field: keyof CategoryFormValues, value: string) => {
+      setEditState((prev) => {
+        const draft = prev.drafts[categoryId];
+        if (!draft) return prev;
+        return {
+          ...prev,
+          drafts: {
+            ...prev.drafts,
+            [categoryId]: {
+              ...draft,
+              values: { ...draft.values, [field]: value },
+            },
+          },
+        };
+      });
     },
     [],
   );
 
   const handleSubmit = useCallback(
     async (category: AdminCategory) => {
-      if (role !== "admin" || !formValues) return;
+      const draft = drafts[category.id];
+      if (role !== "admin" || !draft) return;
+      const formValues = draft.values;
       const sortOrderNum = Number(formValues.sortOrder);
       if (
         formValues.sortOrder.trim() === "" ||
@@ -140,13 +292,17 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
 
       const normalizedDesc = normalizeDescription(formValues.description);
       const changes: Record<string, unknown> = {
-        expectedUpdatedAt: category.updatedAt,
+        expectedUpdatedAt: draft.baseUpdatedAt,
       };
-      if (formValues.name !== category.name) changes.name = formValues.name;
-      if (normalizedDesc !== category.description) {
+      if (formValues.name !== draft.baseSnapshot.name) {
+        changes.name = formValues.name;
+      }
+      if (normalizedDesc !== draft.baseSnapshot.description) {
         changes.description = normalizedDesc;
       }
-      if (sortOrderNum !== category.sortOrder) changes.sortOrder = sortOrderNum;
+      if (sortOrderNum !== draft.baseSnapshot.sortOrder) {
+        changes.sortOrder = sortOrderNum;
+      }
 
       if (Object.keys(changes).length === 1) {
         setSuccessMessage("No changes to save.");
@@ -179,20 +335,27 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       }
 
       replaceCategory(res.data);
-      setEditingId(null);
-      setFormValues(null);
+      setEditState((prev) => {
+        const nextChanges = { ...prev.serverChanges };
+        delete nextChanges[category.id];
+        return {
+          drafts: resolveAfterCategoryArchive(prev.drafts, category.id, true),
+          serverChanges: nextChanges,
+        };
+      });
       setSuccessMessage(`Saved "${res.data.name}".`);
     },
-    [role, formValues, replaceCategory],
+    [role, drafts, replaceCategory],
   );
 
   const handleToggleArchive = useCallback(
     async (category: AdminCategory) => {
       if (role !== "admin") return;
       const nextActive = !category.active;
+      const draft = drafts[category.id];
       const parsed = adminCategoryPatchSchema.safeParse({
         active: nextActive,
-        expectedUpdatedAt: category.updatedAt,
+        expectedUpdatedAt: draft?.baseUpdatedAt ?? category.updatedAt,
       });
       if (!parsed.success) {
         setErrorMessage("Could not prepare category status update.");
@@ -215,17 +378,21 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       }
 
       replaceCategory(res.data);
-      if (editingId === category.id) {
-        setEditingId(null);
-        setFormValues(null);
-      }
+      setEditState((prev) => {
+        const nextChanges = { ...prev.serverChanges };
+        delete nextChanges[category.id];
+        return {
+          drafts: resolveAfterCategoryArchive(prev.drafts, category.id, true),
+          serverChanges: nextChanges,
+        };
+      });
       setSuccessMessage(
         nextActive
           ? `Restored "${res.data.name}".`
           : `Archived "${res.data.name}".`,
       );
     },
-    [role, replaceCategory, editingId],
+    [role, drafts, replaceCategory],
   );
 
   const viewState: AdminCategoriesState =
@@ -235,8 +402,8 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     <AdminCategoriesContent
       role={role}
       state={viewState}
-      editingId={editingId}
-      formValues={formValues}
+      drafts={drafts}
+      serverChanges={serverChanges}
       saving={saving}
       errorMessage={errorMessage}
       staleWrite={staleWrite}
@@ -254,8 +421,10 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
 export function AdminCategoriesContent({
   role,
   state,
-  editingId,
-  formValues,
+  editingId = null,
+  formValues = null,
+  drafts,
+  serverChanges = {},
   saving,
   errorMessage,
   staleWrite,
@@ -269,16 +438,22 @@ export function AdminCategoriesContent({
 }: {
   role: "admin" | "staff";
   state: AdminCategoriesState;
-  editingId: string | null;
-  formValues: CategoryFormValues | null;
+  editingId?: string | null;
+  formValues?: CategoryFormValues | null;
+  drafts?: Record<string, CategoryEditDraft>;
+  serverChanges?: Record<string, CategoryFieldChange[]>;
   saving: boolean;
   errorMessage: string | null;
   staleWrite: boolean;
   successMessage: string | null;
   onRetry: () => void;
   onStartEdit: (category: AdminCategory) => void;
-  onCancelEdit: () => void;
-  onFieldChange: (field: keyof CategoryFormValues, value: string) => void;
+  onCancelEdit: (categoryId: string) => void;
+  onFieldChange: (
+    categoryId: string,
+    field: keyof CategoryFormValues,
+    value: string,
+  ) => void;
   onSubmit: (category: AdminCategory) => void;
   onToggleArchive: (category: AdminCategory) => void;
 }) {
@@ -319,7 +494,11 @@ export function AdminCategoriesContent({
       ) : (
         <ul className="space-y-4">
           {state.categories.map((category) => {
-            const isEditing = role === "admin" && editingId === category.id;
+            const activeDraftValues =
+              drafts?.[category.id]?.values ??
+              (editingId === category.id ? formValues : null);
+            const isEditing = role === "admin" && activeDraftValues !== null;
+            const changedFields = serverChanges[category.id] ?? [];
             return (
               <li
                 key={category.id}
@@ -370,7 +549,7 @@ export function AdminCategoriesContent({
                   ) : null}
                 </div>
 
-                {isEditing && formValues ? (
+                {isEditing && activeDraftValues ? (
                   <form
                     className="mt-5 space-y-4 border-t border-brand-camel/30 pt-5"
                     onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -378,6 +557,28 @@ export function AdminCategoriesContent({
                       onSubmit(category);
                     }}
                   >
+                    {changedFields.length > 0 ? (
+                      <div
+                        role="note"
+                        className="rounded-soft border border-amber-700/40 bg-amber-50 p-3 text-xs leading-5 text-amber-950"
+                      >
+                        <p className="font-semibold">
+                          Server changes since your version (your edits were
+                          kept):
+                        </p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                          {changedFields.map((change) => (
+                            <li key={change.field}>
+                              <span className="font-medium capitalize">
+                                {change.field}:
+                              </span>{" "}
+                              {change.from || "(empty)"} →{" "}
+                              {change.to || "(empty)"}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <p className="text-xs text-brand-chocolate/65">
                       Slug is immutable (<code>{category.slug}</code>).
                     </p>
@@ -388,9 +589,13 @@ export function AdminCategoriesContent({
                           type="text"
                           required
                           maxLength={120}
-                          value={formValues.name}
+                          value={activeDraftValues.name}
                           onChange={(event) =>
-                            onFieldChange("name", event.currentTarget.value)
+                            onFieldChange(
+                              category.id,
+                              "name",
+                              event.currentTarget.value,
+                            )
                           }
                           className="mt-1.5 min-h-11 w-full rounded-soft border border-brand-camel/60 bg-brand-white px-3 text-sm font-normal text-brand-chocolate"
                         />
@@ -403,9 +608,10 @@ export function AdminCategoriesContent({
                           max={10000}
                           step={1}
                           required
-                          value={formValues.sortOrder}
+                          value={activeDraftValues.sortOrder}
                           onChange={(event) =>
                             onFieldChange(
+                              category.id,
                               "sortOrder",
                               event.currentTarget.value,
                             )
@@ -420,9 +626,10 @@ export function AdminCategoriesContent({
                       <textarea
                         rows={3}
                         maxLength={2000}
-                        value={formValues.description}
+                        value={activeDraftValues.description}
                         onChange={(event) =>
                           onFieldChange(
+                            category.id,
                             "description",
                             event.currentTarget.value,
                           )
@@ -442,7 +649,7 @@ export function AdminCategoriesContent({
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={onCancelEdit}
+                        onClick={() => onCancelEdit(category.id)}
                         className="min-h-11 rounded-soft border border-brand-camel/70 px-5 text-sm font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
                       >
                         Cancel
