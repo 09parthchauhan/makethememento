@@ -274,4 +274,61 @@ describe("AdminCategoriesContent", () => {
     expect(markup).toContain("Server Renamed Category");
     expect(markup).toContain("My Unsaved Name");
   });
+
+  test("gives repeated Edit, Archive, and Restore buttons unique accessible names", () => {
+    const markup = renderToStaticMarkup(
+      <AdminCategoriesContent
+        role="admin"
+        state={{ kind: "loaded", categories }}
+        editingId={null}
+        formValues={null}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onStartEdit={() => undefined}
+        onCancelEdit={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onToggleArchive={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain('aria-label="Edit Canvas &amp; Wall Art"');
+    expect(markup).toContain('aria-label="Archive Canvas &amp; Wall Art"');
+    expect(markup).toContain('aria-label="Edit Personalized Gifts"');
+    expect(markup).toContain('aria-label="Restore Personalized Gifts"');
+  });
+
+  test("renders explicit archive confirmation step with confirm and cancel controls", () => {
+    const [catA] = categories;
+    if (!catA) throw new Error("Missing test fixture.");
+    const markup = renderToStaticMarkup(
+      <AdminCategoriesContent
+        role="admin"
+        state={{ kind: "loaded", categories }}
+        editingId={null}
+        formValues={null}
+        confirmArchiveId={catA.id}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onStartEdit={() => undefined}
+        onCancelEdit={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onToggleArchive={() => undefined}
+        onConfirmArchive={() => undefined}
+        onCancelArchive={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("Confirm archive");
+    expect(markup).toContain("Cancel archive");
+    expect(markup).toContain('role="group"');
+    expect(markup).toContain("Archive &quot;Canvas &amp; Wall Art&quot;?");
+  });
 });

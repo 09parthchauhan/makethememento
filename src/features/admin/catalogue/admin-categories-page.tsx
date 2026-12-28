@@ -145,11 +145,29 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     serverChanges: Record<string, CategoryFieldChange[]>;
   }>({ drafts: {}, serverChanges: {} });
   const { drafts, serverChanges } = editState;
+  const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [staleWrite, setStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const activeReqRef = useRef(0);
+  const editButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const editInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const pendingFocusRef = useRef<{
+    kind: "input" | "editButton";
+    id: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    pendingFocusRef.current = null;
+    if (pending.kind === "input") {
+      editInputRefs.current.get(pending.id)?.focus();
+    } else {
+      editButtonRefs.current.get(pending.id)?.focus();
+    }
+  }, [drafts]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -213,6 +231,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
   }, []);
 
   const handleStartEdit = useCallback((category: AdminCategory) => {
+    pendingFocusRef.current = { kind: "input", id: category.id };
     setEditState((prev) => {
       const nextChanges = { ...prev.serverChanges };
       delete nextChanges[category.id];
@@ -244,6 +263,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
   }, []);
 
   const handleCancelEdit = useCallback((categoryId: string) => {
+    pendingFocusRef.current = { kind: "editButton", id: categoryId };
     setEditState((prev) => {
       const nextDrafts = { ...prev.drafts };
       delete nextDrafts[categoryId];
@@ -335,6 +355,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       }
 
       replaceCategory(res.data);
+      pendingFocusRef.current = { kind: "editButton", id: category.id };
       setEditState((prev) => {
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[category.id];
@@ -348,7 +369,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     [role, drafts, replaceCategory],
   );
 
-  const handleToggleArchive = useCallback(
+  const executeToggleArchive = useCallback(
     async (category: AdminCategory) => {
       if (role !== "admin") return;
       const nextActive = !category.active;
@@ -372,12 +393,14 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
 
       if (!res.ok) {
         if (res.aborted) return;
+        setConfirmArchiveId(null);
         setErrorMessage(res.error.message);
         setStaleWrite(res.error.code === "stale_write");
         return;
       }
 
       replaceCategory(res.data);
+      setConfirmArchiveId(null);
       setEditState((prev) => {
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[category.id];
@@ -395,6 +418,38 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     [role, drafts, replaceCategory],
   );
 
+  const handleToggleArchive = useCallback(
+    (category: AdminCategory) => {
+      if (category.active) {
+        setConfirmArchiveId(category.id);
+        setErrorMessage(null);
+        return;
+      }
+      void executeToggleArchive(category);
+    },
+    [executeToggleArchive],
+  );
+
+  const handleCancelArchive = useCallback(() => {
+    setConfirmArchiveId(null);
+  }, []);
+
+  const registerEditButton = useCallback(
+    (id: string, element: HTMLButtonElement | null) => {
+      if (element) editButtonRefs.current.set(id, element);
+      else editButtonRefs.current.delete(id);
+    },
+    [],
+  );
+
+  const registerEditInput = useCallback(
+    (id: string, element: HTMLInputElement | null) => {
+      if (element) editInputRefs.current.set(id, element);
+      else editInputRefs.current.delete(id);
+    },
+    [],
+  );
+
   const viewState: AdminCategoriesState =
     result && result.key === reloadCount ? result.state : { kind: "loading" };
 
@@ -404,6 +459,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       state={viewState}
       drafts={drafts}
       serverChanges={serverChanges}
+      confirmArchiveId={confirmArchiveId}
       saving={saving}
       errorMessage={errorMessage}
       staleWrite={staleWrite}
@@ -414,6 +470,10 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       onFieldChange={handleFieldChange}
       onSubmit={handleSubmit}
       onToggleArchive={handleToggleArchive}
+      onConfirmArchive={executeToggleArchive}
+      onCancelArchive={handleCancelArchive}
+      onRegisterEditButton={registerEditButton}
+      onRegisterEditInput={registerEditInput}
     />
   );
 }
@@ -425,6 +485,7 @@ export function AdminCategoriesContent({
   formValues = null,
   drafts,
   serverChanges = {},
+  confirmArchiveId = null,
   saving,
   errorMessage,
   staleWrite,
@@ -435,6 +496,10 @@ export function AdminCategoriesContent({
   onFieldChange,
   onSubmit,
   onToggleArchive,
+  onConfirmArchive,
+  onCancelArchive,
+  onRegisterEditButton,
+  onRegisterEditInput,
 }: {
   role: "admin" | "staff";
   state: AdminCategoriesState;
@@ -442,6 +507,7 @@ export function AdminCategoriesContent({
   formValues?: CategoryFormValues | null;
   drafts?: Record<string, CategoryEditDraft>;
   serverChanges?: Record<string, CategoryFieldChange[]>;
+  confirmArchiveId?: string | null;
   saving: boolean;
   errorMessage: string | null;
   staleWrite: boolean;
@@ -456,6 +522,13 @@ export function AdminCategoriesContent({
   ) => void;
   onSubmit: (category: AdminCategory) => void;
   onToggleArchive: (category: AdminCategory) => void;
+  onConfirmArchive?: (category: AdminCategory) => void;
+  onCancelArchive?: () => void;
+  onRegisterEditButton?: (
+    id: string,
+    element: HTMLButtonElement | null,
+  ) => void;
+  onRegisterEditInput?: (id: string, element: HTMLInputElement | null) => void;
 }) {
   return (
     <div className="space-y-6">
@@ -530,8 +603,10 @@ export function AdminCategoriesContent({
                   {role === "admin" ? (
                     <div className="flex shrink-0 flex-wrap gap-2">
                       <button
+                        ref={(el) => onRegisterEditButton?.(category.id, el)}
                         type="button"
                         disabled={saving}
+                        aria-label={`Edit ${category.name}`}
                         onClick={() => onStartEdit(category)}
                         className="min-h-10 rounded-soft border border-brand-chocolate px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/60 disabled:opacity-60"
                       >
@@ -540,6 +615,7 @@ export function AdminCategoriesContent({
                       <button
                         type="button"
                         disabled={saving}
+                        aria-label={`${category.active ? "Archive" : "Restore"} ${category.name}`}
                         onClick={() => onToggleArchive(category)}
                         className="min-h-10 rounded-soft border border-brand-camel/70 px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
                       >
@@ -548,6 +624,41 @@ export function AdminCategoriesContent({
                     </div>
                   ) : null}
                 </div>
+
+                {role === "admin" &&
+                category.active &&
+                confirmArchiveId === category.id ? (
+                  <div
+                    role="group"
+                    aria-label={`Confirm archiving ${category.name}`}
+                    className="mt-4 flex flex-col gap-3 rounded-soft border border-amber-700/40 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p>
+                      Archive &quot;{category.name}&quot;? Categories with
+                      active products cannot be archived.
+                    </p>
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        aria-label={`Confirm archive ${category.name}`}
+                        onClick={() => onConfirmArchive?.(category)}
+                        className="min-h-10 rounded-soft bg-brand-chocolate px-4 text-xs font-semibold text-brand-white hover:bg-[#74421f] disabled:opacity-60"
+                      >
+                        Confirm archive
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        aria-label={`Cancel archive ${category.name}`}
+                        onClick={() => onCancelArchive?.()}
+                        className="min-h-10 rounded-soft border border-brand-camel/70 bg-white px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
+                      >
+                        Cancel archive
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
 
                 {isEditing && activeDraftValues ? (
                   <form
@@ -586,6 +697,7 @@ export function AdminCategoriesContent({
                       <label className="block text-sm font-medium text-brand-chocolate">
                         Name
                         <input
+                          ref={(el) => onRegisterEditInput?.(category.id, el)}
                           type="text"
                           required
                           maxLength={120}

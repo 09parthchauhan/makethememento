@@ -5,7 +5,7 @@ import { AdminProductsListPage } from "@/features/admin/catalogue/admin-products
 export default async function AdminProductsRoute() {
   const access = await resolveAdminAccess();
   if (access.kind !== "authorized") {
-    return <AdminAccessState kind={access.kind} />;
+    return <AdminAccessState kind={access.kind} returnTo="/admin/products" />;
   }
   return <AdminProductsListPage role={access.role} />;
 }

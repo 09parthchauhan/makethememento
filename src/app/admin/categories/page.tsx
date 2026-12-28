@@ -5,7 +5,7 @@ import { AdminCategoriesPage } from "@/features/admin/catalogue/admin-categories
 export default async function AdminCategoriesRoute() {
   const access = await resolveAdminAccess();
   if (access.kind !== "authorized") {
-    return <AdminAccessState kind={access.kind} />;
+    return <AdminAccessState kind={access.kind} returnTo="/admin/categories" />;
   }
   return <AdminCategoriesPage role={access.role} />;
 }

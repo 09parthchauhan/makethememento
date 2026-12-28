@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { buildAdminSignInHref } from "./admin-return-path";
+
 export function AdminBadge({
   tone,
   children,
@@ -110,8 +112,10 @@ export function AdminMfaNotice() {
 
 export function AdminAccessState({
   kind,
+  returnTo,
 }: {
   kind: "unavailable" | "unauthenticated" | "forbidden" | "error";
+  returnTo?: string;
 }) {
   if (kind === "unavailable") {
     return (
@@ -151,7 +155,7 @@ export function AdminAccessState({
           account.
         </p>
         <Link
-          href="/api/auth/signin?callbackUrl=%2Fadmin"
+          href={buildAdminSignInHref(returnTo)}
           className="mt-7 inline-flex min-h-11 items-center rounded-soft bg-brand-chocolate px-6 text-sm font-semibold text-brand-white hover:bg-[#74421f]"
         >
           Sign in
