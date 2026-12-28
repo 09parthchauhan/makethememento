@@ -11,6 +11,7 @@ import {
   applyProductReload,
   buildProductPatchChanges,
   canMutateProduct,
+  mergeGalleryProductUpdate,
   productToDraft,
   requiresSlugChangeConfirmation,
 } from "./admin-product-detail-page";
@@ -113,10 +114,13 @@ describe("AdminProductDetailContent", () => {
     expect(markup).not.toContain(">Archived<");
     expect(markup).toContain("Activation checklist");
     expect(markup).toContain("At least one gallery image uploaded");
+    expect(markup).toContain("Upload image");
     expect(markup).toContain("Add size");
+    expect(markup).toContain("Add template");
     expect(markup).toContain("12 x 16 in");
     expect(markup).toContain("$49.00");
     expect(markup).toContain("$69.00");
+    expect(markup).toContain("Gallery wrap");
   });
 
   test("renders read-only view for staff with no save or Phase C mutation controls", () => {
@@ -146,7 +150,9 @@ describe("AdminProductDetailContent", () => {
     );
     expect(markup).toContain("Read-only staff view");
     expect(markup).not.toContain("Save changes");
+    expect(markup).not.toContain("Upload image");
     expect(markup).not.toContain("Add size");
+    expect(markup).not.toContain("Add template");
   });
 
   test("renders not-found state cleanly", () => {
@@ -168,30 +174,95 @@ describe("AdminProductDetailContent", () => {
     expect(markup).toContain('href="/admin/products"');
   });
 
-  test("builds minimal product patch payload with expectedUpdatedAt and normalized description", () => {
-    const patch = buildProductPatchChanges(
-      product,
-      {
-        categoryId: product.category.id,
-        name: "Edited Product Name",
-        slug: product.slug,
-        description: "Edited description\r\nLine 2",
-        productType: product.productType,
-        purchaseMode: product.purchaseMode,
-        sortOrder: "5",
-        active: false,
-        compareAtEnabled: false,
-      },
-      5,
+  test("disables Save changes and Reload latest while gallery mutation is in progress", () => {
+    const markup = renderToStaticMarkup(
+      <AdminProductDetailContent
+        role="admin"
+        state={{ kind: "loaded", product, categories: [category] }}
+        formValues={{
+          categoryId: product.category.id,
+          name: "Unsaved Edited Name",
+          slug: product.slug,
+          description: product.description,
+          productType: product.productType,
+          purchaseMode: product.purchaseMode,
+          sortOrder: "0",
+          active: false,
+          compareAtEnabled: false,
+        }}
+        saving={false}
+        galleryBusy
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
     );
 
-    expect(patch).toEqual({
-      expectedUpdatedAt: TS,
+    expect(markup).toContain("Unsaved Edited Name");
+    expect(markup).toContain("Gallery update in progress");
+    expect(markup).toMatch(
+      /<button[^>]*disabled=""[^>]*>Gallery update in progress/,
+    );
+  });
+
+  test("gallery upload, reorder, and removal sync updatedAt and images without overwriting unsaved form changes", () => {
+    const dirtyForm = {
+      categoryId: product.category.id,
+      name: "Edited Product Name",
+      slug: product.slug,
+      description: "Edited description\r\nLine 2",
+      productType: product.productType,
+      purchaseMode: product.purchaseMode,
+      sortOrder: "5",
+      active: false,
+      compareAtEnabled: false,
+    };
+
+    const uploadedKey =
+      "products/00000000-0000-4000-8000-000000000002/00000000-0000-4000-8000-000000000099.webp";
+    const afterUpload = mergeGalleryProductUpdate(product, {
+      ...product,
+      imageKeys: [uploadedKey],
+      images: [{ key: uploadedKey, url: "https://storage.invalid/new.webp" }],
+      updatedAt: "2026-06-15T15:00:00.000Z",
+    });
+
+    expect(afterUpload.updatedAt).toBe("2026-06-15T15:00:00.000Z");
+    expect(afterUpload.imageKeys).toEqual([uploadedKey]);
+    expect(afterUpload.name).toBe("Classic Canvas");
+
+    // Subsequent save uses the refreshed updatedAt and preserves dirty edits without imageKeys.
+    const patchAfterUpload = buildProductPatchChanges(
+      afterUpload,
+      dirtyForm,
+      5,
+    );
+    expect(patchAfterUpload).toEqual({
+      expectedUpdatedAt: "2026-06-15T15:00:00.000Z",
       name: "Edited Product Name",
       description: "Edited description\nLine 2",
       sortOrder: 5,
     });
-    expect(patch).not.toHaveProperty("imageKeys");
+    expect(patchAfterUpload).not.toHaveProperty("imageKeys");
+
+    // Simulate reorder/remove bumping updatedAt again.
+    const afterRemove = mergeGalleryProductUpdate(afterUpload, {
+      ...afterUpload,
+      imageKeys: [],
+      images: [],
+      updatedAt: "2026-06-15T15:05:00.000Z",
+    });
+    const patchAfterRemove = buildProductPatchChanges(
+      afterRemove,
+      dirtyForm,
+      5,
+    );
+    expect(patchAfterRemove.expectedUpdatedAt).toBe("2026-06-15T15:05:00.000Z");
+    expect(patchAfterRemove.name).toBe("Edited Product Name");
+    expect(patchAfterRemove).not.toHaveProperty("imageKeys");
   });
 
   test("stale-write reload preserves dirty fields, refreshes untouched fields, and PATCH omits untouched remote changes", () => {
