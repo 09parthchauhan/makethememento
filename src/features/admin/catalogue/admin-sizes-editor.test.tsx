@@ -57,15 +57,33 @@ describe("AdminSizesEditorContent", () => {
     expect(markup).not.toContain("Archive");
   });
 
-  test("explains quote products cannot add sizes", () => {
+  test("hides sizes, prices, and edit/restore controls completely for quote products", () => {
     const markup = renderToStaticMarkup(
       <AdminSizesEditorContent
         role="admin"
         purchaseMode="quote"
         compareAtEnabled={false}
-        sizes={[]}
-        editingKey={null}
-        formValues={null}
+        sizes={[
+          sampleSize,
+          {
+            ...sampleSize,
+            id: "00000000-0000-4000-8000-000000000099",
+            label: "Archived Legacy Size",
+            active: false,
+            priceUsdCents: 9900,
+          },
+        ]}
+        editingKey={sampleSize.id}
+        formValues={{
+          label: "12 x 16 in",
+          widthIn: "12",
+          heightIn: "16",
+          priceDollars: "66.00",
+          compareAtDollars: "",
+          sortOrder: "0",
+          active: true,
+          attributes: [],
+        }}
         saving={false}
         errorMessage={null}
         staleWrite={false}
@@ -83,8 +101,16 @@ describe("AdminSizesEditorContent", () => {
       />,
     );
 
-    expect(markup).toContain("Quote products have no active sizes");
+    expect(markup).toContain("Quote product: no sizes or prices.");
     expect(markup).not.toContain("Add size");
+    expect(markup).not.toContain("12 x 16 in");
+    expect(markup).not.toContain("Archived Legacy Size");
+    expect(markup).not.toContain("$66.00");
+    expect(markup).not.toContain("$99.00");
+    expect(markup).not.toContain("Restore");
+    expect(markup).not.toContain("Archive");
+    expect(markup).not.toContain("Edit");
+    expect(markup).not.toContain("Price (USD)");
   });
 
   test("renders size editor form with live discount preview, attributes, and stale-write reload", () => {

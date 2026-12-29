@@ -162,7 +162,13 @@ export function AdminSizesEditor({
   }, []);
 
   const handleSubmit = useCallback(async () => {
-    if (role !== "admin" || !editingKey || !formValues) return;
+    if (
+      role !== "admin" ||
+      purchaseMode !== "buy" ||
+      !editingKey ||
+      !formValues
+    )
+      return;
 
     const widthIn = Number(formValues.widthIn);
     const heightIn = Number(formValues.heightIn);
@@ -304,6 +310,7 @@ export function AdminSizesEditor({
     setSuccessMessage(`Saved size "${res.data.label}".`);
   }, [
     role,
+    purchaseMode,
     editingKey,
     formValues,
     productId,
@@ -314,7 +321,7 @@ export function AdminSizesEditor({
 
   const handleToggleArchive = useCallback(
     async (size: AdminSize) => {
-      if (role !== "admin" || saving) return;
+      if (role !== "admin" || purchaseMode !== "buy" || saving) return;
       const parsed = adminSizePatchSchema.safeParse({
         active: !size.active,
         expectedUpdatedAt: size.updatedAt,
@@ -344,7 +351,7 @@ export function AdminSizesEditor({
           : `Archived size "${res.data.label}".`,
       );
     },
-    [role, saving, productId, onSizeUpdated, editingKey],
+    [role, purchaseMode, saving, productId, onSizeUpdated, editingKey],
   );
 
   return (
@@ -435,6 +442,19 @@ export function AdminSizesEditorContent({
     previewCompareAt,
   );
 
+  if (purchaseMode === "quote") {
+    return (
+      <section
+        aria-label="Quote product pricing notice"
+        className="rounded-panel border border-brand-camel/40 bg-brand-papaya/25 p-5 sm:p-6"
+      >
+        <p className="text-sm text-brand-chocolate/85">
+          Quote product: no sizes or prices.
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-labelledby="sizes-heading"
@@ -455,7 +475,7 @@ export function AdminSizesEditorContent({
             </p>
           ) : null}
         </div>
-        {role === "admin" && purchaseMode === "buy" ? (
+        {role === "admin" ? (
           <button
             type="button"
             disabled={saving || editingKey === "new"}
@@ -464,17 +484,10 @@ export function AdminSizesEditorContent({
           >
             Add size
           </button>
-        ) : role === "staff" ? (
+        ) : (
           <AdminBadge tone="neutral">Read-only</AdminBadge>
-        ) : null}
+        )}
       </div>
-
-      {purchaseMode === "quote" ? (
-        <p className="rounded-soft border border-brand-camel/35 bg-brand-papaya/25 p-3 text-sm text-brand-chocolate/80">
-          Quote products have no active sizes. Switch purchase mode to{" "}
-          <strong>Buy</strong> before adding sizes.
-        </p>
-      ) : null}
 
       {successMessage ? <AdminSuccessBanner message={successMessage} /> : null}
       {errorMessage ? (
