@@ -8,7 +8,11 @@ import type {
 
 import {
   AdminProductDetailContent,
+  applyProductReload,
   buildProductPatchChanges,
+  canMutateProduct,
+  productToDraft,
+  requiresSlugChangeConfirmation,
 } from "./admin-product-detail-page";
 
 const TS = "2026-06-15T14:30:00.000Z";
@@ -188,5 +192,149 @@ describe("AdminProductDetailContent", () => {
       sortOrder: 5,
     });
     expect(patch).not.toHaveProperty("imageKeys");
+  });
+
+  test("stale-write reload preserves dirty fields, refreshes untouched fields, and PATCH omits untouched remote changes", () => {
+    const initialDraft = productToDraft(product);
+    const dirtyDraft = {
+      ...initialDraft,
+      values: { ...initialDraft.values, name: "Locally Renamed Canvas" },
+    };
+
+    const serverLatest: AdminProductDetail = {
+      ...product,
+      description: "Newer remote description",
+      sortOrder: 9,
+      updatedAt: "2026-06-15T16:30:00.000Z",
+    };
+
+    const reloaded = applyProductReload(dirtyDraft, serverLatest);
+    expect(reloaded.values.name).toBe("Locally Renamed Canvas");
+    expect(reloaded.values.description).toBe("Newer remote description");
+    expect(reloaded.values.sortOrder).toBe("9");
+    expect(reloaded.baseUpdatedAt).toBe("2026-06-15T16:30:00.000Z");
+
+    const patch = buildProductPatchChanges(
+      reloaded.baseSnapshot,
+      reloaded.values,
+      9,
+      reloaded.baseUpdatedAt,
+    );
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T16:30:00.000Z",
+      name: "Locally Renamed Canvas",
+    });
+    expect(patch).not.toHaveProperty("description");
+    expect(patch).not.toHaveProperty("sortOrder");
+  });
+
+  test("unknown category does not count as active and disables Activate checkbox with explanation", () => {
+    const productWithImage: AdminProductDetail = {
+      ...product,
+      imageKeys: ["products/demo/a.webp"],
+      images: [
+        {
+          key: "products/demo/a.webp",
+          url: "https://storage.invalid/a.webp",
+        },
+      ],
+    };
+
+    const markup = renderToStaticMarkup(
+      <AdminProductDetailContent
+        role="admin"
+        state={{
+          kind: "loaded",
+          product: productWithImage,
+          categories: [],
+        }}
+        formValues={{
+          categoryId: "00000000-0000-4000-8000-999999999999",
+          name: productWithImage.name,
+          slug: productWithImage.slug,
+          description: productWithImage.description,
+          productType: productWithImage.productType,
+          purchaseMode: productWithImage.purchaseMode,
+          sortOrder: "0",
+          active: false,
+          compareAtEnabled: false,
+        }}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+      />,
+    );
+
+    expect(markup).toMatch(/<input[^>]*type="checkbox"[^>]*disabled=""/);
+    expect(markup).toContain("Assigned to an active category");
+    expect(markup).toContain("(missing)");
+    expect(markup).toContain("Activation disabled until");
+  });
+
+  test("requires confirmation only when changing slug of an active product", () => {
+    expect(
+      requiresSlugChangeConfirmation(
+        { ...product, active: true },
+        "new-classic-canvas",
+      ),
+    ).toBe(true);
+    expect(
+      requiresSlugChangeConfirmation(
+        { ...product, active: true },
+        product.slug,
+      ),
+    ).toBe(false);
+    expect(
+      requiresSlugChangeConfirmation(
+        { ...product, active: false },
+        "new-classic-canvas",
+      ),
+    ).toBe(false);
+
+    const activeProduct = { ...product, active: true };
+    const markup = renderToStaticMarkup(
+      <AdminProductDetailContent
+        role="admin"
+        state={{
+          kind: "loaded",
+          product: activeProduct,
+          categories: [category],
+        }}
+        formValues={{
+          categoryId: category.id,
+          name: activeProduct.name,
+          slug: "renamed-public-slug",
+          description: activeProduct.description,
+          productType: activeProduct.productType,
+          purchaseMode: activeProduct.purchaseMode,
+          sortOrder: "0",
+          active: true,
+          compareAtEnabled: false,
+        }}
+        confirmSlugChange
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onConfirmSlugChange={() => undefined}
+        onCancelSlugChange={() => undefined}
+      />,
+    );
+
+    expect(markup).toContain("public URL");
+    expect(markup).toContain("Confirm slug change");
+    expect(markup).toContain("Cancel slug change");
+  });
+
+  test("restricts product mutation actions to admin role only", () => {
+    expect(canMutateProduct("admin")).toBe(true);
+    expect(canMutateProduct("staff")).toBe(false);
   });
 });

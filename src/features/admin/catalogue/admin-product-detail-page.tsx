@@ -54,6 +54,51 @@ export type AdminProductDetailState =
       categories: AdminCategory[];
     };
 
+export type ProductDetailSnapshot = {
+  categoryId: string;
+  name: string;
+  slug: string;
+  description: string;
+  productType: string;
+  purchaseMode: PurchaseMode;
+  sortOrder: number;
+  active: boolean;
+  compareAtEnabled: boolean;
+  updatedAt: string;
+};
+
+export type ProductDetailDraft = {
+  baseUpdatedAt: string;
+  baseSnapshot: ProductDetailSnapshot;
+  values: ProductDetailFormValues;
+};
+
+export function canMutateProduct(role: "admin" | "staff"): boolean {
+  return role === "admin";
+}
+
+export function requiresSlugChangeConfirmation(
+  product: Pick<AdminProductDetail, "active" | "slug">,
+  nextSlug: string,
+): boolean {
+  return product.active && nextSlug.trim() !== product.slug;
+}
+
+function toSnapshot(product: AdminProductDetail): ProductDetailSnapshot {
+  return {
+    categoryId: product.category.id,
+    name: product.name,
+    slug: product.slug,
+    description: product.description,
+    productType: product.productType,
+    purchaseMode: product.purchaseMode,
+    sortOrder: product.sortOrder,
+    active: product.active,
+    compareAtEnabled: product.compareAtEnabled,
+    updatedAt: product.updatedAt,
+  };
+}
+
 function toFormValues(product: AdminProductDetail): ProductDetailFormValues {
   return {
     categoryId: product.category.id,
@@ -68,38 +113,108 @@ function toFormValues(product: AdminProductDetail): ProductDetailFormValues {
   };
 }
 
+export function productToDraft(
+  product: AdminProductDetail,
+): ProductDetailDraft {
+  return {
+    baseUpdatedAt: product.updatedAt,
+    baseSnapshot: toSnapshot(product),
+    values: toFormValues(product),
+  };
+}
+
 /**
- * Computes the minimal PATCH payload against the latest server product state
- * while preserving unsaved form edits and never touching imageKeys.
+ * Refreshes untouched fields, baseSnapshot, and baseUpdatedAt from the latest
+ * server product while preserving every field the user edited locally.
+ */
+export function applyProductReload(
+  draft: ProductDetailDraft,
+  latest: AdminProductDetail,
+): ProductDetailDraft {
+  const prev = draft.baseSnapshot;
+  const nextValues: ProductDetailFormValues = {
+    categoryId:
+      draft.values.categoryId !== prev.categoryId
+        ? draft.values.categoryId
+        : latest.category.id,
+    name: draft.values.name !== prev.name ? draft.values.name : latest.name,
+    slug: draft.values.slug !== prev.slug ? draft.values.slug : latest.slug,
+    description:
+      normalizeDescription(draft.values.description) !== prev.description
+        ? draft.values.description
+        : latest.description,
+    productType:
+      draft.values.productType !== prev.productType
+        ? draft.values.productType
+        : latest.productType,
+    purchaseMode:
+      draft.values.purchaseMode !== prev.purchaseMode
+        ? draft.values.purchaseMode
+        : latest.purchaseMode,
+    sortOrder:
+      draft.values.sortOrder.trim() !== String(prev.sortOrder)
+        ? draft.values.sortOrder
+        : String(latest.sortOrder),
+    active:
+      draft.values.active !== prev.active ? draft.values.active : latest.active,
+    compareAtEnabled:
+      draft.values.compareAtEnabled !== prev.compareAtEnabled
+        ? draft.values.compareAtEnabled
+        : latest.compareAtEnabled,
+  };
+  return {
+    baseUpdatedAt: latest.updatedAt,
+    baseSnapshot: toSnapshot(latest),
+    values: nextValues,
+  };
+}
+
+type PatchComparableProduct = {
+  categoryId?: string;
+  category?: { id: string };
+  name: string;
+  slug: string;
+  description: string;
+  productType: string;
+  purchaseMode: PurchaseMode;
+  sortOrder: number;
+  active: boolean;
+  compareAtEnabled: boolean;
+  updatedAt: string;
+};
+
+/**
+ * Computes the minimal PATCH payload by comparing current form values against
+ * the draft's baseSnapshot — never sending untouched stale fields or imageKeys.
  */
 export function buildProductPatchChanges(
-  current: AdminProductDetail,
+  base: PatchComparableProduct,
   formValues: ProductDetailFormValues,
   sortOrderNum: number,
+  expectedUpdatedAt: string = base.updatedAt,
 ): Record<string, unknown> {
+  const baseCategoryId = base.categoryId ?? base.category?.id;
   const normalizedDesc = normalizeDescription(formValues.description);
-  const changes: Record<string, unknown> = {
-    expectedUpdatedAt: current.updatedAt,
-  };
-  if (formValues.categoryId !== current.category.id) {
+  const changes: Record<string, unknown> = { expectedUpdatedAt };
+  if (formValues.categoryId !== baseCategoryId) {
     changes.categoryId = formValues.categoryId;
   }
-  if (formValues.name !== current.name) changes.name = formValues.name;
-  if (formValues.slug.trim() !== current.slug) {
+  if (formValues.name !== base.name) changes.name = formValues.name;
+  if (formValues.slug.trim() !== base.slug) {
     changes.slug = formValues.slug.trim();
   }
-  if (normalizedDesc !== current.description) {
+  if (normalizedDesc !== base.description) {
     changes.description = normalizedDesc;
   }
-  if (formValues.productType.trim() !== current.productType) {
+  if (formValues.productType.trim() !== base.productType) {
     changes.productType = formValues.productType.trim();
   }
-  if (formValues.purchaseMode !== current.purchaseMode) {
+  if (formValues.purchaseMode !== base.purchaseMode) {
     changes.purchaseMode = formValues.purchaseMode;
   }
-  if (sortOrderNum !== current.sortOrder) changes.sortOrder = sortOrderNum;
-  if (formValues.active !== current.active) changes.active = formValues.active;
-  if (formValues.compareAtEnabled !== current.compareAtEnabled) {
+  if (sortOrderNum !== base.sortOrder) changes.sortOrder = sortOrderNum;
+  if (formValues.active !== base.active) changes.active = formValues.active;
+  if (formValues.compareAtEnabled !== base.compareAtEnabled) {
     changes.compareAtEnabled = formValues.compareAtEnabled;
   }
   return changes;
@@ -114,19 +229,16 @@ export function AdminProductDetailPage({
 }) {
   const [reloadCount, setReloadCount] = useState(0);
   const [result, setResult] = useState<{
-    key: string;
+    productId: string;
     state: Exclude<AdminProductDetailState, { kind: "loading" }>;
   } | null>(null);
-  const [formValues, setFormValues] = useState<ProductDetailFormValues | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<ProductDetailDraft | null>(null);
+  const [confirmSlugChange, setConfirmSlugChange] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [staleWrite, setStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const activeReqRef = useRef(0);
-
-  const requestKey = `${productId}:${reloadCount}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -142,36 +254,56 @@ export function AdminProductDetailPage({
       }
       if (!prodRes.ok) {
         if (prodRes.aborted) return;
-        setResult({
-          key: requestKey,
-          state:
-            prodRes.error.code === "not_found"
-              ? { kind: "not_found" }
-              : { kind: "error", message: prodRes.error.message },
-        });
+        setResult((current) =>
+          current &&
+          current.productId === productId &&
+          current.state.kind === "loaded"
+            ? current
+            : {
+                productId,
+                state:
+                  prodRes.error.code === "not_found"
+                    ? { kind: "not_found" }
+                    : { kind: "error", message: prodRes.error.message },
+              },
+        );
+        if (prodRes.error.code !== "not_found") {
+          setErrorMessage(prodRes.error.message);
+        }
         return;
       }
       if (!catRes.ok) {
         if (catRes.aborted) return;
-        setResult({
-          key: requestKey,
-          state: { kind: "error", message: catRes.error.message },
-        });
+        setResult((current) =>
+          current &&
+          current.productId === productId &&
+          current.state.kind === "loaded"
+            ? current
+            : {
+                productId,
+                state: { kind: "error", message: catRes.error.message },
+              },
+        );
+        setErrorMessage(catRes.error.message);
         return;
       }
       setResult({
-        key: requestKey,
+        productId,
         state: {
           kind: "loaded",
           product: prodRes.data,
           categories: catRes.data,
         },
       });
-      setFormValues(toFormValues(prodRes.data));
+      setDraft((prev) =>
+        prev && reloadCount > 0
+          ? applyProductReload(prev, prodRes.data)
+          : productToDraft(prodRes.data),
+      );
     });
 
     return () => controller.abort();
-  }, [productId, reloadCount, requestKey]);
+  }, [productId, reloadCount]);
 
   const handleRetry = useCallback(() => {
     setErrorMessage(null);
@@ -185,34 +317,46 @@ export function AdminProductDetailPage({
       field: K,
       value: ProductDetailFormValues[K],
     ) => {
-      setFormValues((prev) => (prev ? { ...prev, [field]: value } : prev));
+      if (field === "slug") setConfirmSlugChange(false);
+      setDraft((prev) =>
+        prev ? { ...prev, values: { ...prev.values, [field]: value } } : prev,
+      );
     },
     [],
   );
 
-  const handleSubmit = useCallback(async () => {
+  const executeSave = useCallback(async () => {
     if (
-      role !== "admin" ||
+      !canMutateProduct(role) ||
       saving ||
       !result ||
-      result.key !== requestKey ||
+      result.productId !== productId ||
       result.state.kind !== "loaded" ||
-      !formValues
+      !draft
     ) {
       return;
     }
 
     const current = result.state.product;
-    const sortOrderNum = Number(formValues.sortOrder);
-    if (formValues.sortOrder.trim() === "" || !Number.isInteger(sortOrderNum)) {
+    const sortOrderNum = Number(draft.values.sortOrder);
+    if (
+      draft.values.sortOrder.trim() === "" ||
+      !Number.isInteger(sortOrderNum)
+    ) {
       setErrorMessage("Sort order must be a whole number from 0 to 10000.");
       setStaleWrite(false);
       return;
     }
 
-    const changes = buildProductPatchChanges(current, formValues, sortOrderNum);
+    const changes = buildProductPatchChanges(
+      draft.baseSnapshot,
+      draft.values,
+      sortOrderNum,
+      draft.baseUpdatedAt,
+    );
 
     if (Object.keys(changes).length === 1) {
+      setConfirmSlugChange(false);
       setSuccessMessage("No changes to save.");
       setErrorMessage(null);
       return;
@@ -228,6 +372,7 @@ export function AdminProductDetailPage({
     }
 
     setSaving(true);
+    setConfirmSlugChange(false);
     setErrorMessage(null);
     setStaleWrite(false);
     setSuccessMessage(null);
@@ -243,29 +388,53 @@ export function AdminProductDetailPage({
     }
 
     setResult({
-      key: requestKey,
+      productId,
       state: {
         kind: "loaded",
         product: res.data,
         categories: result.state.categories,
       },
     });
-    setFormValues(toFormValues(res.data));
+    setDraft(productToDraft(res.data));
     setSuccessMessage(`Saved "${res.data.name}".`);
-  }, [role, saving, result, requestKey, formValues]);
+  }, [role, saving, result, productId, draft]);
+
+  const handleSubmit = useCallback(() => {
+    if (
+      !canMutateProduct(role) ||
+      !result ||
+      result.productId !== productId ||
+      result.state.kind !== "loaded" ||
+      !draft
+    ) {
+      return;
+    }
+    if (
+      requiresSlugChangeConfirmation(result.state.product, draft.values.slug)
+    ) {
+      setConfirmSlugChange(true);
+      setErrorMessage(null);
+      return;
+    }
+    void executeSave();
+  }, [role, result, productId, draft, executeSave]);
+
+  const handleCancelSlugChange = useCallback(() => {
+    setConfirmSlugChange(false);
+  }, []);
 
   const handleSizeCreated = useCallback(
     (size: AdminSize) => {
       setResult((current) => {
         if (
           !current ||
-          current.key !== requestKey ||
+          current.productId !== productId ||
           current.state.kind !== "loaded"
         ) {
           return current;
         }
         return {
-          key: current.key,
+          productId: current.productId,
           state: {
             ...current.state,
             product: {
@@ -278,7 +447,7 @@ export function AdminProductDetailPage({
         };
       });
     },
-    [requestKey],
+    [productId],
   );
 
   const handleSizeUpdated = useCallback(
@@ -286,13 +455,13 @@ export function AdminProductDetailPage({
       setResult((current) => {
         if (
           !current ||
-          current.key !== requestKey ||
+          current.productId !== productId ||
           current.state.kind !== "loaded"
         ) {
           return current;
         }
         return {
-          key: current.key,
+          productId: current.productId,
           state: {
             ...current.state,
             product: {
@@ -305,17 +474,20 @@ export function AdminProductDetailPage({
         };
       });
     },
-    [requestKey],
+    [productId],
   );
 
   const viewState: AdminProductDetailState =
-    result && result.key === requestKey ? result.state : { kind: "loading" };
+    result && result.productId === productId
+      ? result.state
+      : { kind: "loading" };
 
   return (
     <AdminProductDetailContent
       role={role}
       state={viewState}
-      formValues={formValues}
+      formValues={draft?.values ?? null}
+      confirmSlugChange={confirmSlugChange}
       saving={saving}
       errorMessage={errorMessage}
       staleWrite={staleWrite}
@@ -323,6 +495,8 @@ export function AdminProductDetailPage({
       onRetry={handleRetry}
       onFieldChange={handleFieldChange}
       onSubmit={handleSubmit}
+      onConfirmSlugChange={executeSave}
+      onCancelSlugChange={handleCancelSlugChange}
       onSizeCreated={handleSizeCreated}
       onSizeUpdated={handleSizeUpdated}
     />
@@ -333,6 +507,7 @@ export function AdminProductDetailContent({
   role,
   state,
   formValues,
+  confirmSlugChange = false,
   saving,
   errorMessage,
   staleWrite,
@@ -340,12 +515,15 @@ export function AdminProductDetailContent({
   onRetry,
   onFieldChange,
   onSubmit,
+  onConfirmSlugChange,
+  onCancelSlugChange,
   onSizeCreated,
   onSizeUpdated,
 }: {
   role: "admin" | "staff";
   state: AdminProductDetailState;
   formValues: ProductDetailFormValues | null;
+  confirmSlugChange?: boolean;
   saving: boolean;
   errorMessage: string | null;
   staleWrite: boolean;
@@ -356,6 +534,8 @@ export function AdminProductDetailContent({
     value: ProductDetailFormValues[K],
   ) => void;
   onSubmit: () => void;
+  onConfirmSlugChange?: () => void;
+  onCancelSlugChange?: () => void;
   onSizeCreated?: (size: AdminSize) => void;
   onSizeUpdated?: (size: AdminSize) => void;
 }) {
@@ -396,10 +576,12 @@ export function AdminProductDetailContent({
     categories.find((cat) => cat.id === selectedCategoryId) ?? null;
   const checklist = buildActivationChecklist({
     purchaseMode: formValues?.purchaseMode ?? product.purchaseMode,
-    categoryActive: selectedCategory?.active ?? true,
+    categoryActive: selectedCategory?.active === true,
     imageCount: product.images.length,
     activeSizeCount,
   });
+  const missingChecklistItems = checklist.items.filter((item) => !item.met);
+  const activateDisabled = !formValues?.active && !checklist.canActivate;
 
   return (
     <div className="space-y-8">
@@ -582,15 +764,18 @@ export function AdminProductDetailContent({
                   <input
                     type="checkbox"
                     checked={formValues.active}
+                    disabled={activateDisabled}
                     onChange={(event) =>
                       onFieldChange("active", event.currentTarget.checked)
                     }
-                    className="mt-1 size-4 accent-brand-chocolate"
+                    className="mt-1 size-4 accent-brand-chocolate disabled:cursor-not-allowed disabled:opacity-50"
                   />
                   <span>
                     <strong className="block">Active on storefront</strong>
                     <span className="text-xs text-brand-chocolate/70">
-                      Requires checklist items to be met.
+                      {activateDisabled
+                        ? `Activation disabled until: ${missingChecklistItems.map((i) => i.label.toLowerCase()).join(", ")}.`
+                        : "Requires checklist items to be met."}
                     </span>
                   </span>
                 </label>
@@ -615,6 +800,38 @@ export function AdminProductDetailContent({
                   </span>
                 </label>
               </div>
+
+              {confirmSlugChange ? (
+                <div
+                  role="group"
+                  aria-label="Confirm public URL slug change"
+                  className="flex flex-col gap-3 rounded-soft border border-amber-700/40 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <p>
+                    Changing the slug of an active product changes its public
+                    URL from <code>{product.slug}</code> to{" "}
+                    <code>{formValues.slug.trim()}</code>.
+                  </p>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => onConfirmSlugChange?.()}
+                      className="min-h-10 rounded-soft bg-brand-chocolate px-4 text-xs font-semibold text-brand-white hover:bg-[#74421f] disabled:opacity-60"
+                    >
+                      Confirm slug change
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => onCancelSlugChange?.()}
+                      className="min-h-10 rounded-soft border border-brand-camel/70 bg-white px-4 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
+                    >
+                      Cancel slug change
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               <div className="flex flex-wrap items-center gap-3">
                 <button
