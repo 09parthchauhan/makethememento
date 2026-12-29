@@ -306,10 +306,12 @@ export function AdminSizesEditor({
   const [staleWriteErrors, setStaleWriteErrors] = useState<
     Record<string, string>
   >({});
+  const [rowStaleWrite, setRowStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const clearFeedback = () => {
     setErrorMessage(null);
+    setRowStaleWrite(false);
     setSuccessMessage(null);
   };
 
@@ -628,13 +630,14 @@ export function AdminSizesEditor({
 
       if (!res.ok) {
         if (res.aborted) return;
-        if (res.error.code === "stale_write") {
+        if (res.error.code === "stale_write" && activeKey === size.id) {
           setStaleWriteErrors((prev) => ({
             ...prev,
             [size.id]: res.error.message,
           }));
         } else {
           setErrorMessage(res.error.message);
+          setRowStaleWrite(res.error.code === "stale_write");
         }
         return;
       }
@@ -669,6 +672,7 @@ export function AdminSizesEditor({
   const handleReloadSize = useCallback(() => {
     if (activeKey) clearStaleFor(activeKey);
     setErrorMessage(null);
+    setRowStaleWrite(false);
     onReload();
   }, [activeKey, clearStaleFor, onReload]);
 
@@ -689,7 +693,7 @@ export function AdminSizesEditor({
       formValues={activeFormValues}
       saving={saving}
       errorMessage={activeStaleMessage ?? errorMessage}
-      staleWrite={activeStaleMessage !== null}
+      staleWrite={activeStaleMessage !== null || rowStaleWrite}
       successMessage={successMessage}
       onStartCreate={handleStartCreate}
       onStartEdit={handleStartEdit}

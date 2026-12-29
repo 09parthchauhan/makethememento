@@ -1,0 +1,244 @@
+import type * as ReactModule from "react";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+import type {
+  AdminCategory,
+  AdminProductDetail,
+  AdminSize,
+} from "@/server/validators/catalog";
+
+import type { AdminApiResult } from "./admin-api-client";
+import {
+  flushMicrotasks,
+  getActiveHarness,
+  HookHarness,
+  withActiveHarness,
+} from "./test-react-harness";
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof ReactModule>();
+  return {
+    ...actual,
+    useState: <T,>(initial: T | (() => T)) => {
+      const h = getActiveHarness();
+      return h ? h.useState(initial) : actual.useState(initial);
+    },
+    useRef: <T,>(initial: T) => {
+      const h = getActiveHarness();
+      return h ? h.useRef(initial) : actual.useRef(initial);
+    },
+    useMemo: <T,>(factory: () => T, deps: readonly unknown[]) => {
+      const h = getActiveHarness();
+      return h ? h.useMemo(factory, deps) : actual.useMemo(factory, deps);
+    },
+    useCallback: <T extends (...args: never[]) => unknown>(
+      fn: T,
+      deps: readonly unknown[],
+    ) => {
+      const h = getActiveHarness();
+      return h ? h.useCallback(fn, deps) : actual.useCallback(fn, deps);
+    },
+    useEffect: (
+      effect: () => void | (() => void),
+      deps?: readonly unknown[],
+    ) => {
+      const h = getActiveHarness();
+      return h ? h.useEffect(effect, deps) : actual.useEffect(effect, deps);
+    },
+  };
+});
+
+const apiMocks = vi.hoisted(() => ({
+  listAdminCategories: vi.fn<() => Promise<AdminApiResult<AdminCategory[]>>>(),
+  getAdminProduct:
+    vi.fn<(id: string) => Promise<AdminApiResult<AdminProductDetail>>>(),
+  createAdminProduct:
+    vi.fn<() => Promise<AdminApiResult<AdminProductDetail>>>(),
+  updateAdminProduct:
+    vi.fn<
+      (
+        id: string,
+        patch: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminProductDetail>>
+    >(),
+  createAdminSize:
+    vi.fn<
+      (
+        productId: string,
+        input: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminSize>>
+    >(),
+  updateAdminSize:
+    vi.fn<
+      (
+        productId: string,
+        sizeId: string,
+        patch: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminSize>>
+    >(),
+}));
+
+vi.mock("./admin-api-client", () => apiMocks);
+
+const routerMock = vi.hoisted(() => ({
+  push: vi.fn<(href: string) => void>(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => routerMock,
+}));
+
+const { AdminSizesEditor, AdminSizesEditorContent } =
+  await import("./admin-sizes-editor");
+
+const TS_1 = "2026-06-15T14:30:00.000Z";
+const TS_2 = "2026-06-15T15:00:00.000Z";
+const PRODUCT_A_ID = "00000000-0000-4000-8000-000000000002";
+
+const sizeA: AdminSize = {
+  id: "00000000-0000-4000-8000-000000000011",
+  label: "12 x 16 in",
+  widthIn: 12,
+  heightIn: 16,
+  priceUsdCents: 4900,
+  compareAtPriceUsdCents: null,
+  currency: "USD",
+  attributes: { finish: "Matte" },
+  sortOrder: 0,
+  active: true,
+  createdAt: TS_1,
+  updatedAt: TS_1,
+};
+
+const sizeB: AdminSize = {
+  id: "00000000-0000-4000-8000-000000000012",
+  label: "16 x 20 in",
+  widthIn: 16,
+  heightIn: 20,
+  priceUsdCents: 7900,
+  compareAtPriceUsdCents: null,
+  currency: "USD",
+  attributes: { finish: "Gloss" },
+  sortOrder: 1,
+  active: true,
+  createdAt: TS_1,
+  updatedAt: TS_1,
+};
+
+const STALE_MSG =
+  "This record was updated elsewhere. Reload the latest version and try again.";
+
+function renderContent<P extends object>(
+  el: ReactElement<P>,
+  Component: (props: P) => ReactElement,
+): string {
+  return withActiveHarness(null, () =>
+    renderToStaticMarkup(Component(el.props)),
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("AdminSizesEditor real handler flows", () => {
+  test("shows stale-write error and Reload latest when Archive hits 409 with edit form closed, and reload preserves other open edits", async () => {
+    const harness = new HookHarness();
+    let sizes = [sizeA, sizeB];
+    const onReload = vi.fn(() => {
+      sizes = [
+        { ...sizeA, label: "12 x 16 in (server)", updatedAt: TS_2 },
+        sizeB,
+      ];
+    });
+
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: (updated) => {
+            sizes = sizes.map((s) => (s.id === updated.id ? updated : s));
+          },
+          onReload,
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    // Open and edit sizeB so we verify reloading sizeA never wipes sizeB's draft.
+    let el = render();
+    el.props.onStartEdit(sizeB);
+    el = render();
+    el.props.onFieldChange("label", "16 x 20 in (dirty B)");
+    el = render();
+
+    // Archive sizeA (whose edit form is NOT open) -> API returns 409 stale_write.
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+
+    el = render();
+    const html = renderContent(el, AdminSizesEditorContent);
+    expect(html).toContain(STALE_MSG);
+    expect(html).toContain("Reload latest");
+
+    // Clicking Reload latest refreshes sizeA and preserves sizeB's unsaved edit.
+    el.props.onReload();
+    expect(onReload).toHaveBeenCalledTimes(1);
+    el = render();
+    const afterReloadHtml = renderContent(el, AdminSizesEditorContent);
+    expect(afterReloadHtml).toContain("16 x 20 in (dirty B)");
+    expect(afterReloadHtml).toContain("12 x 16 in (server)");
+    expect(afterReloadHtml).not.toContain(STALE_MSG);
+  });
+
+  test("successful Archive on one size preserves unsaved edits on other open sizes", async () => {
+    const harness = new HookHarness();
+    let sizes = [sizeA, sizeB];
+
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: (updated) => {
+            sizes = sizes.map((s) => (s.id === updated.id ? updated : s));
+          },
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(sizeB);
+    el = render();
+    el.props.onFieldChange("label", "16 x 20 in (unsaved)");
+    el = render();
+
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: true,
+      data: { ...sizeA, active: false, updatedAt: TS_2 },
+    });
+    el.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+
+    el = render();
+    expect(el.props.editingKey).toBe(sizeB.id);
+    expect(el.props.formValues?.label).toBe("16 x 20 in (unsaved)");
+    expect(renderContent(el, AdminSizesEditorContent)).toContain("Inactive");
+  });
+});
