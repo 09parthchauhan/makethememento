@@ -96,6 +96,8 @@ const { AdminSizesEditor, AdminSizesEditorContent } =
   await import("./admin-sizes-editor");
 const { AdminProductDetailPage, AdminProductDetailContent } =
   await import("./admin-product-detail-page");
+const { AdminProductCreatePage, AdminProductCreateContent } =
+  await import("./admin-product-create-page");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
@@ -410,5 +412,294 @@ describe("AdminProductDetailPage real handler flows", () => {
     expect(el.props.formValues?.name).toBe("Product B");
     expect(el.props.formValues?.slug).toBe("product-b");
     expect(el.props.formValues?.description).toBe("Desc B");
+  });
+
+  test("stale-write 409 on real product save shows banner, keeps dirty input, and Reload latest refreshes untouched fields", async () => {
+    const productA = makeProduct({
+      name: "Initial Name",
+      description: "Old desc",
+    });
+    const serverLatest = makeProduct({
+      name: "Initial Name",
+      description: "New remote desc",
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct
+      .mockResolvedValueOnce({ ok: true, data: productA })
+      .mockResolvedValueOnce({ ok: true, data: serverLatest });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onFieldChange("name", "My Dirty Product Name");
+    el = render();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    const conflictHtml = renderContent(el, AdminProductDetailContent);
+    expect(conflictHtml).toContain(STALE_MSG);
+    expect(conflictHtml).toContain("Reload latest");
+    expect(conflictHtml).toContain("My Dirty Product Name");
+
+    el.props.onRetry();
+    el = render();
+    await flushMicrotasks();
+    el = render();
+
+    expect(el.props.formValues?.name).toBe("My Dirty Product Name");
+    expect(el.props.formValues?.description).toBe("New remote desc");
+    expect(el.props.staleWrite).toBe(false);
+  });
+
+  test("active product slug change requires real form confirmation before sending PATCH", async () => {
+    const activeProduct = makeProduct({
+      active: true,
+      slug: "old-public-slug",
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({
+      ok: true,
+      data: activeProduct,
+    });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: { ...activeProduct, slug: "new-public-slug", updatedAt: TS_2 },
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onFieldChange("slug", "new-public-slug");
+    el = render();
+    el.props.onSubmit();
+    el = render();
+
+    // Confirmation UI appears and NO API call occurs before confirmation.
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+    const confirmHtml = renderContent(el, AdminProductDetailContent);
+    expect(confirmHtml).toContain("public URL");
+    expect(confirmHtml).toContain("Confirm slug change");
+    expect(confirmHtml).toContain("Cancel slug change");
+
+    // Cancelling hides confirmation without calling API.
+    el.props.onCancelSlugChange?.();
+    el = render();
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+    expect(renderContent(el, AdminProductDetailContent)).not.toContain(
+      "Confirm slug change",
+    );
+
+    // Re-submitting then confirming dispatches the PATCH.
+    el.props.onSubmit();
+    el = render();
+    el.props.onConfirmSlugChange?.();
+    await flushMicrotasks();
+
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledTimes(1);
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_1,
+      slug: "new-public-slug",
+    });
+  });
+
+  test("stale-write 409 on real size edit submit shows banner, keeps dirty input, and Reload latest refreshes untouched fields", async () => {
+    let sizes = [sizeA];
+    const onReload = vi.fn(() => {
+      sizes = [{ ...sizeA, priceUsdCents: 6100, updatedAt: TS_2 }];
+    });
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: () => undefined,
+          onReload,
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(sizeA);
+    el = render();
+    el.props.onFieldChange("label", "Dirty Size Label");
+    el = render();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    const conflictHtml = renderContent(el, AdminSizesEditorContent);
+    expect(conflictHtml).toContain(STALE_MSG);
+    expect(conflictHtml).toContain("Reload latest");
+    expect(conflictHtml).toContain("Dirty Size Label");
+
+    el.props.onReload();
+    expect(onReload).toHaveBeenCalledTimes(1);
+    el = render();
+    expect(el.props.formValues?.label).toBe("Dirty Size Label");
+    expect(el.props.formValues?.priceDollars).toBe("61.00");
+    expect(el.props.staleWrite).toBe(false);
+  });
+
+  test("non-admin and quote-mode mutation handlers send zero API requests", async () => {
+    // Staff on AdminProductDetailPage cannot trigger updateAdminProduct.
+    apiMocks.getAdminProduct.mockResolvedValue({
+      ok: true,
+      data: makeProduct(),
+    });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    const detailHarness = new HookHarness();
+    const renderDetail = () => {
+      const el = detailHarness.render(() =>
+        AdminProductDetailPage({ role: "staff", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      detailHarness.flushEffects();
+      return el;
+    };
+    let detailEl = renderDetail();
+    await flushMicrotasks();
+    detailEl = renderDetail();
+    detailEl.props.onSubmit();
+    detailEl.props.onConfirmSlugChange?.();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+
+    // Staff on AdminSizesEditor cannot trigger create/update size API calls.
+    const staffSizesHarness = new HookHarness();
+    const staffSizesEl = staffSizesHarness.render(() =>
+      AdminSizesEditor({
+        role: "staff",
+        productId: PRODUCT_A_ID,
+        purchaseMode: "buy",
+        compareAtEnabled: false,
+        sizes: [sizeA],
+        onSizeCreated: () => undefined,
+        onSizeUpdated: () => undefined,
+        onReload: () => undefined,
+      }),
+    ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+    staffSizesEl.props.onSubmit();
+    staffSizesEl.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+    expect(apiMocks.createAdminSize).not.toHaveBeenCalled();
+    expect(apiMocks.updateAdminSize).not.toHaveBeenCalled();
+
+    // Admin on a quote product cannot trigger size mutations via handler.
+    const quoteSizesHarness = new HookHarness();
+    const quoteSizesEl = quoteSizesHarness.render(() =>
+      AdminSizesEditor({
+        role: "admin",
+        productId: PRODUCT_A_ID,
+        purchaseMode: "quote",
+        compareAtEnabled: false,
+        sizes: [sizeA],
+        onSizeCreated: () => undefined,
+        onSizeUpdated: () => undefined,
+        onReload: () => undefined,
+      }),
+    ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+    quoteSizesEl.props.onSubmit();
+    quoteSizesEl.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+    expect(apiMocks.createAdminSize).not.toHaveBeenCalled();
+    expect(apiMocks.updateAdminSize).not.toHaveBeenCalled();
+
+    // Staff on AdminProductCreatePage fetches no categories and creates nothing.
+    apiMocks.listAdminCategories.mockClear();
+    const createHarness = new HookHarness();
+    const createEl = createHarness.render(() =>
+      AdminProductCreatePage({ role: "staff" }),
+    ) as ReactElement<Parameters<typeof AdminProductCreateContent>[0]>;
+    createHarness.flushEffects();
+    createEl.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.listAdminCategories).not.toHaveBeenCalled();
+    expect(apiMocks.createAdminProduct).not.toHaveBeenCalled();
+  });
+});
+
+describe("AdminProductCreatePage real handler flows", () => {
+  test("displays mapped slug_taken error when real form submit receives HTTP 409", async () => {
+    const SLUG_TAKEN_MSG = "That slug is already in use by another product.";
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    apiMocks.createAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "slug_taken", status: 409, message: SLUG_TAKEN_MSG },
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductCreatePage({ role: "admin" }),
+      ) as ReactElement<Parameters<typeof AdminProductCreateContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onFieldChange("name", "Classic Canvas");
+    el = render();
+    el.props.onFieldChange("productType", "canvas");
+    el = render();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    expect(apiMocks.createAdminProduct).toHaveBeenCalledTimes(1);
+    expect(routerMock.push).not.toHaveBeenCalled();
+    const html = renderContent(el, AdminProductCreateContent);
+    expect(html).toContain(SLUG_TAKEN_MSG);
   });
 });
