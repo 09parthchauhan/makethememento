@@ -227,18 +227,107 @@ export function AdminProductDetailPage({
   role: "admin" | "staff";
   productId: string;
 }) {
-  const [reloadCount, setReloadCount] = useState(0);
+  const [reloadState, setReloadState] = useState<{
+    productId: string;
+    count: number;
+  }>({ productId, count: 0 });
+  const reloadCount =
+    reloadState.productId === productId ? reloadState.count : 0;
   const [result, setResult] = useState<{
     productId: string;
     state: Exclude<AdminProductDetailState, { kind: "loading" }>;
   } | null>(null);
-  const [draft, setDraft] = useState<ProductDetailDraft | null>(null);
-  const [confirmSlugChange, setConfirmSlugChange] = useState(false);
+  const [draftState, setDraftState] = useState<{
+    productId: string;
+    draft: ProductDetailDraft;
+  } | null>(null);
+  const draft =
+    draftState && draftState.productId === productId ? draftState.draft : null;
+  const [confirmSlugState, setConfirmSlugState] = useState<{
+    productId: string;
+    open: boolean;
+  }>({ productId, open: false });
+  const confirmSlugChange =
+    confirmSlugState.productId === productId && confirmSlugState.open;
   const [saving, setSaving] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [staleWrite, setStaleWrite] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{
+    productId: string;
+    errorMessage: string | null;
+    staleWrite: boolean;
+    successMessage: string | null;
+  }>({
+    productId,
+    errorMessage: null,
+    staleWrite: false,
+    successMessage: null,
+  });
+  const errorMessage =
+    feedback.productId === productId ? feedback.errorMessage : null;
+  const staleWrite = feedback.productId === productId && feedback.staleWrite;
+  const successMessage =
+    feedback.productId === productId ? feedback.successMessage : null;
   const activeReqRef = useRef(0);
+
+  const setDraft = useCallback(
+    (
+      updater:
+        | ProductDetailDraft
+        | ((prev: ProductDetailDraft | null) => ProductDetailDraft | null),
+    ) => {
+      setDraftState((prev) => {
+        const current =
+          prev && prev.productId === productId ? prev.draft : null;
+        const next = typeof updater === "function" ? updater(current) : updater;
+        return next ? { productId, draft: next } : null;
+      });
+    },
+    [productId],
+  );
+
+  const setConfirmSlugChange = useCallback(
+    (open: boolean) => {
+      setConfirmSlugState({ productId, open });
+    },
+    [productId],
+  );
+
+  const setErrorMessage = useCallback(
+    (message: string | null) => {
+      setFeedback((prev) => ({
+        productId,
+        errorMessage: message,
+        staleWrite: prev.productId === productId ? prev.staleWrite : false,
+        successMessage:
+          prev.productId === productId ? prev.successMessage : null,
+      }));
+    },
+    [productId],
+  );
+
+  const setStaleWrite = useCallback(
+    (value: boolean) => {
+      setFeedback((prev) => ({
+        productId,
+        errorMessage: prev.productId === productId ? prev.errorMessage : null,
+        staleWrite: value,
+        successMessage:
+          prev.productId === productId ? prev.successMessage : null,
+      }));
+    },
+    [productId],
+  );
+
+  const setSuccessMessage = useCallback(
+    (message: string | null) => {
+      setFeedback((prev) => ({
+        productId,
+        errorMessage: prev.productId === productId ? prev.errorMessage : null,
+        staleWrite: prev.productId === productId ? prev.staleWrite : false,
+        successMessage: message,
+      }));
+    },
+    [productId],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -303,18 +392,27 @@ export function AdminProductDetailPage({
     });
 
     return () => controller.abort();
-  }, [productId, reloadCount]);
+  }, [productId, reloadCount, setDraft, setErrorMessage]);
 
   const handleRetry = useCallback(() => {
-    setErrorMessage(null);
-    setStaleWrite(false);
-    setSuccessMessage(null);
-    setReloadCount((count) => count + 1);
-  }, []);
+    setFeedback({
+      productId,
+      errorMessage: null,
+      staleWrite: false,
+      successMessage: null,
+    });
+    setReloadState((prev) => ({
+      productId,
+      count: prev.productId === productId ? prev.count + 1 : 1,
+    }));
+  }, [productId]);
 
   const handleReloadPreserveBanners = useCallback(() => {
-    setReloadCount((count) => count + 1);
-  }, []);
+    setReloadState((prev) => ({
+      productId,
+      count: prev.productId === productId ? prev.count + 1 : 1,
+    }));
+  }, [productId]);
 
   const handleFieldChange = useCallback(
     <K extends keyof ProductDetailFormValues>(
@@ -326,7 +424,7 @@ export function AdminProductDetailPage({
         prev ? { ...prev, values: { ...prev.values, [field]: value } } : prev,
       );
     },
-    [],
+    [setConfirmSlugChange, setDraft],
   );
 
   const executeSave = useCallback(async () => {
@@ -401,7 +499,18 @@ export function AdminProductDetailPage({
     });
     setDraft(productToDraft(res.data));
     setSuccessMessage(`Saved "${res.data.name}".`);
-  }, [role, saving, result, productId, draft]);
+  }, [
+    role,
+    saving,
+    result,
+    productId,
+    draft,
+    setConfirmSlugChange,
+    setDraft,
+    setErrorMessage,
+    setStaleWrite,
+    setSuccessMessage,
+  ]);
 
   const handleSubmit = useCallback(() => {
     if (
@@ -421,11 +530,19 @@ export function AdminProductDetailPage({
       return;
     }
     void executeSave();
-  }, [role, result, productId, draft, executeSave]);
+  }, [
+    role,
+    result,
+    productId,
+    draft,
+    executeSave,
+    setConfirmSlugChange,
+    setErrorMessage,
+  ]);
 
   const handleCancelSlugChange = useCallback(() => {
     setConfirmSlugChange(false);
-  }, []);
+  }, [setConfirmSlugChange]);
 
   const handleSizeCreated = useCallback(
     (size: AdminSize) => {

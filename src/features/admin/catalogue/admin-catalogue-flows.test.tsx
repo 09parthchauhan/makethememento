@@ -100,6 +100,7 @@ const { AdminProductDetailPage, AdminProductDetailContent } =
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
 const PRODUCT_A_ID = "00000000-0000-4000-8000-000000000002";
+const PRODUCT_B_ID = "00000000-0000-4000-8000-000000000099";
 
 const category: AdminCategory = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -352,5 +353,62 @@ describe("AdminProductDetailPage real handler flows", () => {
     expect(el.props.staleWrite).toBe(true);
     expect(el.props.errorMessage).toBe(STALE_MSG);
     expect(el.props.formValues?.name).toBe("Locally Edited Product");
+  });
+
+  test("switching productId resets draft, reloadCount, and banners so product A state never leaks into product B", async () => {
+    const productA = makeProduct({
+      id: PRODUCT_A_ID,
+      name: "Product A",
+      slug: "product-a",
+      description: "Desc A",
+    });
+    const productB = makeProduct({
+      id: PRODUCT_B_ID,
+      name: "Product B",
+      slug: "product-b",
+      description: "Desc B",
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockImplementation(async (id) => ({
+      ok: true,
+      data: id === PRODUCT_A_ID ? productA : productB,
+    }));
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = (productId: string) => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render(PRODUCT_A_ID);
+    await flushMicrotasks();
+    el = render(PRODUCT_A_ID);
+
+    // Edit product A and trigger a reload so reloadCount > 0.
+    el.props.onFieldChange("name", "Dirty Product A Name");
+    el = render(PRODUCT_A_ID);
+    el.props.onRetry();
+    el = render(PRODUCT_A_ID);
+    await flushMicrotasks();
+    el = render(PRODUCT_A_ID);
+    expect(el.props.formValues?.name).toBe("Dirty Product A Name");
+
+    // Switch to product B on the same mounted instance.
+    el = render(PRODUCT_B_ID);
+    expect(el.props.state.kind).toBe("loading");
+    expect(el.props.formValues).toBeNull();
+
+    await flushMicrotasks();
+    el = render(PRODUCT_B_ID);
+    expect(el.props.formValues?.name).toBe("Product B");
+    expect(el.props.formValues?.slug).toBe("product-b");
+    expect(el.props.formValues?.description).toBe("Desc B");
   });
 });
