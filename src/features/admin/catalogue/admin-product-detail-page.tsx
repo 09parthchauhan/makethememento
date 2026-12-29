@@ -312,6 +312,10 @@ export function AdminProductDetailPage({
     setReloadCount((count) => count + 1);
   }, []);
 
+  const handleReloadPreserveBanners = useCallback(() => {
+    setReloadCount((count) => count + 1);
+  }, []);
+
   const handleFieldChange = useCallback(
     <K extends keyof ProductDetailFormValues>(
       field: K,
@@ -493,6 +497,7 @@ export function AdminProductDetailPage({
       staleWrite={staleWrite}
       successMessage={successMessage}
       onRetry={handleRetry}
+      onReloadSizes={handleReloadPreserveBanners}
       onFieldChange={handleFieldChange}
       onSubmit={handleSubmit}
       onConfirmSlugChange={executeSave}
@@ -513,6 +518,7 @@ export function AdminProductDetailContent({
   staleWrite,
   successMessage,
   onRetry,
+  onReloadSizes,
   onFieldChange,
   onSubmit,
   onConfirmSlugChange,
@@ -529,6 +535,7 @@ export function AdminProductDetailContent({
   staleWrite: boolean;
   successMessage: string | null;
   onRetry: () => void;
+  onReloadSizes?: () => void;
   onFieldChange: <K extends keyof ProductDetailFormValues>(
     field: K,
     value: ProductDetailFormValues[K],
@@ -942,7 +949,7 @@ export function AdminProductDetailContent({
         sizes={product.sizes}
         onSizeCreated={onSizeCreated ?? (() => undefined)}
         onSizeUpdated={onSizeUpdated ?? (() => undefined)}
-        onReload={onRetry}
+        onReload={onReloadSizes ?? onRetry}
       />
     </div>
   );

@@ -94,10 +94,23 @@ vi.mock("next/navigation", () => ({
 
 const { AdminSizesEditor, AdminSizesEditorContent } =
   await import("./admin-sizes-editor");
+const { AdminProductDetailPage, AdminProductDetailContent } =
+  await import("./admin-product-detail-page");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
 const PRODUCT_A_ID = "00000000-0000-4000-8000-000000000002";
+
+const category: AdminCategory = {
+  id: "00000000-0000-4000-8000-000000000001",
+  slug: "canvas-wall-art",
+  name: "Canvas & Wall Art",
+  description: "",
+  sortOrder: 0,
+  active: true,
+  createdAt: TS_1,
+  updatedAt: TS_1,
+};
 
 const sizeA: AdminSize = {
   id: "00000000-0000-4000-8000-000000000011",
@@ -240,5 +253,104 @@ describe("AdminSizesEditor real handler flows", () => {
     expect(el.props.editingKey).toBe(sizeB.id);
     expect(el.props.formValues?.label).toBe("16 x 20 in (unsaved)");
     expect(renderContent(el, AdminSizesEditorContent)).toContain("Inactive");
+  });
+});
+
+function makeProduct(
+  overrides: Partial<AdminProductDetail> = {},
+): AdminProductDetail {
+  return {
+    id: PRODUCT_A_ID,
+    slug: "classic-canvas",
+    name: "Classic Canvas",
+    description: "Cotton canvas",
+    productType: "canvas",
+    purchaseMode: "buy",
+    category: { id: category.id, slug: category.slug, name: category.name },
+    sortOrder: 0,
+    active: false,
+    compareAtEnabled: false,
+    imageKeys: [],
+    images: [],
+    sizes: [sizeA, sizeB],
+    templates: [],
+    createdAt: TS_1,
+    updatedAt: TS_1,
+    ...overrides,
+  };
+}
+
+function findChildElement<P>(
+  node: unknown,
+  target: unknown,
+): ReactElement<P> | null {
+  if (!node || typeof node !== "object") return null;
+  if (Array.isArray(node)) {
+    for (const child of node) {
+      const found = findChildElement<P>(child, target);
+      if (found) return found;
+    }
+    return null;
+  }
+  const el = node as ReactElement<{ children?: unknown }>;
+  if (el.type === target) return el as unknown as ReactElement<P>;
+  return findChildElement<P>(el.props?.children, target);
+}
+
+describe("AdminProductDetailPage real handler flows", () => {
+  test("size Reload latest preserves product-form stale-write banner and prompt", async () => {
+    const productA = makeProduct();
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: productA });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Edit product name and trigger real HTTP 409 stale_write on save.
+    el.props.onFieldChange("name", "Locally Edited Product");
+    el = render();
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+    expect(el.props.errorMessage).toBe(STALE_MSG);
+
+    // Find the real onReload handler passed to AdminSizesEditor and invoke it.
+    const contentTree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const sizesEl = findChildElement<Parameters<typeof AdminSizesEditor>[0]>(
+      contentTree,
+      AdminSizesEditor,
+    );
+    if (!sizesEl) throw new Error("AdminSizesEditor not rendered.");
+
+    sizesEl.props.onReload();
+    el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Product form banner/prompt must stay visible and unchanged.
+    expect(el.props.staleWrite).toBe(true);
+    expect(el.props.errorMessage).toBe(STALE_MSG);
+    expect(el.props.formValues?.name).toBe("Locally Edited Product");
   });
 });
