@@ -638,7 +638,7 @@ export function AdminProductDetailPage({
           : prev,
       );
     },
-    [productId],
+    [productId, setDraft],
   );
 
   const handleSizeCreated = useCallback(
