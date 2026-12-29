@@ -41,3 +41,17 @@
   background: var(--memento-camel);
   color: var(--memento-white);
 }
+
+.storefront-pdp-shell {
+  font-family: var(--memento-font-body);
+}
+
+.storefront-pdp-shell :focus-visible {
+  outline: 2px solid var(--memento-chocolate);
+  outline-offset: 3px;
+}
+
+.storefront-pdp-shell ::selection {
+  background: var(--memento-camel);
+  color: var(--memento-white);
+}
