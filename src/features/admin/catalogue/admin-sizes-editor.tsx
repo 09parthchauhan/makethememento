@@ -56,6 +56,13 @@ export type SizeEditDraft = {
   values: SizeFormValues;
 };
 
+export function canMutateSizes(
+  role: "admin" | "staff",
+  purchaseMode: PurchaseMode,
+): boolean {
+  return role === "admin" && purchaseMode === "buy";
+}
+
 export function validateSizeDimensions(
   widthRaw: string,
   heightRaw: string,
@@ -445,7 +452,7 @@ export function AdminSizesEditor({
 
   const handleSubmit = useCallback(async () => {
     const activeDraft = activeKey ? drafts[activeKey] : undefined;
-    if (role !== "admin" || purchaseMode !== "buy" || !activeDraft) return;
+    if (!canMutateSizes(role, purchaseMode) || !activeDraft) return;
     const formValues = activeDraft.values;
 
     const dims = validateSizeDimensions(
@@ -605,7 +612,7 @@ export function AdminSizesEditor({
 
   const handleToggleArchive = useCallback(
     async (size: AdminSize) => {
-      if (role !== "admin" || purchaseMode !== "buy" || saving) return;
+      if (!canMutateSizes(role, purchaseMode) || saving) return;
       const draft = drafts[size.id];
       const parsed = adminSizePatchSchema.safeParse({
         active: !size.active,

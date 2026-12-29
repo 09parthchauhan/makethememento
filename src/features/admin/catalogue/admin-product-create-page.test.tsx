@@ -1,9 +1,17 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { AdminCategory } from "@/server/validators/catalog";
 
-import { AdminProductCreateContent } from "./admin-product-create-page";
+import { createAdminProduct, updateAdminProduct } from "./admin-api-client";
+import {
+  AdminProductCreateContent,
+  AdminProductCreatePage,
+} from "./admin-product-create-page";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 
 const TS = "2026-06-15T14:30:00.000Z";
 const category: AdminCategory = {
@@ -19,6 +27,13 @@ const category: AdminCategory = {
 
 describe("AdminProductCreateContent", () => {
   test("blocks staff from creating products", () => {
+    const pageMarkup = renderToStaticMarkup(
+      <AdminProductCreatePage role="staff" />,
+    );
+    expect(pageMarkup).toContain('role="alert"');
+    expect(pageMarkup).toContain("Only admins can create products");
+    expect(pageMarkup).not.toContain("Create product");
+
     const markup = renderToStaticMarkup(
       <AdminProductCreateContent
         role="staff"
@@ -72,5 +87,59 @@ describe("AdminProductCreateContent", () => {
     expect(markup).toContain("That slug is already in use");
     expect(markup).toContain('value="buy"');
     expect(markup).toContain('value="quote"');
+  });
+
+  test("maps real HTTP 409 slug_taken API responses from create and update endpoints safely", async () => {
+    const conflictResponse = () =>
+      new Response(
+        JSON.stringify({
+          error: { code: "slug_taken", message: "db-constraint-detail" },
+        }),
+        { status: 409, headers: { "Content-Type": "application/json" } },
+      );
+
+    const createFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(conflictResponse());
+    const createRes = await createAdminProduct(
+      {
+        categoryId: category.id,
+        slug: "duplicate-slug",
+        name: "Duplicate",
+        description: "",
+        productType: "canvas",
+        purchaseMode: "buy",
+        sortOrder: 0,
+      },
+      { fetchImpl: createFetch },
+    );
+    expect(createRes.ok).toBe(false);
+    if (!createRes.ok && !createRes.aborted) {
+      expect(createRes.error.status).toBe(409);
+      expect(createRes.error.code).toBe("slug_taken");
+      expect(createRes.error.message).toBe(
+        "That slug is already in use by another product.",
+      );
+      expect(createRes.error.message).not.toContain("db-constraint-detail");
+    } else {
+      throw new Error("Expected slug_taken error result.");
+    }
+
+    const patchFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(conflictResponse());
+    const patchRes = await updateAdminProduct(
+      "00000000-0000-4000-8000-000000000002",
+      { slug: "duplicate-slug", expectedUpdatedAt: TS },
+      { fetchImpl: patchFetch },
+    );
+    expect(patchRes.ok).toBe(false);
+    if (!patchRes.ok && !patchRes.aborted) {
+      expect(patchRes.error.status).toBe(409);
+      expect(patchRes.error.code).toBe("slug_taken");
+      expect(patchRes.error.message).not.toContain("db-constraint-detail");
+    } else {
+      throw new Error("Expected slug_taken error result.");
+    }
   });
 });

@@ -7,6 +7,7 @@ import {
   AdminSizesEditorContent,
   applySizeReload,
   buildSizePatchChanges,
+  canMutateSizes,
   sizeToDraft,
   validateSizeDimensions,
 } from "./admin-sizes-editor";
@@ -235,5 +236,12 @@ describe("AdminSizesEditorContent", () => {
     ] as const) {
       expect(validateSizeDimensions(w, h).ok).toBe(false);
     }
+  });
+
+  test("permits size mutations only for admin on buy products", () => {
+    expect(canMutateSizes("admin", "buy")).toBe(true);
+    expect(canMutateSizes("staff", "buy")).toBe(false);
+    expect(canMutateSizes("admin", "quote")).toBe(false);
+    expect(canMutateSizes("staff", "quote")).toBe(false);
   });
 });
