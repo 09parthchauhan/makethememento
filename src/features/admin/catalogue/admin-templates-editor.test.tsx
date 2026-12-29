@@ -5,8 +5,11 @@ import type { AdminSize, AdminTemplate } from "@/server/validators/catalog";
 
 import {
   AdminTemplatesEditorContent,
+  applyTemplateReload,
   applyUploadedTemplateImage,
+  buildTemplatePatchChanges,
   parseThicknessMm,
+  templateToDraft,
   validateTemplateNumericFields,
 } from "./admin-templates-editor";
 
@@ -319,5 +322,224 @@ describe("AdminTemplatesEditorContent", () => {
     expect(parseThicknessMm("0").ok).toBe(false);
     expect(parseThicknessMm("-1").ok).toBe(false);
     expect(parseThicknessMm("abc").ok).toBe(false);
+  });
+
+  test("stale-write reload preserves dirty fields, refreshes untouched remote fields, and PATCH omits untouched remote edits", () => {
+    const otherTemplate: AdminTemplate = {
+      ...sampleTemplate,
+      id: "00000000-0000-4000-8000-000000000044",
+      variantLabel: "Framed print",
+      bleedPx: 15,
+    };
+    const draftA = templateToDraft(sampleTemplate);
+    const editedA = {
+      ...draftA,
+      values: {
+        ...draftA.values,
+        variantLabel: "Gallery wrap (local)",
+        x: "150",
+      },
+    };
+    const draftB = templateToDraft(otherTemplate);
+    const editedB = {
+      ...draftB,
+      values: { ...draftB.values, material: "wood" },
+    };
+
+    // Another admin updated untouched fields on sampleTemplate remotely.
+    const serverLatestA: AdminTemplate = {
+      ...sampleTemplate,
+      sizeId: sampleSize.id,
+      bleedPx: 45,
+      edgeMode: "mirror",
+      thicknessMm: 20,
+      material: "cotton",
+      sortOrder: 4,
+      printArea: { x: 100, y: 180, width: 1000, height: 1400 },
+      updatedAt: "2026-06-15T15:00:00.000Z",
+    };
+
+    const reloaded = applyTemplateReload(
+      { [sampleTemplate.id]: editedA, [otherTemplate.id]: editedB },
+      [serverLatestA, otherTemplate],
+    );
+    const reloadedA = reloaded[sampleTemplate.id];
+    const reloadedB = reloaded[otherTemplate.id];
+    if (!reloadedA || !reloadedB) throw new Error("Missing reloaded drafts.");
+
+    // Dirty fields survive reload.
+    expect(reloadedA.values.variantLabel).toBe("Gallery wrap (local)");
+    expect(reloadedA.values.x).toBe("150");
+    // Untouched remote fields refresh from server.
+    expect(reloadedA.values.sizeId).toBe(sampleSize.id);
+    expect(reloadedA.values.bleedPx).toBe("45");
+    expect(reloadedA.values.edgeMode).toBe("mirror");
+    expect(reloadedA.values.thicknessMm).toBe("20");
+    expect(reloadedA.values.material).toBe("cotton");
+    expect(reloadedA.values.sortOrder).toBe("4");
+    expect(reloadedA.values.y).toBe("180");
+    expect(reloadedA.values.width).toBe("1000");
+    expect(reloadedA.values.height).toBe("1400");
+    expect(reloadedA.baseUpdatedAt).toBe("2026-06-15T15:00:00.000Z");
+
+    // Unrelated draft stays intact.
+    expect(reloadedB.values.material).toBe("wood");
+
+    // Subsequent PATCH contains ONLY dirty fields + refreshed expectedUpdatedAt.
+    const patch = buildTemplatePatchChanges(reloadedA, {
+      sizeId: sampleSize.id,
+      variantLabel: "Gallery wrap (local)",
+      templateImageKey: TEMPLATE_KEY,
+      printArea: { x: 150, y: 180, width: 1000, height: 1400 },
+      bleedPx: 45,
+      edgeMode: "mirror",
+      thicknessMm: 20,
+      material: "cotton",
+      sortOrder: 4,
+    });
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T15:00:00.000Z",
+      variantLabel: "Gallery wrap (local)",
+      printArea: { x: 150, y: 180, width: 1000, height: 1400 },
+    });
+    expect(patch).not.toHaveProperty("bleedPx");
+    expect(patch).not.toHaveProperty("edgeMode");
+    expect(patch).not.toHaveProperty("thicknessMm");
+    expect(patch).not.toHaveProperty("material");
+    expect(patch).not.toHaveProperty("sortOrder");
+    expect(patch).not.toHaveProperty("sizeId");
+    expect(patch).not.toHaveProperty("templateImageKey");
+  });
+
+  test("repeated stale-write reloads do not corrupt base snapshot and drop converged fields", () => {
+    const initial = templateToDraft(sampleTemplate);
+    const localEdit = {
+      ...initial,
+      values: {
+        ...initial.values,
+        variantLabel: "Shared Final Label",
+        material: "linen",
+      },
+    };
+
+    // Reload 1: remote edits bleedPx only.
+    const server1: AdminTemplate = {
+      ...sampleTemplate,
+      bleedPx: 40,
+      updatedAt: "2026-06-15T15:01:00.000Z",
+    };
+    const after1 = applyTemplateReload({ [sampleTemplate.id]: localEdit }, [
+      server1,
+    ])[sampleTemplate.id];
+    if (!after1) throw new Error("Missing draft after reload 1.");
+    expect(after1.values.variantLabel).toBe("Shared Final Label");
+    expect(after1.values.material).toBe("linen");
+    expect(after1.values.bleedPx).toBe("40");
+
+    // Reload 2: remote converges on variantLabel and also changes sortOrder.
+    const server2: AdminTemplate = {
+      ...server1,
+      variantLabel: "Shared Final Label",
+      sortOrder: 7,
+      updatedAt: "2026-06-15T15:02:00.000Z",
+    };
+    const after2 = applyTemplateReload({ [sampleTemplate.id]: after1 }, [
+      server2,
+    ])[sampleTemplate.id];
+    if (!after2) throw new Error("Missing draft after reload 2.");
+    expect(after2.values.variantLabel).toBe("Shared Final Label");
+    expect(after2.values.material).toBe("linen");
+    expect(after2.values.bleedPx).toBe("40");
+    expect(after2.values.sortOrder).toBe("7");
+    expect(after2.baseUpdatedAt).toBe("2026-06-15T15:02:00.000Z");
+
+    // PATCH omits converged variantLabel and unrelated remote edits (bleedPx, sortOrder).
+    const patch = buildTemplatePatchChanges(after2, {
+      sizeId: null,
+      variantLabel: "Shared Final Label",
+      templateImageKey: TEMPLATE_KEY,
+      printArea: server2.printArea,
+      bleedPx: 40,
+      edgeMode: "wrap",
+      thicknessMm: 38,
+      material: "linen",
+      sortOrder: 7,
+    });
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T15:02:00.000Z",
+      material: "linen",
+    });
+
+    // Reverting material to the latest server value produces a no-op PATCH.
+    const noOp = buildTemplatePatchChanges(
+      { ...after2, values: { ...after2.values, material: "canvas" } },
+      {
+        sizeId: null,
+        variantLabel: "Shared Final Label",
+        templateImageKey: TEMPLATE_KEY,
+        printArea: server2.printArea,
+        bleedPx: 40,
+        edgeMode: "wrap",
+        thicknessMm: 38,
+        material: "canvas",
+        sortOrder: 7,
+      },
+    );
+    expect(noOp).toEqual({ expectedUpdatedAt: "2026-06-15T15:02:00.000Z" });
+  });
+
+  test("stale-write reload preserves replacement template image and its reset print-area bounds", () => {
+    const initial = templateToDraft(sampleTemplate);
+    const nextKey = `templates/${PRODUCT_ID}/00000000-0000-4000-8000-000000000099.png`;
+    const withReplacement = {
+      ...initial,
+      values: applyUploadedTemplateImage(initial.values, {
+        key: nextKey,
+        url: "https://storage.invalid/new-template.png",
+        width: 1200,
+        height: 800,
+        downscaled: false,
+      }),
+    };
+
+    const serverLatest: AdminTemplate = {
+      ...sampleTemplate,
+      printArea: { x: 50, y: 50, width: 1000, height: 1000 },
+      material: "acrylic",
+      updatedAt: "2026-06-15T15:05:00.000Z",
+    };
+
+    const reloaded = applyTemplateReload(
+      { [sampleTemplate.id]: withReplacement },
+      [serverLatest],
+    )[sampleTemplate.id];
+    if (!reloaded) throw new Error("Missing reloaded replacement draft.");
+
+    // New image and its reset bounds survive intact even though server changed printArea.
+    expect(reloaded.values.templateImageKey).toBe(nextKey);
+    expect(reloaded.values.x).toBe("0");
+    expect(reloaded.values.y).toBe("0");
+    expect(reloaded.values.width).toBe("1200");
+    expect(reloaded.values.height).toBe("800");
+    // Unrelated untouched metadata still refreshes from server.
+    expect(reloaded.values.material).toBe("acrylic");
+
+    const patch = buildTemplatePatchChanges(reloaded, {
+      sizeId: null,
+      variantLabel: sampleTemplate.variantLabel,
+      templateImageKey: nextKey,
+      printArea: { x: 0, y: 0, width: 1200, height: 800 },
+      bleedPx: sampleTemplate.bleedPx,
+      edgeMode: sampleTemplate.edgeMode,
+      thicknessMm: sampleTemplate.thicknessMm,
+      material: "acrylic",
+      sortOrder: sampleTemplate.sortOrder,
+    });
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T15:05:00.000Z",
+      templateImageKey: nextKey,
+      printArea: { x: 0, y: 0, width: 1200, height: 800 },
+    });
+    expect(patch).not.toHaveProperty("material");
   });
 });

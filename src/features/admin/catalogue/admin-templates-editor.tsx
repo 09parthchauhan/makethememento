@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type FormEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 
 import {
@@ -39,6 +39,195 @@ export type TemplateFormValues = {
   material: string;
   sortOrder: string;
 };
+
+export type TemplateSnapshot = {
+  sizeId: string | null;
+  variantLabel: string;
+  templateImageKey: string;
+  printArea: { x: number; y: number; width: number; height: number };
+  bleedPx: number;
+  edgeMode: "none" | "wrap" | "mirror";
+  thicknessMm: number | null;
+  material: string | null;
+  sortOrder: number;
+  active: boolean;
+};
+
+export type TemplateEditDraft = {
+  key: string;
+  baseUpdatedAt: string | null;
+  baseSnapshot: TemplateSnapshot | null;
+  values: TemplateFormValues;
+};
+
+export type ParsedTemplatePatchValues = {
+  sizeId: string | null;
+  variantLabel: string;
+  templateImageKey: string;
+  printArea: { x: number; y: number; width: number; height: number };
+  bleedPx: number;
+  edgeMode: "none" | "wrap" | "mirror";
+  thicknessMm: number | null;
+  material: string | null;
+  sortOrder: number;
+};
+
+function templateToSnapshot(template: AdminTemplate): TemplateSnapshot {
+  return {
+    sizeId: template.sizeId,
+    variantLabel: template.variantLabel,
+    templateImageKey: template.templateImageKey,
+    printArea: { ...template.printArea },
+    bleedPx: template.bleedPx,
+    edgeMode: template.edgeMode,
+    thicknessMm: template.thicknessMm,
+    material: template.material,
+    sortOrder: template.sortOrder,
+    active: template.active,
+  };
+}
+
+export function templateToDraft(template: AdminTemplate): TemplateEditDraft {
+  return {
+    key: template.id,
+    baseUpdatedAt: template.updatedAt,
+    baseSnapshot: templateToSnapshot(template),
+    values: templateToForm(template),
+  };
+}
+
+/**
+ * Refreshes untouched fields, baseSnapshot, and baseUpdatedAt on each open
+ * template draft from the latest server list while preserving every local edit.
+ * If the user replaced templateImageKey, its reset print-area bounds stay intact.
+ */
+export function applyTemplateReload(
+  drafts: Record<string, TemplateEditDraft>,
+  latestTemplates: readonly AdminTemplate[],
+): Record<string, TemplateEditDraft> {
+  const byId = new Map(latestTemplates.map((item) => [item.id, item]));
+  let changed = false;
+  const next: Record<string, TemplateEditDraft> = {};
+
+  for (const [key, draft] of Object.entries(drafts)) {
+    const server = byId.get(key);
+    if (!server || !draft.baseSnapshot) {
+      next[key] = draft;
+      continue;
+    }
+    if (draft.baseUpdatedAt === server.updatedAt) {
+      next[key] = draft;
+      continue;
+    }
+    changed = true;
+    const prev = draft.baseSnapshot;
+    const prevThickness =
+      prev.thicknessMm !== null ? String(prev.thicknessMm) : "";
+    const serverThickness =
+      server.thicknessMm !== null ? String(server.thicknessMm) : "";
+    const prevMaterial = prev.material ?? "";
+    const serverMaterial = server.material ?? "";
+    const imageKeyDirty =
+      draft.values.templateImageKey.trim() !== prev.templateImageKey;
+
+    const nextValues: TemplateFormValues = {
+      sizeId:
+        draft.values.sizeId !== (prev.sizeId ?? "")
+          ? draft.values.sizeId
+          : (server.sizeId ?? ""),
+      variantLabel:
+        draft.values.variantLabel !== prev.variantLabel
+          ? draft.values.variantLabel
+          : server.variantLabel,
+      templateImageKey: imageKeyDirty
+        ? draft.values.templateImageKey
+        : server.templateImageKey,
+      x:
+        imageKeyDirty || draft.values.x.trim() !== String(prev.printArea.x)
+          ? draft.values.x
+          : String(server.printArea.x),
+      y:
+        imageKeyDirty || draft.values.y.trim() !== String(prev.printArea.y)
+          ? draft.values.y
+          : String(server.printArea.y),
+      width:
+        imageKeyDirty ||
+        draft.values.width.trim() !== String(prev.printArea.width)
+          ? draft.values.width
+          : String(server.printArea.width),
+      height:
+        imageKeyDirty ||
+        draft.values.height.trim() !== String(prev.printArea.height)
+          ? draft.values.height
+          : String(server.printArea.height),
+      bleedPx:
+        draft.values.bleedPx.trim() !== String(prev.bleedPx)
+          ? draft.values.bleedPx
+          : String(server.bleedPx),
+      edgeMode:
+        draft.values.edgeMode !== prev.edgeMode
+          ? draft.values.edgeMode
+          : server.edgeMode,
+      thicknessMm:
+        draft.values.thicknessMm.trim() !== prevThickness
+          ? draft.values.thicknessMm
+          : serverThickness,
+      material:
+        draft.values.material.trim() !== prevMaterial
+          ? draft.values.material
+          : serverMaterial,
+      sortOrder:
+        draft.values.sortOrder.trim() !== String(prev.sortOrder)
+          ? draft.values.sortOrder
+          : String(server.sortOrder),
+    };
+    next[key] = {
+      ...draft,
+      baseUpdatedAt: server.updatedAt,
+      baseSnapshot: templateToSnapshot(server),
+      values: nextValues,
+    };
+  }
+  return changed ? next : drafts;
+}
+
+/**
+ * Computes a minimal PATCH payload by comparing validated values against the
+ * draft's reconciled baseSnapshot — never sending untouched stale fields.
+ */
+export function buildTemplatePatchChanges(
+  draft: TemplateEditDraft,
+  parsed: ParsedTemplatePatchValues,
+): Record<string, unknown> {
+  const base = draft.baseSnapshot;
+  const changes: Record<string, unknown> = {
+    expectedUpdatedAt: draft.baseUpdatedAt,
+  };
+  if (!base) return changes;
+  if (parsed.sizeId !== base.sizeId) changes.sizeId = parsed.sizeId;
+  if (parsed.variantLabel !== base.variantLabel) {
+    changes.variantLabel = parsed.variantLabel;
+  }
+  if (parsed.templateImageKey !== base.templateImageKey) {
+    changes.templateImageKey = parsed.templateImageKey;
+  }
+  if (
+    parsed.printArea.x !== base.printArea.x ||
+    parsed.printArea.y !== base.printArea.y ||
+    parsed.printArea.width !== base.printArea.width ||
+    parsed.printArea.height !== base.printArea.height
+  ) {
+    changes.printArea = parsed.printArea;
+  }
+  if (parsed.bleedPx !== base.bleedPx) changes.bleedPx = parsed.bleedPx;
+  if (parsed.edgeMode !== base.edgeMode) changes.edgeMode = parsed.edgeMode;
+  if (parsed.thicknessMm !== base.thicknessMm) {
+    changes.thicknessMm = parsed.thicknessMm;
+  }
+  if (parsed.material !== base.material) changes.material = parsed.material;
+  if (parsed.sortOrder !== base.sortOrder) changes.sortOrder = parsed.sortOrder;
+  return changes;
+}
 
 function emptyTemplateForm(): TemplateFormValues {
   return {
@@ -258,22 +447,42 @@ export function AdminTemplatesEditor({
   onReload: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [rawDrafts, setDrafts] = useState<Record<string, TemplateEditDraft>>(
+    {},
+  );
+  // Derive reconciled drafts during render so refreshed server templates
+  // update untouched fields and updatedAt immediately without effect churn.
+  const drafts = useMemo(
+    () => applyTemplateReload(rawDrafts, templates),
+    [rawDrafts, templates],
+  );
   const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [formValues, setFormValues] = useState<TemplateFormValues | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedPreview, setUploadedPreview] =
     useState<AdminTemplateImageUpload | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [staleWrite, setStaleWrite] = useState(false);
+  const [staleWriteErrors, setStaleWriteErrors] = useState<
+    Record<string, string>
+  >({});
+  const [rowStaleWrite, setRowStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const clearFeedback = () => {
     setErrorMessage(null);
-    setStaleWrite(false);
+    setRowStaleWrite(false);
     setSuccessMessage(null);
   };
+
+  const clearStaleFor = useCallback((key: string) => {
+    setStaleWriteErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const handleSelectFile = useCallback((file: File | null) => {
     clearFeedback();
@@ -292,7 +501,15 @@ export function AdminTemplatesEditor({
   }, []);
 
   const handleUpload = useCallback(async () => {
-    if (role !== "admin" || uploading || saving || !selectedFile) return;
+    if (
+      role !== "admin" ||
+      uploading ||
+      saving ||
+      !selectedFile ||
+      !editingKey
+    ) {
+      return;
+    }
     setUploading(true);
     clearFeedback();
 
@@ -308,80 +525,135 @@ export function AdminTemplatesEditor({
     setUploadedPreview(res.data);
     setSelectedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
-    setFormValues((prev) =>
-      prev ? applyUploadedTemplateImage(prev, res.data) : prev,
-    );
+    setDrafts((prev) => {
+      const synced = applyTemplateReload(prev, templates);
+      const current = synced[editingKey];
+      if (!current) return synced;
+      return {
+        ...synced,
+        [editingKey]: {
+          ...current,
+          values: applyUploadedTemplateImage(current.values, res.data),
+        },
+      };
+    });
     setSuccessMessage(
       res.data.downscaled
         ? "Template PNG uploaded and downscaled. Print area was reset to the stored dimensions."
         : "Template PNG uploaded. Print area was synchronized to the stored dimensions.",
     );
-  }, [role, uploading, saving, selectedFile, productId]);
+  }, [role, uploading, saving, selectedFile, editingKey, productId, templates]);
 
   const handleStartCreate = useCallback(() => {
     setEditingKey("new");
-    setFormValues(emptyTemplateForm());
+    setDrafts((prev) => ({
+      ...prev,
+      new: {
+        key: "new",
+        baseUpdatedAt: null,
+        baseSnapshot: null,
+        values: emptyTemplateForm(),
+      },
+    }));
+    clearStaleFor("new");
     setUploadedPreview(null);
     setSelectedFile(null);
     clearFeedback();
-  }, []);
+  }, [clearStaleFor]);
 
-  const handleStartEdit = useCallback((template: AdminTemplate) => {
-    setEditingKey(template.id);
-    setFormValues(templateToForm(template));
-    setUploadedPreview(null);
-    setSelectedFile(null);
-    clearFeedback();
-  }, []);
+  const handleStartEdit = useCallback(
+    (template: AdminTemplate) => {
+      setEditingKey(template.id);
+      setDrafts((prev) => ({
+        ...prev,
+        [template.id]: prev[template.id] ?? templateToDraft(template),
+      }));
+      clearStaleFor(template.id);
+      setUploadedPreview(null);
+      setSelectedFile(null);
+      clearFeedback();
+    },
+    [clearStaleFor],
+  );
 
   const handleCancel = useCallback(() => {
+    if (editingKey) {
+      setDrafts((prev) => {
+        if (!(editingKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[editingKey];
+        return next;
+      });
+      clearStaleFor(editingKey);
+    }
     setEditingKey(null);
-    setFormValues(null);
     setUploadedPreview(null);
     setSelectedFile(null);
     setErrorMessage(null);
-    setStaleWrite(false);
-  }, []);
+  }, [editingKey, clearStaleFor]);
 
   const handleFieldChange = useCallback(
     <K extends keyof TemplateFormValues>(
       field: K,
       value: TemplateFormValues[K],
     ) => {
-      setFormValues((prev) => (prev ? { ...prev, [field]: value } : prev));
+      if (!editingKey) return;
+      setDrafts((prev) => {
+        const synced = applyTemplateReload(prev, templates);
+        const current = synced[editingKey];
+        if (!current) return synced;
+        return {
+          ...synced,
+          [editingKey]: {
+            ...current,
+            values: { ...current.values, [field]: value },
+          },
+        };
+      });
     },
-    [],
+    [editingKey, templates],
   );
 
   const handleResetDimensions = useCallback(() => {
-    if (!uploadedPreview) return;
-    setFormValues((prev) =>
-      prev ? applyUploadedTemplateImage(prev, uploadedPreview) : prev,
-    );
+    if (!uploadedPreview || !editingKey) return;
+    setDrafts((prev) => {
+      const synced = applyTemplateReload(prev, templates);
+      const current = synced[editingKey];
+      if (!current) return synced;
+      return {
+        ...synced,
+        [editingKey]: {
+          ...current,
+          values: applyUploadedTemplateImage(current.values, uploadedPreview),
+        },
+      };
+    });
     setErrorMessage(null);
-  }, [uploadedPreview]);
+  }, [uploadedPreview, editingKey, templates]);
 
   const handleSubmit = useCallback(async () => {
-    if (role !== "admin" || !editingKey || !formValues) return;
+    const activeDraft = editingKey ? drafts[editingKey] : undefined;
+    if (role !== "admin" || !activeDraft) return;
+    const formValues = activeDraft.values;
 
     const numeric = validateTemplateNumericFields(formValues, uploadedPreview);
     if (!numeric.ok) {
       setErrorMessage(numeric.message);
-      setStaleWrite(false);
+      clearStaleFor(activeDraft.key);
       return;
     }
 
     const { printArea, bleedPx, sortOrder, thicknessMm } = numeric.data;
-    const { x, y, width, height } = printArea;
     const material =
       formValues.material.trim() === "" ? null : formValues.material.trim();
     const sizeId = formValues.sizeId === "" ? null : formValues.sizeId;
+    const templateImageKey = formValues.templateImageKey.trim();
 
-    if (editingKey === "new") {
+    if (activeDraft.key === "new") {
       const parsed = adminTemplateCreateSchema(productId).safeParse({
         sizeId,
         variantLabel: formValues.variantLabel,
-        templateImageKey: formValues.templateImageKey.trim(),
+        templateImageKey,
         printArea,
         bleedPx,
         edgeMode: formValues.edgeMode,
@@ -393,58 +665,53 @@ export function AdminTemplatesEditor({
         setErrorMessage(
           "Please upload a template PNG and verify variant label, print area (within 2400 × 2400), bleed (0–300), and edge mode.",
         );
-        setStaleWrite(false);
+        clearStaleFor("new");
         return;
       }
 
       setSaving(true);
       clearFeedback();
+      clearStaleFor("new");
       const res = await createAdminTemplate(productId, parsed.data);
       setSaving(false);
 
       if (!res.ok) {
         if (res.aborted) return;
-        setErrorMessage(res.error.message);
-        setStaleWrite(res.error.code === "stale_write");
+        if (res.error.code === "stale_write") {
+          setStaleWriteErrors((prev) => ({
+            ...prev,
+            new: res.error.message,
+          }));
+        } else {
+          setErrorMessage(res.error.message);
+        }
         return;
       }
 
       onTemplateCreated(res.data);
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next.new;
+        return next;
+      });
+      clearStaleFor("new");
       setEditingKey(null);
-      setFormValues(null);
       setUploadedPreview(null);
       setSuccessMessage(`Created template "${res.data.variantLabel}".`);
       return;
     }
 
-    const existing = templates.find((item) => item.id === editingKey);
-    if (!existing) return;
-
-    const changes: Record<string, unknown> = {
-      expectedUpdatedAt: existing.updatedAt,
-    };
-    if (sizeId !== existing.sizeId) changes.sizeId = sizeId;
-    if (formValues.variantLabel !== existing.variantLabel) {
-      changes.variantLabel = formValues.variantLabel;
-    }
-    if (formValues.templateImageKey.trim() !== existing.templateImageKey) {
-      changes.templateImageKey = formValues.templateImageKey.trim();
-    }
-    if (
-      x !== existing.printArea.x ||
-      y !== existing.printArea.y ||
-      width !== existing.printArea.width ||
-      height !== existing.printArea.height
-    ) {
-      changes.printArea = printArea;
-    }
-    if (bleedPx !== existing.bleedPx) changes.bleedPx = bleedPx;
-    if (formValues.edgeMode !== existing.edgeMode) {
-      changes.edgeMode = formValues.edgeMode;
-    }
-    if (thicknessMm !== existing.thicknessMm) changes.thicknessMm = thicknessMm;
-    if (material !== existing.material) changes.material = material;
-    if (sortOrder !== existing.sortOrder) changes.sortOrder = sortOrder;
+    const changes = buildTemplatePatchChanges(activeDraft, {
+      sizeId,
+      variantLabel: formValues.variantLabel,
+      templateImageKey,
+      printArea,
+      bleedPx,
+      edgeMode: formValues.edgeMode,
+      thicknessMm,
+      material,
+      sortOrder,
+    });
 
     if (Object.keys(changes).length === 1) {
       setSuccessMessage("No changes to save.");
@@ -455,49 +722,67 @@ export function AdminTemplatesEditor({
     const parsed = adminTemplatePatchSchema(productId).safeParse(changes);
     if (!parsed.success) {
       setErrorMessage("Please review the template fields and try again.");
-      setStaleWrite(false);
+      clearStaleFor(activeDraft.key);
       return;
     }
 
     setSaving(true);
     clearFeedback();
-    const res = await updateAdminTemplate(productId, existing.id, parsed.data);
+    clearStaleFor(activeDraft.key);
+    const res = await updateAdminTemplate(
+      productId,
+      activeDraft.key,
+      parsed.data,
+    );
     setSaving(false);
 
     if (!res.ok) {
       if (res.aborted) return;
-      setErrorMessage(res.error.message);
-      setStaleWrite(res.error.code === "stale_write");
+      if (res.error.code === "stale_write") {
+        setStaleWriteErrors((prev) => ({
+          ...prev,
+          [activeDraft.key]: res.error.message,
+        }));
+      } else {
+        setErrorMessage(res.error.message);
+      }
       return;
     }
 
     onTemplateUpdated(res.data);
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[activeDraft.key];
+      return next;
+    });
+    clearStaleFor(activeDraft.key);
     setEditingKey(null);
-    setFormValues(null);
     setUploadedPreview(null);
     setSuccessMessage(`Saved template "${res.data.variantLabel}".`);
   }, [
     role,
     editingKey,
-    formValues,
+    drafts,
     uploadedPreview,
     productId,
-    templates,
     onTemplateCreated,
     onTemplateUpdated,
+    clearStaleFor,
   ]);
 
   const handleToggleArchive = useCallback(
     async (template: AdminTemplate) => {
       if (role !== "admin" || saving) return;
+      const draft = drafts[template.id];
       const parsed = adminTemplatePatchSchema(productId).safeParse({
         active: !template.active,
-        expectedUpdatedAt: template.updatedAt,
+        expectedUpdatedAt: draft?.baseUpdatedAt ?? template.updatedAt,
       });
       if (!parsed.success) return;
 
       setSaving(true);
       clearFeedback();
+      clearStaleFor(template.id);
       const res = await updateAdminTemplate(
         productId,
         template.id,
@@ -507,15 +792,28 @@ export function AdminTemplatesEditor({
 
       if (!res.ok) {
         if (res.aborted) return;
-        setErrorMessage(res.error.message);
-        setStaleWrite(res.error.code === "stale_write");
+        if (res.error.code === "stale_write" && editingKey === template.id) {
+          setStaleWriteErrors((prev) => ({
+            ...prev,
+            [template.id]: res.error.message,
+          }));
+        } else {
+          setErrorMessage(res.error.message);
+          setRowStaleWrite(res.error.code === "stale_write");
+        }
         return;
       }
 
       onTemplateUpdated(res.data);
+      setDrafts((prev) => {
+        if (!(template.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[template.id];
+        return next;
+      });
+      clearStaleFor(template.id);
       if (editingKey === template.id) {
         setEditingKey(null);
-        setFormValues(null);
         setUploadedPreview(null);
       }
       setSuccessMessage(
@@ -524,8 +822,30 @@ export function AdminTemplatesEditor({
           : `Archived template "${res.data.variantLabel}".`,
       );
     },
-    [role, saving, productId, onTemplateUpdated, editingKey],
+    [
+      role,
+      saving,
+      drafts,
+      productId,
+      onTemplateUpdated,
+      editingKey,
+      clearStaleFor,
+    ],
   );
+
+  const handleReloadTemplate = useCallback(() => {
+    if (editingKey) clearStaleFor(editingKey);
+    setErrorMessage(null);
+    setRowStaleWrite(false);
+    onReload();
+  }, [editingKey, clearStaleFor, onReload]);
+
+  const activeFormValues = editingKey
+    ? (drafts[editingKey]?.values ?? null)
+    : null;
+  const activeStaleMessage = editingKey
+    ? (staleWriteErrors[editingKey] ?? null)
+    : null;
 
   return (
     <AdminTemplatesEditorContent
@@ -534,13 +854,13 @@ export function AdminTemplatesEditor({
       sizes={sizes}
       templates={templates}
       editingKey={editingKey}
-      formValues={formValues}
+      formValues={activeFormValues}
       uploadedPreview={uploadedPreview}
       selectedFileName={selectedFile?.name ?? null}
       uploading={uploading}
       saving={saving}
-      errorMessage={errorMessage}
-      staleWrite={staleWrite}
+      errorMessage={activeStaleMessage ?? errorMessage}
+      staleWrite={activeStaleMessage !== null || rowStaleWrite}
       successMessage={successMessage}
       fileInputRef={fileInputRef}
       onSelectFile={handleSelectFile}
@@ -552,7 +872,7 @@ export function AdminTemplatesEditor({
       onResetDimensions={handleResetDimensions}
       onSubmit={handleSubmit}
       onToggleArchive={handleToggleArchive}
-      onReload={onReload}
+      onReload={handleReloadTemplate}
     />
   );
 }
