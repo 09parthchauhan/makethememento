@@ -14,15 +14,21 @@ export const ALLOWED_IMAGE_MIME_TYPES = [
 ] as const;
 
 const DOLLARS_PATTERN = /^\d+(?:\.\d{1,2})?$/;
+const MAX_DECIMAL_INPUT_LENGTH = 16;
 const MIN_PRICE_CENTS = 1;
 const MAX_PRICE_CENTS = 1_000_000;
+const MAX_DIMENSION_IN = 9999.99;
 
 /**
  * Exact decimal-string to integer-cents conversion (no floating point math).
- * Returns null for empty, zero, negative, >2 decimals, or > $10,000.00.
+ * Returns null for empty, zero, negative, >2 decimals, exponent, comma,
+ * partial decimals, overly long strings, or > $10,000.00.
  */
 export function parseDollarsToCents(input: string): number | null {
   const trimmed = input.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_DECIMAL_INPUT_LENGTH) {
+    return null;
+  }
   if (!DOLLARS_PATTERN.test(trimmed)) return null;
   const [dollarsPart = "0", centsPart = ""] = trimmed.split(".");
   const dollars = Number(dollarsPart);
@@ -33,6 +39,25 @@ export function parseDollarsToCents(input: string): number | null {
   const total = dollars * 100 + cents;
   if (total < MIN_PRICE_CENTS || total > MAX_PRICE_CENTS) return null;
   return total;
+}
+
+/**
+ * Parses a plain positive decimal (up to 2 decimal places) for dimensions.
+ * Rejects empty strings, exponent notation, partial decimals (.5, 5.), commas,
+ * overly long strings, zero, negatives, and values above max.
+ */
+export function parsePlainDecimal(
+  input: string,
+  max: number = MAX_DIMENSION_IN,
+): number | null {
+  const trimmed = input.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_DECIMAL_INPUT_LENGTH) {
+    return null;
+  }
+  if (!DOLLARS_PATTERN.test(trimmed)) return null;
+  const value = Number(trimmed);
+  if (!Number.isFinite(value) || value <= 0 || value > max) return null;
+  return value;
 }
 
 export function formatCentsForInput(cents: number): string {

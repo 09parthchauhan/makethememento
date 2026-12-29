@@ -7,6 +7,7 @@ import {
   MAX_IMAGE_FILE_BYTES,
   parseAttributesMap,
   parseDollarsToCents,
+  parsePlainDecimal,
   validateImageFileHint,
 } from "./admin-pricing";
 
@@ -21,7 +22,7 @@ describe("parseDollarsToCents", () => {
     expect(parseDollarsToCents("10000.00")).toBe(1_000_000);
   });
 
-  test("rejects zero, negatives, >2 decimals, non-numeric, and over-limit values", () => {
+  test("rejects zero, negatives, >2 decimals, exponent, partial, comma, and very long inputs", () => {
     for (const bad of [
       "",
       "   ",
@@ -29,11 +30,53 @@ describe("parseDollarsToCents", () => {
       "0.00",
       "-5",
       "12.345",
+      "1.005",
+      "1e3",
+      "1E2",
+      ".5",
+      "5.",
+      "1,000",
+      "12,50",
+      "9".repeat(100),
       "10000.01",
       "abc",
       "$12.00",
     ]) {
-      expect(parseDollarsToCents(bad)).toBeNull();
+      expect(parseDollarsToCents(bad), `expected null for "${bad}"`).toBeNull();
+    }
+  });
+});
+
+describe("parsePlainDecimal", () => {
+  test("accepts valid plain decimal dimension strings", () => {
+    expect(parsePlainDecimal("0.01")).toBe(0.01);
+    expect(parsePlainDecimal("12")).toBe(12);
+    expect(parsePlainDecimal("12.5")).toBe(12.5);
+    expect(parsePlainDecimal("16.25")).toBe(16.25);
+    expect(parsePlainDecimal("9999.99")).toBe(9999.99);
+    expect(parsePlainDecimal(" 8.50 ")).toBe(8.5);
+  });
+
+  test("rejects empty, zero, negatives, exponent, malformed, comma, and very long inputs", () => {
+    for (const bad of [
+      "",
+      "   ",
+      "0",
+      "0.00",
+      "-12",
+      "1e3",
+      "1E3",
+      ".5",
+      "5.",
+      "1.005",
+      "1,000",
+      "12,5",
+      "10000",
+      "9".repeat(100),
+      "abc",
+      "12in",
+    ]) {
+      expect(parsePlainDecimal(bad), `expected null for "${bad}"`).toBeNull();
     }
   });
 });
