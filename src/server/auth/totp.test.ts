@@ -12,6 +12,7 @@ import {
   generateTotpCode,
   generateTotpSecret,
   hashRecoveryCode,
+  isLegacyMfaEnvelope,
   isValidMfaEncryptionKey,
   MfaCryptoError,
   normalizeRecoveryCode,
@@ -173,6 +174,9 @@ describe("RFC 4226 / RFC 6238 TOTP vectors and verification", () => {
 });
 
 describe("AES-256-GCM encryption key and envelope", () => {
+  const ADMIN_A = "00000000-0000-4000-8000-0000000000a1";
+  const ADMIN_B = "00000000-0000-4000-8000-0000000000b2";
+
   test("validates canonical 32-byte base64 keys only", () => {
     expect(isValidMfaEncryptionKey(TEST_KEY)).toBe(true);
     expect(isValidMfaEncryptionKey("")).toBe(false);
@@ -183,28 +187,80 @@ describe("AES-256-GCM encryption key and envelope", () => {
     expect(isValidMfaEncryptionKey("not-base64!")).toBe(false);
   });
 
-  test("encrypts with random IVs and decrypts cleanly", () => {
+  test("encrypts as v2 with random IVs and AAD bound to adminUserId", () => {
     const secret = generateTotpSecret();
-    const first = encryptMfaSecret(secret, TEST_KEY);
-    const second = encryptMfaSecret(secret, TEST_KEY);
+    const first = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
+    const second = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
+    expect(first).toMatch(/^v2:/);
     expect(first).not.toBe(second);
     expect(first).not.toContain(secret);
-    expect(decryptMfaSecret(first, TEST_KEY)).toBe(secret);
-    expect(decryptMfaSecret(second, TEST_KEY)).toBe(secret);
+    expect(decryptMfaSecret(first, TEST_KEY, ADMIN_A)).toBe(secret);
+    expect(decryptMfaSecret(second, TEST_KEY, ADMIN_A.toUpperCase())).toBe(
+      secret,
+    );
+    // Cross-account ciphertext transplantation must fail authentication.
+    expect(() => decryptMfaSecret(first, TEST_KEY, ADMIN_B)).toThrow(
+      MfaCryptoError,
+    );
   });
 
-  test("fails closed on wrong key, tampered ciphertext, or malformed envelope", () => {
+  test("POST-004: rejects legacy v1 by default and allows only when explicitly enabled; v2 cannot downgrade", async () => {
+    const { createCipheriv, randomBytes } = await import("node:crypto");
     const secret = generateTotpSecret();
-    const encrypted = encryptMfaSecret(secret, TEST_KEY);
-    expect(() => decryptMfaSecret(encrypted, OTHER_KEY)).toThrow(
+    const iv = randomBytes(12);
+    const cipher = createCipheriv(
+      "aes-256-gcm",
+      Buffer.from(TEST_KEY, "base64"),
+      iv,
+    );
+    const ct = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const legacy = [
+      "v1",
+      iv.toString("base64"),
+      tag.toString("base64"),
+      ct.toString("base64"),
+    ].join(":");
+
+    expect(isLegacyMfaEnvelope(legacy)).toBe(true);
+    // Default is fail-closed.
+    expect(() => decryptMfaSecret(legacy, TEST_KEY, ADMIN_A)).toThrow(
+      MfaCryptoError,
+    );
+    // Explicit server-only migration flag enables decrypt with full GCM check.
+    expect(
+      decryptMfaSecret(legacy, TEST_KEY, ADMIN_A, { allowLegacyV1: true }),
+    ).toBe(secret);
+    // Wrong key or tampered tag still fails on v1.
+    expect(() =>
+      decryptMfaSecret(legacy, OTHER_KEY, ADMIN_A, { allowLegacyV1: true }),
+    ).toThrow(MfaCryptoError);
+
+    // v2 ciphertext cannot be downgraded to v1 even when allowLegacyV1 is true.
+    const v2 = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
+    expect(isLegacyMfaEnvelope(v2)).toBe(false);
+    const downgraded = `v1:${v2.slice(3)}`;
+    expect(() =>
+      decryptMfaSecret(downgraded, TEST_KEY, ADMIN_A, { allowLegacyV1: true }),
+    ).toThrow(MfaCryptoError);
+  });
+
+  test("fails closed on wrong key, tampered ciphertext, non-canonical base64, or unknown version", () => {
+    const secret = generateTotpSecret();
+    const encrypted = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
+    expect(() => decryptMfaSecret(encrypted, OTHER_KEY, ADMIN_A)).toThrow(
       MfaCryptoError,
     );
     const parts = encrypted.split(":");
     parts[3] = Buffer.from("tampered").toString("base64");
-    expect(() => decryptMfaSecret(parts.join(":"), TEST_KEY)).toThrow(
+    expect(() => decryptMfaSecret(parts.join(":"), TEST_KEY, ADMIN_A)).toThrow(
       MfaCryptoError,
     );
-    expect(() => decryptMfaSecret("v2:a:b:c", TEST_KEY)).toThrow(
+    expect(() =>
+      decryptMfaSecret("v3:AAAA:BBBB:CCCC", TEST_KEY, ADMIN_A),
+    ).toThrow(MfaCryptoError);
+    const padded = encrypted.replace(parts[1] ?? "", ` ${parts[1] ?? ""} `);
+    expect(() => decryptMfaSecret(padded, TEST_KEY, ADMIN_A)).toThrow(
       MfaCryptoError,
     );
   });

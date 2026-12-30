@@ -271,6 +271,25 @@ describe("server environment boundary", () => {
         ).toThrow("ADMIN_MFA_ENFORCED");
       },
     );
+
+    test.each([undefined, "", "true", "false"])(
+      "accepts TWO_FACTOR_ALLOW_LEGACY_V1=%j",
+      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
+        expect(
+          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 })
+            .TWO_FACTOR_ALLOW_LEGACY_V1,
+        ).toBe(TWO_FACTOR_ALLOW_LEGACY_V1);
+      },
+    );
+
+    test.each(["TRUE", "1", "yes", "on"])(
+      "rejects invalid TWO_FACTOR_ALLOW_LEGACY_V1=%j",
+      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 }),
+        ).toThrow("TWO_FACTOR_ALLOW_LEGACY_V1");
+      },
+    );
   });
 });
 

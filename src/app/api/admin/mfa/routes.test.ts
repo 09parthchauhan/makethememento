@@ -4,7 +4,7 @@ import type * as AdminMfaModule from "@/server/services/admin-mfa";
 
 const guards = vi.hoisted(() => ({
   requirePrivilegedIdentity: vi.fn(),
-  requireAdmin: vi.fn(),
+  requireVerifiedAdminIdentity: vi.fn(),
 }));
 const svc = vi.hoisted(() => ({
   startAdminMfaEnrollment: vi.fn(),
@@ -64,7 +64,7 @@ function postJson(body: unknown, origin = "https://store.invalid") {
 beforeEach(() => {
   vi.clearAllMocks();
   guards.requirePrivilegedIdentity.mockResolvedValue(identity);
-  guards.requireAdmin.mockResolvedValue(identity);
+  guards.requireVerifiedAdminIdentity.mockResolvedValue(identity);
 });
 
 describe("MFA API routes", () => {
@@ -110,14 +110,18 @@ describe("MFA API routes", () => {
     expect(unavailable.headers.get("cache-control")).toBe("no-store");
   });
 
-  test("reset requires verified admin (denies anon, staff, and unverified)", async () => {
-    guards.requireAdmin.mockRejectedValueOnce(new UnauthenticatedError());
+  test("reset uses single-lookup requireVerifiedAdminIdentity (denies anon, staff, and unverified)", async () => {
+    guards.requireVerifiedAdminIdentity.mockRejectedValueOnce(
+      new UnauthenticatedError(),
+    );
     expect((await resetPost(postJson({ code: "123456" }))).status).toBe(401);
 
-    guards.requireAdmin.mockRejectedValueOnce(new ForbiddenError());
+    guards.requireVerifiedAdminIdentity.mockRejectedValueOnce(
+      new ForbiddenError(),
+    );
     expect((await resetPost(postJson({ code: "123456" }))).status).toBe(403);
 
-    guards.requireAdmin.mockRejectedValueOnce(
+    guards.requireVerifiedAdminIdentity.mockRejectedValueOnce(
       new MfaRequiredError({ role: "admin", enrolled: true }),
     );
     const unverified = await resetPost(postJson({ code: "123456" }));

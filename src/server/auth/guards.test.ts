@@ -80,6 +80,8 @@ import {
   requireCustomer,
   requirePrivilegedIdentity,
   requireStaffOrAdmin,
+  requireVerifiedAdminIdentity,
+  resolveStaffOrAdminAccess,
 } from "./guards";
 import { generateToken } from "./tokens";
 
@@ -244,13 +246,34 @@ describe("guards MFA enforcement", () => {
     await expect(requireAdmin()).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  test("respects server-only Phase A rollout flag ADMIN_MFA_ENFORCED=false", async () => {
+  test("respects server-only Phase A rollout flag ADMIN_MFA_ENFORCED=false with single lookup", async () => {
     mockState.cookieMap.set(SESSION_COOKIE, generateToken());
     mockState.adminMfaEnforced = "false";
     mockState.sessionContext = makeContext({ twoFactorVerifiedAt: null });
-    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+    await expect(resolveStaffOrAdminAccess()).resolves.toMatchObject({
       role: "admin",
+      mfaEnrolled: true,
       twoFactorVerified: false,
+    });
+    // requireVerifiedAdminIdentity always enforces MFA even during Phase A.
+    await expect(requireVerifiedAdminIdentity()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
+  });
+
+  test("requireVerifiedAdminIdentity refuses staff and accepts verified admin", async () => {
+    mockState.cookieMap.set(SESSION_COOKIE, generateToken());
+    mockState.sessionContext = makeContext({ role: "staff" });
+    await expect(requireVerifiedAdminIdentity()).rejects.toBeInstanceOf(
+      ForbiddenError,
+    );
+
+    mockState.sessionContext = makeContext({ role: "admin" });
+    await expect(requireVerifiedAdminIdentity()).resolves.toMatchObject({
+      role: "admin",
+      mfaEnrolled: true,
+      twoFactorVerified: true,
+      email: "admin@example.test",
     });
   });
 

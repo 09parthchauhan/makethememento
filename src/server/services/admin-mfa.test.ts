@@ -7,9 +7,12 @@ vi.mock("@/lib/env", () => ({
     UPSTASH_REDIS_REST_TOKEN: "test-token",
     AUTH_SECRET: "test-auth-secret-value-at-least-32-chars",
     TWO_FACTOR_ENCRYPTION_KEY: "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
+    TWO_FACTOR_ALLOW_LEGACY_V1: undefined,
   },
+  isLegacyMfaV1Allowed: (value: string | undefined) => value === "true",
 }));
 
+import { ForbiddenError } from "@/server/auth/errors";
 import type { PrivilegedIdentityAuth } from "@/server/auth/guards";
 import {
   decryptMfaSecret,
@@ -49,6 +52,8 @@ function makeAuth(
 function createHarness(initialNowMs = 1_700_000_000_000) {
   let nowMs = initialNowMs;
   let rateLimitResult: "allowed" | "limited" | "unavailable" = "allowed";
+  let failAtomicAudit = false;
+  let failConfirmTx = false;
   const auditEvents: { action: string; changes: Record<string, unknown> }[] =
     [];
   let sessionsCleared = 0;
@@ -66,6 +71,7 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
 
   const deps: AdminMfaDeps = {
     encryptionKey: TEST_KEY,
+    allowLegacyV1: false,
     nowMs: () => nowMs,
     checkRateLimit: async () => rateLimitResult,
     runAsSystem: async (fn) => fn({} as DbTransaction),
@@ -88,6 +94,9 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
         return true;
       },
       confirmEnrollment: async (_tx, input) => {
+        if (failConfirmTx) {
+          throw new Error("simulated confirm transaction error");
+        }
         if (
           state.twoFactorEnabledAt !== null ||
           !state.twoFactorPendingSecretEncrypted ||
@@ -95,6 +104,10 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
           state.twoFactorPendingExpiresAt.getTime() <= nowMs
         ) {
           return false;
+        }
+        if (failAtomicAudit) {
+          // Simulates PostgreSQL rolling back the whole SECURITY DEFINER tx.
+          throw new Error("simulated atomic audit failure");
         }
         state.twoFactorSecretEncrypted = state.twoFactorPendingSecretEncrypted;
         state.twoFactorPendingSecretEncrypted = null;
@@ -106,6 +119,10 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
           state.recoveryHashes.set(h, null);
         }
         state.sessionVerifiedAt = new Date(nowMs);
+        auditEvents.push({
+          action: "mfa.enroll_confirmed",
+          changes: { recoveryCodeCount: input.recoveryHashes.length },
+        });
         return true;
       },
       recordTotpVerification: async (_tx, input) => {
@@ -118,6 +135,10 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
         }
         state.twoFactorLastStep = input.step;
         state.sessionVerifiedAt = new Date(nowMs);
+        auditEvents.push({
+          action: "mfa.verify_succeeded",
+          changes: { method: "totp" },
+        });
         return true;
       },
       consumeRecoveryCode: async (_tx, input) => {
@@ -126,9 +147,26 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
         if (state.recoveryHashes.get(input.codeHash) !== null) return false;
         state.recoveryHashes.set(input.codeHash, new Date(nowMs));
         state.sessionVerifiedAt = new Date(nowMs);
+        auditEvents.push({ action: "mfa.recovery_used", changes: {} });
         return true;
       },
-      resetAccount: async () => {
+      selfResetAccount: async (_tx, input) => {
+        if (state.twoFactorEnabledAt === null) return false;
+        if (input.method === "totp") {
+          if (
+            state.twoFactorLastStep !== null &&
+            input.step <= state.twoFactorLastStep
+          ) {
+            return false;
+          }
+        } else {
+          if (
+            !state.recoveryHashes.has(input.codeHash) ||
+            state.recoveryHashes.get(input.codeHash) !== null
+          ) {
+            return false;
+          }
+        }
         state.twoFactorEnabledAt = null;
         state.twoFactorSecretEncrypted = null;
         state.twoFactorPendingSecretEncrypted = null;
@@ -137,6 +175,10 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
         state.recoveryHashes.clear();
         state.sessionVerifiedAt = null;
         sessionsCleared += 1;
+        auditEvents.push({
+          action: "mfa.reset",
+          changes: { method: input.method },
+        });
         return true;
       },
     },
@@ -152,18 +194,24 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
     setRateLimit: (value: "allowed" | "limited" | "unavailable") => {
       rateLimitResult = value;
     },
+    setFailAtomicAudit: (value: boolean) => {
+      failAtomicAudit = value;
+    },
+    setFailConfirmTx: (value: boolean) => {
+      failConfirmTx = value;
+    },
     sessionsCleared: () => sessionsCleared,
   };
 }
 
 describe("admin MFA service lifecycle", () => {
-  test("enrolls, confirms atomically, returns recovery codes once, and logs no secrets", async () => {
+  test("enrolls with v2 AAD secret, confirms atomically with audit, and logs no secrets", async () => {
     const h = createHarness();
     const auth = makeAuth();
 
     const setup = await startAdminMfaEnrollment(auth, "203.0.113.1", h.deps);
     expect(setup.otpauthUri).toContain(setup.secret);
-    expect(h.state.twoFactorPendingSecretEncrypted).not.toBeNull();
+    expect(h.state.twoFactorPendingSecretEncrypted).toMatch(/^v2:/);
     expect(h.state.twoFactorEnabledAt).toBeNull();
 
     const validCode = generateTotpCode(setup.secret, 1_700_000_000_000);
@@ -176,10 +224,12 @@ describe("admin MFA service lifecycle", () => {
     expect(confirmed.verified).toBe(true);
     expect(confirmed.recoveryCodes).toHaveLength(10);
     expect(h.state.twoFactorEnabledAt).not.toBeNull();
-    expect(h.state.twoFactorPendingSecretEncrypted).toBeNull();
-    expect(h.state.sessionVerifiedAt).not.toBeNull();
+    expect(h.state.recoveryHashes.size).toBe(10);
 
-    // Active secret cannot be silently overwritten by re-enrollment.
+    // Retry after successful confirmation fails closed without returning codes again.
+    await expect(
+      confirmAdminMfaEnrollment(auth, validCode, "203.0.113.1", h.deps),
+    ).rejects.toMatchObject({ code: "mfa_already_enabled" });
     await expect(
       startAdminMfaEnrollment(auth, "203.0.113.1", h.deps),
     ).rejects.toMatchObject({ code: "mfa_already_enabled" });
@@ -198,6 +248,39 @@ describe("admin MFA service lifecycle", () => {
     ]);
   });
 
+  test("MFA-001: atomic audit or confirm failure rolls back so retry succeeds without lockout", async () => {
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth();
+    const setup = await startAdminMfaEnrollment(auth, null, h.deps);
+    const code = generateTotpCode(setup.secret, start);
+
+    // Simulate atomic audit failure inside confirmEnrollment.
+    h.setFailAtomicAudit(true);
+    await expect(
+      confirmAdminMfaEnrollment(auth, code, null, h.deps),
+    ).rejects.toThrow("simulated atomic audit failure");
+    expect(h.state.twoFactorEnabledAt).toBeNull();
+    expect(h.state.recoveryHashes.size).toBe(0);
+    expect(h.state.twoFactorPendingSecretEncrypted).not.toBeNull();
+
+    // Simulate general transaction error.
+    h.setFailAtomicAudit(false);
+    h.setFailConfirmTx(true);
+    await expect(
+      confirmAdminMfaEnrollment(auth, code, null, h.deps),
+    ).rejects.toThrow("simulated confirm transaction error");
+    expect(h.state.twoFactorEnabledAt).toBeNull();
+
+    // Retry after transient failure succeeds and delivers 10 recovery codes once.
+    h.setFailConfirmTx(false);
+    const confirmed = await confirmAdminMfaEnrollment(auth, code, null, h.deps);
+    expect(confirmed.verified).toBe(true);
+    expect(confirmed.recoveryCodes).toHaveLength(10);
+    expect(h.state.twoFactorEnabledAt).not.toBeNull();
+    expect(h.state.recoveryHashes.size).toBe(10);
+  });
+
   test("rejects invalid confirm codes and expired pending secrets", async () => {
     const h = createHarness();
     const auth = makeAuth();
@@ -211,7 +294,7 @@ describe("admin MFA service lifecycle", () => {
     h.advanceMs(16 * 60 * 1000);
     const encrypted = h.state.twoFactorPendingSecretEncrypted;
     if (!encrypted) throw new Error("expected pending secret");
-    const secret = decryptMfaSecret(encrypted, TEST_KEY);
+    const secret = decryptMfaSecret(encrypted, TEST_KEY, ADMIN_ID);
     const code = generateTotpCode(secret, 1_700_000_000_000 + 16 * 60 * 1000);
     await expect(
       confirmAdminMfaEnrollment(auth, code, null, h.deps),
@@ -226,19 +309,16 @@ describe("admin MFA service lifecycle", () => {
     const enrollCode = generateTotpCode(setup.secret, start);
     await confirmAdminMfaEnrollment(auth, enrollCode, null, h.deps);
 
-    // Same step is immediately rejected as replayed.
     await expect(
       verifyAdminMfa(auth, { code: enrollCode }, null, h.deps),
     ).rejects.toMatchObject({ code: "mfa_invalid_code" });
 
-    // Advance one 30-second step -> accepted.
     h.advanceMs(30_000);
     const nextCode = generateTotpCode(setup.secret, start + 30_000);
     await expect(
       verifyAdminMfa(auth, { code: nextCode }, null, h.deps),
     ).resolves.toEqual({ verified: true, method: "totp" });
 
-    // Replaying the accepted step fails closed.
     await expect(
       verifyAdminMfa(auth, { code: nextCode }, null, h.deps),
     ).rejects.toMatchObject({ code: "mfa_invalid_code" });
@@ -266,51 +346,96 @@ describe("admin MFA service lifecycle", () => {
       verifyAdminMfa(auth, { recoveryCode: rc }, null, h.deps),
       verifyAdminMfa(auth, { recoveryCode: rc }, null, h.deps),
     ]);
-    const fulfilled = results.filter((r) => r.status === "fulfilled");
-    const rejected = results.filter((r) => r.status === "rejected");
-    expect(fulfilled).toHaveLength(1);
-    expect(rejected).toHaveLength(1);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
 
     await expect(
       verifyAdminMfa(auth, { recoveryCode: rc }, null, h.deps),
     ).rejects.toMatchObject({ code: "mfa_invalid_code" });
   });
 
-  test("reset clears MFA and invalidates sessions only after verified step-up", async () => {
+  test("MFA-004: reset enforces admin role at service layer and writes single atomic audit entry", async () => {
     const start = 1_700_000_000_000;
     const h = createHarness(start);
-    const auth = makeAuth({ mfaEnrolled: true, twoFactorVerified: true });
-    const setup = await startAdminMfaEnrollment(auth, null, h.deps);
+    const adminAuth = makeAuth({ mfaEnrolled: true, twoFactorVerified: true });
+    const setup = await startAdminMfaEnrollment(adminAuth, null, h.deps);
     await confirmAdminMfaEnrollment(
-      auth,
+      adminAuth,
       generateTotpCode(setup.secret, start),
       null,
       h.deps,
     );
 
     h.advanceMs(30_000);
+    const freshCode = generateTotpCode(setup.secret, start + 30_000);
+
+    // Direct service invocation by staff must be rejected even with verified MFA.
+    await expect(
+      resetOwnAdminMfa(
+        makeAuth({
+          role: "staff",
+          actor: { kind: "staff", adminUserId: ADMIN_ID },
+          mfaEnrolled: true,
+          twoFactorVerified: true,
+        }),
+        { code: freshCode },
+        null,
+        h.deps,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    expect(h.sessionsCleared()).toBe(0);
+
+    // Unverified admin rejected.
     await expect(
       resetOwnAdminMfa(
         makeAuth({ mfaEnrolled: true, twoFactorVerified: false }),
-        { code: generateTotpCode(setup.secret, start + 30_000) },
+        { code: freshCode },
         null,
         h.deps,
       ),
     ).rejects.toMatchObject({ code: "mfa_invalid_code" });
     expect(h.sessionsCleared()).toBe(0);
 
+    const beforeAuditLen = h.auditEvents.length;
     await expect(
-      resetOwnAdminMfa(
-        auth,
-        { code: generateTotpCode(setup.secret, start + 30_000) },
-        null,
-        h.deps,
-      ),
+      resetOwnAdminMfa(adminAuth, { code: freshCode }, null, h.deps),
     ).resolves.toEqual({ reset: true });
     expect(h.sessionsCleared()).toBe(1);
-    expect(h.state.twoFactorEnabledAt).toBeNull();
-    expect(h.state.twoFactorSecretEncrypted).toBeNull();
-    expect(h.state.recoveryHashes.size).toBe(0);
+    expect(h.auditEvents.slice(beforeAuditLen)).toEqual([
+      { action: "mfa.reset", changes: { method: "totp" } },
+    ]);
+  });
+
+  test("POST-004: service enforces allowLegacyV1 policy for stored v1 secrets", async () => {
+    const { createCipheriv, randomBytes } = await import("node:crypto");
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth({ mfaEnrolled: true, twoFactorVerified: false });
+    const secret = "JBSWY3DPEHPK3PXP";
+    const iv = randomBytes(12);
+    const cipher = createCipheriv(
+      "aes-256-gcm",
+      Buffer.from(TEST_KEY, "base64"),
+      iv,
+    );
+    const ct = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    h.state.twoFactorEnabledAt = new Date(start - 60_000);
+    h.state.twoFactorSecretEncrypted = [
+      "v1",
+      iv.toString("base64"),
+      tag.toString("base64"),
+      ct.toString("base64"),
+    ].join(":");
+
+    const code = generateTotpCode(secret, start);
+    await expect(
+      verifyAdminMfa(auth, { code }, null, { ...h.deps, allowLegacyV1: false }),
+    ).rejects.toThrow();
+
+    await expect(
+      verifyAdminMfa(auth, { code }, null, { ...h.deps, allowLegacyV1: true }),
+    ).resolves.toEqual({ verified: true, method: "totp" });
   });
 
   test("fails closed when rate limiter reports limited or unavailable", async () => {

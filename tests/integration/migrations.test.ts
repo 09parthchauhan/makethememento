@@ -43,8 +43,8 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   accounts: READ_WRITE_DELETE,
   sessions: READ_WRITE_DELETE,
   verification_tokens: READ_WRITE_DELETE,
-  // SELECT and UPDATE are column-level: MFA secrets/state are never directly readable or writable.
-  admin_users: ["INSERT"],
+  // SELECT, INSERT and UPDATE are all column-level: MFA secrets/state are never directly accessible.
+  admin_users: [],
   // Zero direct privileges; all access goes through SECURITY DEFINER system functions.
   admin_two_factor_recovery_codes: [],
   addresses: READ_WRITE_DELETE,
@@ -299,6 +299,7 @@ describe("mm_app role", () => {
       "INSERT",
       ["created_at", "email", "id", "message", "name", "status", "updated_at"],
     ],
+    ["admin_users", "INSERT", ["customer_id", "disabled_at", "email", "role"]],
     [
       "admin_users",
       "SELECT",
