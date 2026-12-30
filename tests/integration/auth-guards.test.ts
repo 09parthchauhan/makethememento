@@ -6,9 +6,14 @@ import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   requireAdmin,
   requireCustomer,
+  requirePrivilegedIdentity,
   requireStaffOrAdmin,
 } from "@/server/auth/guards";
-import { ForbiddenError, UnauthenticatedError } from "@/server/auth/errors";
+import {
+  ForbiddenError,
+  MfaRequiredError,
+  UnauthenticatedError,
+} from "@/server/auth/errors";
 import { generateToken, hashToken } from "@/server/auth/tokens";
 import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
 import { withDbActor } from "@/server/db/client";
@@ -19,11 +24,17 @@ import { resetData } from "./fixtures";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({ env: { APP_URL: "https://store.invalid" } }));
+const mockEnv = vi.hoisted(() => ({
+  APP_URL: "https://store.invalid",
+  ADMIN_MFA_ENFORCED: undefined as string | undefined,
+}));
+vi.mock("@/lib/env", () => ({
+  env: mockEnv,
+  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
+}));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
-    get: (name: string) =>
-      jar.has(name) ? { name, value: jar.get(name) ?? "" } : undefined,
+    getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
   }),
 }));
 // The real withDbActor, but on the test database and as mm_app, so the
@@ -47,6 +58,7 @@ const { db, close } = connectAsOwner();
 afterAll(close);
 beforeEach(async () => {
   jar.clear();
+  mockEnv.ADMIN_MFA_ENFORCED = undefined;
   await resetData(db);
 });
 
@@ -89,10 +101,12 @@ async function grantRole(
     updatedAgo = "1 hour",
     disabled = false,
     customerId = null,
+    twoFactorEnabled = true,
   }: {
     updatedAgo?: string;
     disabled?: boolean;
     customerId?: string | null;
+    twoFactorEnabled?: boolean;
   } = {},
 ): Promise<string> {
   const [row] = await db
@@ -102,6 +116,9 @@ async function grantRole(
       role,
       customerId,
       disabledAt: disabled ? sql`now()` : null,
+      twoFactorEnabledAt: twoFactorEnabled
+        ? sql`now() - ${updatedAgo}::interval`
+        : null,
       createdAt: sql`now() - ${updatedAgo}::interval`,
       updatedAt: sql`now() - ${updatedAgo}::interval`,
     })
@@ -200,38 +217,55 @@ describe("requireCustomer", () => {
 });
 
 describe("requireStaffOrAdmin", () => {
-  test("returns the staff role, admin user id and staff actor", async () => {
+  test("returns the staff role, admin user id and staff actor when MFA verified", async () => {
     const customerId = await newCustomer("staff@example.test");
     const adminUserId = await grantRole("Staff@Example.test", "staff");
-    await signIn(customerId, { createdAgo: "10 minutes" });
+    await signIn(customerId, { createdAgo: "10 minutes", twoFactor: true });
     await expect(requireStaffOrAdmin()).resolves.toEqual({
       role: "staff",
       adminUserId,
       customerId,
       actor: { kind: "staff", adminUserId },
-      twoFactorVerified: false,
+      twoFactorVerified: true,
     });
   });
 
-  test("returns the admin role and admin actor", async () => {
+  test("returns the admin role and admin actor when MFA verified", async () => {
     const customerId = await newCustomer("admin@example.test");
     const adminUserId = await grantRole("admin@example.test", "admin", {
       customerId,
     });
-    await signIn(customerId);
+    await signIn(customerId, { twoFactor: true });
     await expect(requireStaffOrAdmin()).resolves.toMatchObject({
       role: "admin",
       adminUserId,
       actor: { kind: "admin", adminUserId },
+      twoFactorVerified: true,
     });
   });
 
-  test("reports two-factor verification without enforcing it", async () => {
+  test("refuses unverified and unenrolled staff/admin sessions when MFA enforced (default)", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    await grantRole("staff@example.test", "staff", { twoFactorEnabled: false });
+    await signIn(customerId, { twoFactor: false });
+    await expect(requireStaffOrAdmin()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
+    await expect(requirePrivilegedIdentity()).resolves.toMatchObject({
+      role: "staff",
+      mfaEnrolled: false,
+      twoFactorVerified: false,
+    });
+  });
+
+  test("allows unverified staff/admin only when server-only ADMIN_MFA_ENFORCED=false", async () => {
+    mockEnv.ADMIN_MFA_ENFORCED = "false";
     const customerId = await newCustomer("staff@example.test");
     await grantRole("staff@example.test", "staff");
-    await signIn(customerId, { twoFactor: true });
+    await signIn(customerId, { twoFactor: false });
     await expect(requireStaffOrAdmin()).resolves.toMatchObject({
-      twoFactorVerified: true,
+      role: "staff",
+      twoFactorVerified: false,
     });
   });
 
@@ -255,7 +289,7 @@ describe("requireStaffOrAdmin", () => {
     // The same person can still shop with that session.
     await expect(requireCustomer()).resolves.toMatchObject({ customerId });
 
-    await signIn(customerId);
+    await signIn(customerId, { twoFactor: true });
     await expect(requireStaffOrAdmin()).resolves.toMatchObject({
       role: "staff",
     });
@@ -296,21 +330,22 @@ describe("requireStaffOrAdmin", () => {
 });
 
 describe("requireAdmin", () => {
-  test("allows an admin", async () => {
+  test("allows an admin with verified MFA", async () => {
     const customerId = await newCustomer("admin@example.test");
     const adminUserId = await grantRole("admin@example.test", "admin");
-    await signIn(customerId);
+    await signIn(customerId, { twoFactor: true });
     await expect(requireAdmin()).resolves.toMatchObject({
       role: "admin",
       adminUserId,
       actor: { kind: "admin", adminUserId },
+      twoFactorVerified: true,
     });
   });
 
   test("refuses staff", async () => {
     const customerId = await newCustomer("staff@example.test");
     await grantRole("staff@example.test", "staff");
-    await signIn(customerId);
+    await signIn(customerId, { twoFactor: true });
     await expectForbidden(requireAdmin());
   });
 
