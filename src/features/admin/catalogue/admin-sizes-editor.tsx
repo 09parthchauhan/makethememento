@@ -643,14 +643,10 @@ export function AdminSizesEditor({
       }
 
       onSizeUpdated(res.data);
-      setDrafts((prev) => {
-        if (!(size.id in prev)) return prev;
-        const next = { ...prev };
-        delete next[size.id];
-        return next;
-      });
+      // Rebase the draft onto the server response so locally edited fields stay
+      // open and intact while server-controlled active/updatedAt advance.
+      setDrafts((prev) => applySizeReload(prev, [res.data]));
       clearStaleFor(size.id);
-      if (activeKey === size.id) setActiveKey(null);
       setSuccessMessage(
         res.data.active
           ? `Restored size "${res.data.label}".`

@@ -257,6 +257,105 @@ describe("AdminSizesEditor real handler flows", () => {
     expect(el.props.formValues?.label).toBe("16 x 20 in (unsaved)");
     expect(renderContent(el, AdminSizesEditorContent)).toContain("Inactive");
   });
+
+  test("successful Archive on the currently edited size keeps form open, preserves edited field, and advances updatedAt", async () => {
+    const harness = new HookHarness();
+    let sizes = [sizeA];
+
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: (updated) => {
+            sizes = sizes.map((s) => (s.id === updated.id ? updated : s));
+          },
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(sizeA);
+    el = render();
+    el.props.onFieldChange("label", "12 x 16 in (dirty A)");
+    el = render();
+
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: true,
+      data: { ...sizeA, active: false, updatedAt: TS_2 },
+    });
+    el.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+
+    el = render();
+    expect(el.props.editingKey).toBe(sizeA.id);
+    expect(el.props.formValues?.label).toBe("12 x 16 in (dirty A)");
+    expect(el.props.formValues?.active).toBe(false);
+
+    // Subsequent save must send the advanced server updatedAt (TS_2), not stale TS_1.
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...sizeA,
+        label: "12 x 16 in (dirty A)",
+        active: false,
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminSize).toHaveBeenLastCalledWith(
+      PRODUCT_A_ID,
+      sizeA.id,
+      {
+        expectedUpdatedAt: TS_2,
+        label: "12 x 16 in (dirty A)",
+      },
+    );
+  });
+
+  test("Archive 409 while the size's own edit form is open shows conflict banner and preserves edits", async () => {
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes: [sizeA],
+          onSizeCreated: () => undefined,
+          onSizeUpdated: () => undefined,
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(sizeA);
+    el = render();
+    el.props.onFieldChange("label", "12 x 16 in (unsaved conflict)");
+    el = render();
+
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+
+    el = render();
+    expect(el.props.editingKey).toBe(sizeA.id);
+    expect(el.props.formValues?.label).toBe("12 x 16 in (unsaved conflict)");
+    expect(el.props.staleWrite).toBe(true);
+    const html = renderContent(el, AdminSizesEditorContent);
+    expect(html).toContain(STALE_MSG);
+    expect(html).toContain("Reload latest");
+  });
 });
 
 function makeProduct(
@@ -355,6 +454,83 @@ describe("AdminProductDetailPage real handler flows", () => {
     expect(el.props.staleWrite).toBe(true);
     expect(el.props.errorMessage).toBe(STALE_MSG);
     expect(el.props.formValues?.name).toBe("Locally Edited Product");
+  });
+
+  test("size Reload latest does not rebase product draft or hide future product 409 conflicts", async () => {
+    const productA = makeProduct({
+      name: "Original Product",
+      description: "Old desc",
+      updatedAt: TS_1,
+    });
+    const serverUpdatedProduct = makeProduct({
+      name: "Original Product",
+      description: "Changed remotely on server",
+      sizes: [
+        { ...sizeA, label: "12 x 16 in (fresh size)", updatedAt: TS_2 },
+        sizeB,
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct
+      .mockResolvedValueOnce({ ok: true, data: productA })
+      .mockResolvedValueOnce({ ok: true, data: serverUpdatedProduct });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // User edits product name, does NOT reload the product form.
+    el.props.onFieldChange("name", "Local Name");
+    el = render();
+
+    // User clicks Reload latest inside AdminSizesEditor.
+    const contentTree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const sizesEl = findChildElement<Parameters<typeof AdminSizesEditor>[0]>(
+      contentTree,
+      AdminSizesEditor,
+    );
+    if (!sizesEl) throw new Error("AdminSizesEditor not rendered.");
+    sizesEl.props.onReload();
+    el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Product untouched description MUST NOT have been silently rebased, and next save MUST send TS_1.
+    expect(el.props.formValues?.description).toBe("Old desc");
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_1,
+      name: "Local Name",
+    });
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+    // Size list DID refresh cleanly.
+    expect(
+      el.props.state.kind === "loaded"
+        ? el.props.state.product.sizes[0]?.label
+        : null,
+    ).toBe("12 x 16 in (fresh size)");
   });
 
   test("switching productId resets draft, reloadCount, and banners so product A state never leaks into product B", async () => {

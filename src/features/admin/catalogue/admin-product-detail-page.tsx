@@ -230,9 +230,12 @@ export function AdminProductDetailPage({
   const [reloadState, setReloadState] = useState<{
     productId: string;
     count: number;
-  }>({ productId, count: 0 });
+    target: "all" | "sizes";
+  }>({ productId, count: 0, target: "all" });
   const reloadCount =
     reloadState.productId === productId ? reloadState.count : 0;
+  const reloadTarget =
+    reloadState.productId === productId ? reloadState.target : "all";
   const [result, setResult] = useState<{
     productId: string;
     state: Exclude<AdminProductDetailState, { kind: "loading" }>;
@@ -376,6 +379,37 @@ export function AdminProductDetailPage({
         setErrorMessage(catRes.error.message);
         return;
       }
+      if (reloadTarget === "sizes") {
+        // Refresh ONLY sizes so a size-level reload never silently rebases the
+        // product form's snapshot/updatedAt or hides a product 409 conflict.
+        setResult((current) => {
+          if (
+            !current ||
+            current.productId !== productId ||
+            current.state.kind !== "loaded"
+          ) {
+            return {
+              productId,
+              state: {
+                kind: "loaded",
+                product: prodRes.data,
+                categories: catRes.data,
+              },
+            };
+          }
+          return {
+            productId: current.productId,
+            state: {
+              ...current.state,
+              product: {
+                ...current.state.product,
+                sizes: prodRes.data.sizes,
+              },
+            },
+          };
+        });
+        return;
+      }
       setResult({
         productId,
         state: {
@@ -392,7 +426,7 @@ export function AdminProductDetailPage({
     });
 
     return () => controller.abort();
-  }, [productId, reloadCount, setDraft, setErrorMessage]);
+  }, [productId, reloadCount, reloadTarget, setDraft, setErrorMessage]);
 
   const handleRetry = useCallback(() => {
     setFeedback({
@@ -404,6 +438,7 @@ export function AdminProductDetailPage({
     setReloadState((prev) => ({
       productId,
       count: prev.productId === productId ? prev.count + 1 : 1,
+      target: "all",
     }));
   }, [productId]);
 
@@ -411,6 +446,7 @@ export function AdminProductDetailPage({
     setReloadState((prev) => ({
       productId,
       count: prev.productId === productId ? prev.count + 1 : 1,
+      target: "sizes",
     }));
   }, [productId]);
 
