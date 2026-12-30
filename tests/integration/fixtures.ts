@@ -29,6 +29,7 @@ export const ALL_TABLES = [
   "sessions",
   "verification_tokens",
   "admin_users",
+  "admin_two_factor_recovery_codes",
   "addresses",
   "products",
   "product_sizes",
