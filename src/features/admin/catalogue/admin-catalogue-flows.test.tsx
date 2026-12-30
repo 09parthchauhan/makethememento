@@ -7,10 +7,13 @@ import type {
   AdminCategory,
   AdminProductDetail,
   AdminSize,
+  AdminTemplate,
+  AdminTemplateImageUpload,
 } from "@/server/validators/catalog";
 
 import type { AdminApiResult } from "./admin-api-client";
 import type { AdminGalleryManagerContent } from "./admin-gallery-manager";
+import type { AdminTemplatesEditorContent } from "./admin-templates-editor";
 import {
   flushMicrotasks,
   getActiveHarness,
@@ -86,9 +89,22 @@ const apiMocks = vi.hoisted(() => ({
         file: File,
       ) => Promise<AdminApiResult<AdminProductDetail>>
     >(),
-  uploadTemplateImage: vi.fn(),
+  uploadTemplateImage:
+    vi.fn<
+      (
+        productId: string,
+        file: File,
+      ) => Promise<AdminApiResult<AdminTemplateImageUpload>>
+    >(),
   createAdminTemplate: vi.fn(),
-  updateAdminTemplate: vi.fn(),
+  updateAdminTemplate:
+    vi.fn<
+      (
+        productId: string,
+        templateId: string,
+        patch: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminTemplate>>
+    >(),
 }));
 
 vi.mock("./admin-api-client", () => apiMocks);
@@ -110,6 +126,7 @@ const { AdminProductDetailPage, AdminProductDetailContent } =
 const { AdminProductCreatePage, AdminProductCreateContent } =
   await import("./admin-product-create-page");
 const { AdminGalleryManager } = await import("./admin-gallery-manager");
+const { AdminTemplatesEditor } = await import("./admin-templates-editor");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
@@ -1172,5 +1189,156 @@ describe("PR #63 gallery concurrent non-gallery changes (real save path)", () =>
       imageKeys: [imgKey2],
       expectedUpdatedAt: TS_2,
     });
+  });
+});
+
+describe("PR #63 AdminTemplatesEditor draft isolation and preview retention", () => {
+  const templateA: AdminTemplate = {
+    id: "00000000-0000-4000-8000-000000000021",
+    sizeId: null,
+    variantLabel: "Template A",
+    templateImageKey: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000031.png`,
+    templateImageUrl: "https://storage.invalid/a.png",
+    printArea: { x: 0, y: 0, width: 1200, height: 800 },
+    bleedPx: 20,
+    edgeMode: "wrap",
+    thicknessMm: 38,
+    material: "canvas",
+    sortOrder: 0,
+    active: true,
+    createdAt: TS_1,
+    updatedAt: TS_1,
+  };
+  const templateB: AdminTemplate = {
+    ...templateA,
+    id: "00000000-0000-4000-8000-000000000022",
+    variantLabel: "Template B",
+    templateImageKey: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000032.png`,
+    sortOrder: 1,
+  };
+
+  test("switching drafts preserves uploaded preview and stored dimensions per draft", async () => {
+    const uploadedA: AdminTemplateImageUpload = {
+      key: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000099.png`,
+      url: "https://storage.invalid/uploaded-a.png",
+      width: 1800,
+      height: 1200,
+      downscaled: false,
+    };
+    apiMocks.uploadTemplateImage.mockResolvedValueOnce({
+      ok: true,
+      data: uploadedA,
+    });
+
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminTemplatesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          sizes: [sizeA],
+          templates: [templateA, templateB],
+          onTemplateCreated: () => undefined,
+          onTemplateUpdated: () => undefined,
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminTemplatesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(templateA);
+    el = render();
+    el.props.onSelectFile(
+      new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }),
+    );
+    el = render();
+    el.props.onUpload();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.uploadedPreview).toEqual(uploadedA);
+
+    // Switch to Template B -> preview for B is null, NOT A's.
+    el.props.onStartEdit(templateB);
+    el = render();
+    expect(el.props.uploadedPreview).toBeNull();
+
+    // Switch back to Template A -> A's uploaded preview and stored dimensions MUST still be there.
+    el.props.onStartEdit(templateA);
+    el = render();
+    expect(el.props.uploadedPreview).toEqual(uploadedA);
+    expect(el.props.formValues?.width).toBe("1800");
+    expect(el.props.formValues?.height).toBe("1200");
+  });
+
+  test("unrelated product reload does not silently rebase open template draft, while explicit template Reload latest does", async () => {
+    let templates = [templateA, templateB];
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminTemplatesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          sizes: [sizeA],
+          templates,
+          onTemplateCreated: () => undefined,
+          onTemplateUpdated: () => undefined,
+          onReload: () => {
+            templates = [
+              {
+                ...templateA,
+                bleedPx: 55,
+                material: "linen",
+                updatedAt: TS_2,
+              },
+              templateB,
+            ];
+          },
+        }),
+      ) as ReactElement<Parameters<typeof AdminTemplatesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(templateA);
+    el = render();
+    el.props.onFieldChange("variantLabel", "Template A (local)");
+    el = render();
+
+    // Simulate an unrelated parent/product reload supplying a newer server templateA.
+    templates = [
+      { ...templateA, bleedPx: 55, material: "linen", updatedAt: TS_2 },
+      templateB,
+    ];
+    el = render();
+
+    // Open draft MUST NOT be silently rebased yet!
+    expect(el.props.formValues?.bleedPx).toBe("20");
+    expect(el.props.formValues?.material).toBe("canvas");
+
+    // Next save must still send TS_1 so server can reject with 409 stale_write.
+    apiMocks.updateAdminTemplate.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminTemplate).toHaveBeenCalledWith(
+      PRODUCT_A_ID,
+      templateA.id,
+      {
+        expectedUpdatedAt: TS_1,
+        variantLabel: "Template A (local)",
+      },
+    );
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+
+    // Explicit Reload latest reconciles untouched fields while keeping dirty variantLabel.
+    el.props.onReload();
+    el = render();
+    expect(el.props.formValues?.variantLabel).toBe("Template A (local)");
+    expect(el.props.formValues?.bleedPx).toBe("55");
+    expect(el.props.formValues?.material).toBe("linen");
+    expect(el.props.staleWrite).toBe(false);
   });
 });

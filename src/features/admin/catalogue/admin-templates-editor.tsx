@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 
 import {
@@ -431,6 +431,42 @@ export function validateTemplateNumericFields(
   };
 }
 
+export type TemplatePreviewOverlay = {
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+  exceeds: boolean;
+};
+
+/** Computes CSS percentage coordinates for the print-area overlay preview. */
+export function computeTemplatePreviewOverlay(
+  uploadedPreview: AdminTemplateImageUpload | null,
+  formValues: TemplateFormValues | null,
+): TemplatePreviewOverlay | null {
+  if (!uploadedPreview || !formValues) return null;
+  const x = Number(formValues.x);
+  const y = Number(formValues.y);
+  const w = Number(formValues.width);
+  const h = Number(formValues.height);
+  if (
+    ![x, y, w, h].every(Number.isFinite) ||
+    x < 0 ||
+    y < 0 ||
+    w <= 0 ||
+    h <= 0
+  ) {
+    return null;
+  }
+  const leftPct = (x / uploadedPreview.width) * 100;
+  const topPct = (y / uploadedPreview.height) * 100;
+  const widthPct = (w / uploadedPreview.width) * 100;
+  const heightPct = (h / uploadedPreview.height) * 100;
+  const exceeds =
+    x + w > uploadedPreview.width || y + h > uploadedPreview.height;
+  return { leftPct, topPct, widthPct, heightPct, exceeds };
+}
+
 export function AdminTemplatesEditor({
   role,
   productId,
@@ -451,19 +487,17 @@ export function AdminTemplatesEditor({
   onReload: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [rawDrafts, setDrafts] = useState<Record<string, TemplateEditDraft>>(
-    {},
-  );
-  // Derive reconciled drafts during render so refreshed server templates
-  // update untouched fields and updatedAt immediately without effect churn.
-  const drafts = useMemo(
-    () => applyTemplateReload(rawDrafts, templates),
-    [rawDrafts, templates],
-  );
+  const [drafts, setDrafts] = useState<Record<string, TemplateEditDraft>>({});
+  const [prevTemplates, setPrevTemplates] = useState(templates);
+  const [reconcileKey, setReconcileKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [uploadedPreview, setUploadedPreview] =
-    useState<AdminTemplateImageUpload | null>(null);
+  const [uploadedPreviews, setUploadedPreviews] = useState<
+    Record<string, AdminTemplateImageUpload>
+  >({});
+  const uploadedPreview = editingKey
+    ? (uploadedPreviews[editingKey] ?? null)
+    : null;
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -473,6 +507,19 @@ export function AdminTemplatesEditor({
   const [rowStaleWrite, setRowStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  // Reconcile ONLY the template explicitly reloaded via "Reload latest" so
+  // unrelated product reloads never silently rebase open template drafts.
+  if (templates !== prevTemplates) {
+    setPrevTemplates(templates);
+    if (reconcileKey) {
+      const server = templates.find((item) => item.id === reconcileKey);
+      if (server) {
+        setDrafts((prev) => applyTemplateReload(prev, [server]));
+      }
+      setReconcileKey(null);
+    }
+  }
+
   const clearFeedback = () => {
     setErrorMessage(null);
     setRowStaleWrite(false);
@@ -481,6 +528,15 @@ export function AdminTemplatesEditor({
 
   const clearStaleFor = useCallback((key: string) => {
     setStaleWriteErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const clearPreviewFor = useCallback((key: string) => {
+    setUploadedPreviews((prev) => {
       if (!(key in prev)) return prev;
       const next = { ...prev };
       delete next[key];
@@ -526,15 +582,14 @@ export function AdminTemplatesEditor({
       return;
     }
 
-    setUploadedPreview(res.data);
+    setUploadedPreviews((prev) => ({ ...prev, [editingKey]: res.data }));
     setSelectedFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
     setDrafts((prev) => {
-      const synced = applyTemplateReload(prev, templates);
-      const current = synced[editingKey];
-      if (!current) return synced;
+      const current = prev[editingKey];
+      if (!current) return prev;
       return {
-        ...synced,
+        ...prev,
         [editingKey]: {
           ...current,
           values: applyUploadedTemplateImage(current.values, res.data),
@@ -546,13 +601,13 @@ export function AdminTemplatesEditor({
         ? "Template PNG uploaded and downscaled. Print area was reset to the stored dimensions."
         : "Template PNG uploaded. Print area was synchronized to the stored dimensions.",
     );
-  }, [role, uploading, saving, selectedFile, editingKey, productId, templates]);
+  }, [role, uploading, saving, selectedFile, editingKey, productId]);
 
   const handleStartCreate = useCallback(() => {
     setEditingKey("new");
     setDrafts((prev) => ({
       ...prev,
-      new: {
+      new: prev.new ?? {
         key: "new",
         baseUpdatedAt: null,
         baseSnapshot: null,
@@ -560,7 +615,6 @@ export function AdminTemplatesEditor({
       },
     }));
     clearStaleFor("new");
-    setUploadedPreview(null);
     setSelectedFile(null);
     clearFeedback();
   }, [clearStaleFor]);
@@ -573,7 +627,6 @@ export function AdminTemplatesEditor({
         [template.id]: prev[template.id] ?? templateToDraft(template),
       }));
       clearStaleFor(template.id);
-      setUploadedPreview(null);
       setSelectedFile(null);
       clearFeedback();
     },
@@ -588,13 +641,13 @@ export function AdminTemplatesEditor({
         delete next[editingKey];
         return next;
       });
+      clearPreviewFor(editingKey);
       clearStaleFor(editingKey);
     }
     setEditingKey(null);
-    setUploadedPreview(null);
     setSelectedFile(null);
     setErrorMessage(null);
-  }, [editingKey, clearStaleFor]);
+  }, [editingKey, clearPreviewFor, clearStaleFor]);
 
   const handleFieldChange = useCallback(
     <K extends keyof TemplateFormValues>(
@@ -603,11 +656,10 @@ export function AdminTemplatesEditor({
     ) => {
       if (!editingKey) return;
       setDrafts((prev) => {
-        const synced = applyTemplateReload(prev, templates);
-        const current = synced[editingKey];
-        if (!current) return synced;
+        const current = prev[editingKey];
+        if (!current) return prev;
         return {
-          ...synced,
+          ...prev,
           [editingKey]: {
             ...current,
             values: { ...current.values, [field]: value },
@@ -615,17 +667,16 @@ export function AdminTemplatesEditor({
         };
       });
     },
-    [editingKey, templates],
+    [editingKey],
   );
 
   const handleResetDimensions = useCallback(() => {
     if (!uploadedPreview || !editingKey) return;
     setDrafts((prev) => {
-      const synced = applyTemplateReload(prev, templates);
-      const current = synced[editingKey];
-      if (!current) return synced;
+      const current = prev[editingKey];
+      if (!current) return prev;
       return {
-        ...synced,
+        ...prev,
         [editingKey]: {
           ...current,
           values: applyUploadedTemplateImage(current.values, uploadedPreview),
@@ -633,7 +684,7 @@ export function AdminTemplatesEditor({
       };
     });
     setErrorMessage(null);
-  }, [uploadedPreview, editingKey, templates]);
+  }, [uploadedPreview, editingKey]);
 
   const handleSubmit = useCallback(async () => {
     const activeDraft = editingKey ? drafts[editingKey] : undefined;
@@ -698,9 +749,9 @@ export function AdminTemplatesEditor({
         delete next.new;
         return next;
       });
+      clearPreviewFor("new");
       clearStaleFor("new");
       setEditingKey(null);
-      setUploadedPreview(null);
       setSuccessMessage(`Created template "${res.data.variantLabel}".`);
       return;
     }
@@ -759,9 +810,9 @@ export function AdminTemplatesEditor({
       delete next[activeDraft.key];
       return next;
     });
+    clearPreviewFor(activeDraft.key);
     clearStaleFor(activeDraft.key);
     setEditingKey(null);
-    setUploadedPreview(null);
     setSuccessMessage(`Saved template "${res.data.variantLabel}".`);
   }, [
     role,
@@ -771,6 +822,7 @@ export function AdminTemplatesEditor({
     productId,
     onTemplateCreated,
     onTemplateUpdated,
+    clearPreviewFor,
     clearStaleFor,
   ]);
 
@@ -809,17 +861,8 @@ export function AdminTemplatesEditor({
       }
 
       onTemplateUpdated(res.data);
-      setDrafts((prev) => {
-        if (!(template.id in prev)) return prev;
-        const next = { ...prev };
-        delete next[template.id];
-        return next;
-      });
+      setDrafts((prev) => applyTemplateReload(prev, [res.data]));
       clearStaleFor(template.id);
-      if (editingKey === template.id) {
-        setEditingKey(null);
-        setUploadedPreview(null);
-      }
       setSuccessMessage(
         res.data.active
           ? `Restored template "${res.data.variantLabel}".`
@@ -838,11 +881,21 @@ export function AdminTemplatesEditor({
   );
 
   const handleReloadTemplate = useCallback(() => {
-    if (editingKey) clearStaleFor(editingKey);
+    if (editingKey) {
+      clearStaleFor(editingKey);
+      const server = templates.find((item) => item.id === editingKey);
+      const draft = drafts[editingKey];
+      if (server && draft && server.updatedAt !== draft.baseUpdatedAt) {
+        setDrafts((prev) => applyTemplateReload(prev, [server]));
+        setReconcileKey(null);
+      } else {
+        setReconcileKey(editingKey);
+      }
+    }
     setErrorMessage(null);
     setRowStaleWrite(false);
     onReload();
-  }, [editingKey, clearStaleFor, onReload]);
+  }, [editingKey, templates, drafts, clearStaleFor, onReload]);
 
   const activeFormValues = editingKey
     ? (drafts[editingKey]?.values ?? null)
@@ -935,29 +988,10 @@ export function AdminTemplatesEditorContent({
   onToggleArchive: (template: AdminTemplate) => void;
   onReload: () => void;
 }) {
-  const previewOverlay = (() => {
-    if (!uploadedPreview || !formValues) return null;
-    const x = Number(formValues.x);
-    const y = Number(formValues.y);
-    const w = Number(formValues.width);
-    const h = Number(formValues.height);
-    if (
-      ![x, y, w, h].every(Number.isFinite) ||
-      x < 0 ||
-      y < 0 ||
-      w <= 0 ||
-      h <= 0
-    ) {
-      return null;
-    }
-    const leftPct = (x / uploadedPreview.width) * 100;
-    const topPct = (y / uploadedPreview.height) * 100;
-    const widthPct = (w / uploadedPreview.width) * 100;
-    const heightPct = (h / uploadedPreview.height) * 100;
-    const exceeds =
-      x + w > uploadedPreview.width || y + h > uploadedPreview.height;
-    return { leftPct, topPct, widthPct, heightPct, exceeds };
-  })();
+  const previewOverlay = computeTemplatePreviewOverlay(
+    uploadedPreview,
+    formValues,
+  );
 
   return (
     <section

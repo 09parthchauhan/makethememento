@@ -8,6 +8,7 @@ import {
   applyTemplateReload,
   applyUploadedTemplateImage,
   buildTemplatePatchChanges,
+  computeTemplatePreviewOverlay,
   parseThicknessMm,
   templateToDraft,
   validateTemplateNumericFields,
@@ -541,5 +542,70 @@ describe("AdminTemplatesEditorContent", () => {
       printArea: { x: 0, y: 0, width: 1200, height: 800 },
     });
     expect(patch).not.toHaveProperty("material");
+  });
+
+  test("computes template preview overlay accurately at x=0, full-size edge, and overflow edge", () => {
+    const preview = {
+      key: TEMPLATE_KEY,
+      url: "https://storage.invalid/t.png",
+      width: 2000,
+      height: 1000,
+      downscaled: false,
+    };
+    const base = {
+      sizeId: "",
+      variantLabel: "Gallery wrap",
+      templateImageKey: TEMPLATE_KEY,
+      x: "0",
+      y: "100",
+      width: "1000",
+      height: "500",
+      bleedPx: "0",
+      edgeMode: "wrap" as const,
+      thicknessMm: "",
+      material: "",
+      sortOrder: "0",
+    };
+
+    // x = 0 edge.
+    expect(computeTemplatePreviewOverlay(preview, base)).toEqual({
+      leftPct: 0,
+      topPct: 10,
+      widthPct: 50,
+      heightPct: 50,
+      exceeds: false,
+    });
+
+    // Full-size edge.
+    expect(
+      computeTemplatePreviewOverlay(preview, {
+        ...base,
+        x: "0",
+        y: "0",
+        width: "2000",
+        height: "1000",
+      }),
+    ).toEqual({
+      leftPct: 0,
+      topPct: 0,
+      widthPct: 100,
+      heightPct: 100,
+      exceeds: false,
+    });
+
+    // Overflow edge (x + width > preview.width).
+    expect(
+      computeTemplatePreviewOverlay(preview, {
+        ...base,
+        x: "1500",
+        y: "0",
+        width: "600",
+        height: "1000",
+      }),
+    ).toMatchObject({
+      leftPct: 75,
+      widthPct: 30,
+      exceeds: true,
+    });
   });
 });
