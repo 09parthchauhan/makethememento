@@ -30,16 +30,21 @@ function isRouteRenderingEntry(filePath: string, source: string): boolean {
   return exportsDefaultFn && rendersJsx;
 }
 
-function hasAccessGuard(source: string): boolean {
+const PRE_MFA_PAGE = "src/app/admin/mfa/page.tsx";
+
+function hasAccessGuard(filePath: string, source: string): boolean {
   const stripped = stripComments(source);
   const importsGuard =
     /import\s*\{[^}]*\bresolveAdminAccess\b[^}]*\}\s*from\s*["']@\/features\/admin\/admin-access["']/.test(
       stripped,
     );
   const callsGuard = /\bawait\s+resolveAdminAccess\s*\(\s*\)/.test(stripped);
-  const checksAuthorized = /access\.kind\s*!==\s*["']authorized["']/.test(
-    stripped,
-  );
+  const checksAuthorized =
+    filePath === PRE_MFA_PAGE
+      ? /access\.kind\s*!==\s*["']authorized["']\s*&&\s*access\.kind\s*!==\s*["']mfa_required["']/.test(
+          stripped,
+        )
+      : /access\.kind\s*!==\s*["']authorized["']/.test(stripped);
   return importsGuard && callsGuard && checksAuthorized;
 }
 
@@ -50,7 +55,7 @@ function findUnguardedEntries(
     .filter(
       (entry) =>
         isRouteRenderingEntry(entry.path, entry.source) &&
-        !hasAccessGuard(entry.source),
+        !hasAccessGuard(entry.path, entry.source),
     )
     .map((entry) => entry.path);
 }
@@ -86,6 +91,7 @@ describe("admin route-guard inventory", () => {
       .filter((entry) => isRouteRenderingEntry(entry.path, entry.source))
       .map((entry) => entry.path);
     expect(discovered).toContain("src/app/admin/layout.tsx");
+    expect(discovered).toContain("src/app/admin/mfa/page.tsx");
     expect(discovered).toContain("src/app/admin/page.tsx");
     expect(discovered).toContain("src/app/admin/categories/page.tsx");
     expect(discovered).toContain("src/app/admin/products/page.tsx");

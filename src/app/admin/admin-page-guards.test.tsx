@@ -20,9 +20,14 @@ vi.mock("@/features/admin/catalogue/admin-api-client", () => ({
   updateAdminProduct: vi.fn(),
 }));
 
+const mockRedirect = vi.fn((target: string) => {
+  throw new Error(`NEXT_REDIRECT:${target}`);
+});
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin",
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  redirect: (target: string) => mockRedirect(target),
 }));
 
 import AdminCategoriesRoute from "./categories/page";
@@ -113,6 +118,7 @@ describe("Admin layout and page access guards", () => {
       kind: "authorized",
       role: "admin",
       twoFactorVerified: true,
+      mfaEnrolled: true,
     });
     const element = await AdminLayout({
       children: <div>PROTECTED_ADMIN_CHILD</div>,
@@ -120,4 +126,50 @@ describe("Admin layout and page access guards", () => {
     const markup = renderToStaticMarkup(element);
     expect(markup).toContain("PROTECTED_ADMIN_CHILD");
   });
+
+  test("AdminLayout hides admin navigation when MFA verification is required", async () => {
+    mockResolveAdminAccess.mockResolvedValue({
+      kind: "mfa_required",
+      role: "admin",
+      enrolled: true,
+    });
+    const element = await AdminLayout({
+      children: <div>MFA_ROUTE_CONTENT</div>,
+    });
+    const markup = renderToStaticMarkup(element);
+    expect(markup).toContain("MFA_ROUTE_CONTENT");
+    expect(markup).not.toContain('aria-label="Admin navigation"');
+  });
+
+  test.each([
+    { name: "AdminHomeRoute", render: () => AdminHomeRoute() },
+    { name: "AdminCategoriesRoute", render: () => AdminCategoriesRoute() },
+    { name: "AdminProductsRoute", render: () => AdminProductsRoute() },
+    {
+      name: "AdminProductCreateRoute",
+      render: () => AdminProductCreateRoute(),
+    },
+    {
+      name: "AdminProductDetailRoute",
+      render: () =>
+        AdminProductDetailRoute({
+          params: Promise.resolve({
+            id: "00000000-0000-4000-8000-000000000002",
+          }),
+        }),
+    },
+  ])(
+    "$name redirects unverified MFA sessions to /admin/mfa",
+    async ({ render }) => {
+      mockResolveAdminAccess.mockReset();
+      mockRedirect.mockClear();
+      mockResolveAdminAccess.mockResolvedValue({
+        kind: "mfa_required",
+        role: "admin",
+        enrolled: true,
+      });
+      await expect(render()).rejects.toThrow("NEXT_REDIRECT:/admin/mfa");
+      expect(mockRedirect).toHaveBeenCalledWith("/admin/mfa");
+    },
+  );
 });
