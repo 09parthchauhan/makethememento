@@ -223,6 +223,26 @@ export function buildProductPatchChanges(
   return changes;
 }
 
+export function hasNonGalleryProductChanges(
+  base: ProductDetailSnapshot,
+  latest: AdminProductDetail,
+): boolean {
+  return (
+    latest.category.id !== base.categoryId ||
+    latest.name !== base.name ||
+    latest.slug !== base.slug ||
+    latest.description !== base.description ||
+    latest.productType !== base.productType ||
+    latest.purchaseMode !== base.purchaseMode ||
+    latest.sortOrder !== base.sortOrder ||
+    latest.active !== base.active ||
+    latest.compareAtEnabled !== base.compareAtEnabled
+  );
+}
+
+const STALE_PRODUCT_NOTICE =
+  "This record was updated elsewhere. Reload the latest version and try again.";
+
 /**
  * Syncs authoritative gallery fields and updatedAt returned by a gallery
  * mutation without overwriting unrelated form fields being edited.
@@ -606,8 +626,9 @@ export function AdminProductDetailPage({
 
   const handleProductUpdated = useCallback(
     (updated: AdminProductDetail) => {
-      // Preserve unsaved form edits in draft.values; sync only authoritative
-      // gallery fields and updatedAt so the next PATCH uses the latest token.
+      const nonGalleryChanged = draft
+        ? hasNonGalleryProductChanges(draft.baseSnapshot, updated)
+        : false;
       setResult((current) => {
         if (
           !current ||
@@ -620,11 +641,23 @@ export function AdminProductDetailPage({
           productId: current.productId,
           state: {
             kind: "loaded",
-            product: mergeGalleryProductUpdate(current.state.product, updated),
+            // When non-gallery fields changed remotely, adopt the full latest
+            // product so slug confirmation sees fresh active/slug values.
+            product: nonGalleryChanged
+              ? updated
+              : mergeGalleryProductUpdate(current.state.product, updated),
             categories: current.state.categories,
           },
         };
       });
+      if (nonGalleryChanged) {
+        setDraft((prev) =>
+          prev ? applyProductReload(prev, updated) : productToDraft(updated),
+        );
+        setErrorMessage(STALE_PRODUCT_NOTICE);
+        setStaleWrite(true);
+        return;
+      }
       setDraft((prev) =>
         prev
           ? {
@@ -638,7 +671,7 @@ export function AdminProductDetailPage({
           : prev,
       );
     },
-    [productId, setDraft],
+    [productId, draft, setDraft, setErrorMessage, setStaleWrite],
   );
 
   const handleSizeCreated = useCallback(

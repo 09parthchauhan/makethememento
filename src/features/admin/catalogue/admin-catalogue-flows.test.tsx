@@ -78,6 +78,16 @@ const apiMocks = vi.hoisted(() => ({
         patch: Record<string, unknown>,
       ) => Promise<AdminApiResult<AdminSize>>
     >(),
+  uploadGalleryImage:
+    vi.fn<
+      (
+        productId: string,
+        file: File,
+      ) => Promise<AdminApiResult<AdminProductDetail>>
+    >(),
+  uploadTemplateImage: vi.fn(),
+  createAdminTemplate: vi.fn(),
+  updateAdminTemplate: vi.fn(),
 }));
 
 vi.mock("./admin-api-client", () => apiMocks);
@@ -98,6 +108,7 @@ const { AdminProductDetailPage, AdminProductDetailContent } =
   await import("./admin-product-detail-page");
 const { AdminProductCreatePage, AdminProductCreateContent } =
   await import("./admin-product-create-page");
+const { AdminGalleryManager } = await import("./admin-gallery-manager");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
@@ -877,5 +888,212 @@ describe("AdminProductCreatePage real handler flows", () => {
     expect(routerMock.push).not.toHaveBeenCalled();
     const html = renderContent(el, AdminProductCreateContent);
     expect(html).toContain(SLUG_TAKEN_MSG);
+  });
+});
+
+describe("PR #63 gallery concurrent non-gallery changes (real save path)", () => {
+  test("gallery upload detecting remote non-gallery edit shows stale notice, refreshes untouched fields, preserves dirty Name, and PATCH never overwrites Description", async () => {
+    const initial = makeProduct({
+      name: "Original Canvas",
+      description: "Tab A old description",
+      active: false,
+      updatedAt: TS_1,
+    });
+    const afterRemoteAndUpload = makeProduct({
+      name: "Original Canvas",
+      description: "Tab B remote description",
+      active: true,
+      slug: "remote-active-slug",
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Tab A edits Name only.
+    el.props.onFieldChange("name", "Tab A Edited Name");
+    el = render();
+
+    // Tab A receives gallery upload response that ALSO contains Tab B's Description + active + slug.
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(afterRemoteAndUpload);
+    el = render();
+
+    // Must show stale notice, preserve dirty Name, and refresh untouched Description/slug/active!
+    expect(el.props.staleWrite).toBe(true);
+    expect(el.props.errorMessage).toContain("updated elsewhere");
+    expect(el.props.formValues?.name).toBe("Tab A Edited Name");
+    expect(el.props.formValues?.description).toBe("Tab B remote description");
+    expect(el.props.formValues?.active).toBe(true);
+    expect(el.props.formValues?.slug).toBe("remote-active-slug");
+
+    // Subsequent save sends ONLY Name + refreshed updatedAt — NEVER overwrites Tab B's Description!
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...afterRemoteAndUpload,
+        name: "Tab A Edited Name",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_2,
+      name: "Tab A Edited Name",
+    });
+  });
+
+  test("gallery upload with unchanged non-gallery fields does not show stale notice and uses updated timestamp", async () => {
+    const initial = makeProduct({
+      name: "Original Canvas",
+      description: "Same description",
+      updatedAt: TS_1,
+    });
+    const uploadedOnly = makeProduct({
+      ...initial,
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+    el.props.onFieldChange("name", "Tab A Edited Name");
+    el = render();
+
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(uploadedOnly);
+    el = render();
+
+    expect(el.props.staleWrite).toBe(false);
+    expect(el.props.errorMessage).toBeNull();
+    expect(el.props.formValues?.name).toBe("Tab A Edited Name");
+
+    // If a concurrent edit happens AFTER the upload, save still gets 409 stale_write.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_2,
+      name: "Tab A Edited Name",
+    });
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+  });
+
+  test("slug confirmation uses fresh active/slug values brought back by gallery upload", async () => {
+    const initial = makeProduct({
+      active: false,
+      slug: "old-slug",
+      updatedAt: TS_1,
+    });
+    const remotelyActivated = makeProduct({
+      ...initial,
+      active: true,
+      slug: "old-slug",
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+    el.props.onFieldChange("slug", "changed-slug");
+    el = render();
+
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(remotelyActivated);
+    el = render();
+
+    // Product is now active remotely -> submitting changed slug MUST trigger confirmation!
+    el.props.onSubmit();
+    el = render();
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+    expect(el.props.confirmSlugChange).toBe(true);
   });
 });
