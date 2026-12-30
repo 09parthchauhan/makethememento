@@ -23,7 +23,11 @@ import {
   updateAdminTemplate,
   uploadTemplateImage,
 } from "./admin-api-client";
-import { MAX_TEMPLATE_CANVAS_PX, validateImageFileHint } from "./admin-pricing";
+import {
+  mapImageUploadError,
+  MAX_TEMPLATE_CANVAS_PX,
+  validateImageFileHint,
+} from "./admin-pricing";
 
 export type TemplateFormValues = {
   sizeId: string;
@@ -518,7 +522,7 @@ export function AdminTemplatesEditor({
 
     if (!res.ok) {
       if (res.aborted) return;
-      setErrorMessage(res.error.message);
+      setErrorMessage(mapImageUploadError(res.error));
       return;
     }
 

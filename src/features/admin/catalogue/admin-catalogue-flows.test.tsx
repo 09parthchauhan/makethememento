@@ -10,6 +10,7 @@ import type {
 } from "@/server/validators/catalog";
 
 import type { AdminApiResult } from "./admin-api-client";
+import type { AdminGalleryManagerContent } from "./admin-gallery-manager";
 import {
   flushMicrotasks,
   getActiveHarness,
@@ -1095,5 +1096,81 @@ describe("PR #63 gallery concurrent non-gallery changes (real save path)", () =>
     el = render();
     expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
     expect(el.props.confirmSlugChange).toBe(true);
+  });
+
+  test("upload failure never shows success, and reorder/remove send expectedUpdatedAt", async () => {
+    const imgKey1 = `products/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000011.webp`;
+    const imgKey2 = `products/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000012.webp`;
+    const productWithImages = makeProduct({
+      imageKeys: [imgKey1, imgKey2],
+      images: [
+        { key: imgKey1, url: "https://storage.invalid/1.webp" },
+        { key: imgKey2, url: "https://storage.invalid/2.webp" },
+      ],
+      updatedAt: TS_2,
+    });
+    const onProductUpdated = vi.fn();
+
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminGalleryManager({
+          role: "admin",
+          product: productWithImages,
+          disabled: false,
+          onProductUpdated,
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminGalleryManagerContent>[0]>;
+
+    let el = render();
+    const file = new File([new Uint8Array([1, 2, 3])], "too-big.png", {
+      type: "image/png",
+    });
+    el.props.onSelectFile(file);
+    await flushMicrotasks();
+    el = render();
+
+    // Upload returns 413 -> mapped message, NEVER shows success.
+    apiMocks.uploadGalleryImage.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: {
+        code: "payload_too_large",
+        status: 413,
+        message: "The request body is too large.",
+      },
+    });
+    el.props.onUpload();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.successMessage).toBeNull();
+    expect(el.props.errorMessage).toBe("File is too large (max 8 MB)");
+    expect(onProductUpdated).not.toHaveBeenCalled();
+
+    // Reorder sends expectedUpdatedAt and swapped imageKeys.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: productWithImages,
+    });
+    el.props.onMove(0, 1);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      imageKeys: [imgKey2, imgKey1],
+      expectedUpdatedAt: TS_2,
+    });
+
+    // Remove sends expectedUpdatedAt and filtered imageKeys.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: productWithImages,
+    });
+    el = render();
+    el.props.onRemove(imgKey1);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenLastCalledWith(PRODUCT_A_ID, {
+      imageKeys: [imgKey2],
+      expectedUpdatedAt: TS_2,
+    });
   });
 });

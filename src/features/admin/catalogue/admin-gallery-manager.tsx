@@ -15,8 +15,11 @@ import {
 } from "../admin-feedback";
 import { updateAdminProduct, uploadGalleryImage } from "./admin-api-client";
 import {
+  mapImageUploadError,
   MAX_GALLERY_IMAGES,
+  readImageDimensions,
   reorderItems,
+  validateGalleryImageDimensions,
   validateImageFileHint,
 } from "./admin-pricing";
 
@@ -38,6 +41,7 @@ export function AdminGalleryManager({
   onReload: () => void;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const selectSeqRef = useRef(0);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [mutating, setMutating] = useState(false);
@@ -48,6 +52,8 @@ export function AdminGalleryManager({
   const busy = uploading || mutating || disabled;
 
   const handleSelectFile = useCallback((file: File | null) => {
+    const seq = selectSeqRef.current + 1;
+    selectSeqRef.current = seq;
     setErrorMessage(null);
     setStaleWrite(false);
     setSuccessMessage(null);
@@ -63,6 +69,15 @@ export function AdminGalleryManager({
       return;
     }
     setSelectedFile(file);
+    void readImageDimensions(file).then((dims) => {
+      if (selectSeqRef.current !== seq || !dims) return;
+      const dimError = validateGalleryImageDimensions(dims.width, dims.height);
+      if (dimError) {
+        setSelectedFile(null);
+        setErrorMessage(dimError);
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      }
+    });
   }, []);
 
   const handleUpload = useCallback(async () => {
@@ -91,7 +106,7 @@ export function AdminGalleryManager({
 
     if (!res.ok) {
       if (res.aborted) return;
-      setErrorMessage(res.error.message);
+      setErrorMessage(mapImageUploadError(res.error));
       setStaleWrite(res.error.code === "stale_write");
       return;
     }

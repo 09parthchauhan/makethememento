@@ -4,10 +4,13 @@ import {
   attributesEqual,
   computePreviewDiscount,
   formatCentsForInput,
+  mapImageUploadError,
   MAX_IMAGE_FILE_BYTES,
+  MIN_GALLERY_SHORT_SIDE_PX,
   parseAttributesMap,
   parseDollarsToCents,
   parsePlainDecimal,
+  validateGalleryImageDimensions,
   validateImageFileHint,
 } from "./admin-pricing";
 
@@ -175,5 +178,88 @@ describe("validateImageFileHint", () => {
     expect(
       validateImageFileHint({ size: 1024, type: "image/svg+xml" }),
     ).not.toBeNull();
+  });
+});
+
+describe("validateGalleryImageDimensions", () => {
+  test("accepts images with shorter side >= 1200 px", () => {
+    expect(MIN_GALLERY_SHORT_SIDE_PX).toBe(1200);
+    expect(validateGalleryImageDimensions(1200, 1200)).toBeNull();
+    expect(validateGalleryImageDimensions(1200, 1800)).toBeNull();
+    expect(validateGalleryImageDimensions(2000, 1200)).toBeNull();
+  });
+
+  test("rejects images whose shorter side is below 1200 px or invalid", () => {
+    expect(validateGalleryImageDimensions(1199, 2000)).toBe(
+      "The shorter side must be at least 1200 px.",
+    );
+    expect(validateGalleryImageDimensions(2000, 1000)).toBe(
+      "The shorter side must be at least 1200 px.",
+    );
+    expect(validateGalleryImageDimensions(0, 1500)).not.toBeNull();
+    expect(validateGalleryImageDimensions(-100, 1500)).not.toBeNull();
+    expect(validateGalleryImageDimensions(Number.NaN, 1500)).not.toBeNull();
+  });
+});
+
+describe("mapImageUploadError", () => {
+  test("maps 413, 415, 400 too-small, 429, 503, and unknown errors safely", () => {
+    expect(
+      mapImageUploadError({
+        code: "payload_too_large",
+        status: 413,
+        message: "The request body is too large.",
+      }),
+    ).toBe("File is too large (max 8 MB)");
+
+    expect(
+      mapImageUploadError({
+        code: "unsupported_media_type",
+        status: 415,
+        message: "This content type is not supported.",
+      }),
+    ).toBe("Only PNG, JPEG or WebP images are accepted");
+
+    // 400 preserves safe server message when provided.
+    expect(
+      mapImageUploadError({
+        code: "invalid_input",
+        status: 400,
+        message: "Image width must be at least 1200 px.",
+      }),
+    ).toBe("Image width must be at least 1200 px.");
+
+    // 400 falls back to clear shorter-side guidance when only generic message exists.
+    expect(
+      mapImageUploadError({
+        code: "invalid_input",
+        status: 400,
+        message: "Please review the entered fields and try again.",
+      }),
+    ).toBe("The shorter side must be at least 1200 px");
+
+    expect(
+      mapImageUploadError({
+        code: "rate_limited",
+        status: 429,
+        message: "Too many requests. Please wait a moment and try again.",
+      }),
+    ).toBe("Too many requests. Please wait a moment and try again.");
+
+    expect(
+      mapImageUploadError({
+        code: "service_unavailable",
+        status: 503,
+        message: "This service is temporarily unavailable.",
+      }),
+    ).toBe("This service is temporarily unavailable.");
+
+    expect(
+      mapImageUploadError({
+        code: "internal_error",
+        status: 500,
+        message: "Something went wrong. Please try again.",
+      }),
+    ).toBe("Something went wrong. Please try again.");
   });
 });
