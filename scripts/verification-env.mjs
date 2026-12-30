@@ -25,6 +25,8 @@ export const verificationEnv = Object.freeze({
   AUTH_GOOGLE_ID: "verification-only-google-id",
   AUTH_GOOGLE_SECRET: "verification-only-google-secret",
   EMAIL_FROM: "Verification <no-reply@email.invalid>",
+  // Deterministic non-secret 32-byte base64 key (0x5a repeated) for offline verification only.
+  TWO_FACTOR_ENCRYPTION_KEY: "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
 });
 
 if (
