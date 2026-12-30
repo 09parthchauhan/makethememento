@@ -14,6 +14,7 @@ import {
   type AdminCategory,
   type AdminProductDetail,
   type AdminSize,
+  type AdminTemplate,
   type PurchaseMode,
 } from "@/server/validators/catalog";
 
@@ -30,7 +31,9 @@ import {
   updateAdminProduct,
 } from "./admin-api-client";
 import { buildActivationChecklist, normalizeDescription } from "./admin-format";
+import { AdminGalleryManager } from "./admin-gallery-manager";
 import { AdminSizesEditor } from "./admin-sizes-editor";
+import { AdminTemplatesEditor } from "./admin-templates-editor";
 
 export type ProductDetailFormValues = {
   categoryId: string;
@@ -220,6 +223,42 @@ export function buildProductPatchChanges(
   return changes;
 }
 
+export function hasNonGalleryProductChanges(
+  base: ProductDetailSnapshot,
+  latest: AdminProductDetail,
+): boolean {
+  return (
+    latest.category.id !== base.categoryId ||
+    latest.name !== base.name ||
+    latest.slug !== base.slug ||
+    latest.description !== base.description ||
+    latest.productType !== base.productType ||
+    latest.purchaseMode !== base.purchaseMode ||
+    latest.sortOrder !== base.sortOrder ||
+    latest.active !== base.active ||
+    latest.compareAtEnabled !== base.compareAtEnabled
+  );
+}
+
+const STALE_PRODUCT_NOTICE =
+  "This record was updated elsewhere. Reload the latest version and try again.";
+
+/**
+ * Syncs authoritative gallery fields and updatedAt returned by a gallery
+ * mutation without overwriting unrelated form fields being edited.
+ */
+export function mergeGalleryProductUpdate(
+  current: AdminProductDetail,
+  updated: AdminProductDetail,
+): AdminProductDetail {
+  return {
+    ...current,
+    imageKeys: updated.imageKeys,
+    images: updated.images,
+    updatedAt: updated.updatedAt,
+  };
+}
+
 export function AdminProductDetailPage({
   role,
   productId,
@@ -253,6 +292,7 @@ export function AdminProductDetailPage({
   const confirmSlugChange =
     confirmSlugState.productId === productId && confirmSlugState.open;
   const [saving, setSaving] = useState(false);
+  const [galleryBusy, setGalleryBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     productId: string;
     errorMessage: string | null;
@@ -466,6 +506,7 @@ export function AdminProductDetailPage({
   const executeSave = useCallback(async () => {
     if (
       !canMutateProduct(role) ||
+      galleryBusy ||
       saving ||
       !result ||
       result.productId !== productId ||
@@ -537,6 +578,7 @@ export function AdminProductDetailPage({
     setSuccessMessage(`Saved "${res.data.name}".`);
   }, [
     role,
+    galleryBusy,
     saving,
     result,
     productId,
@@ -551,6 +593,7 @@ export function AdminProductDetailPage({
   const handleSubmit = useCallback(() => {
     if (
       !canMutateProduct(role) ||
+      galleryBusy ||
       !result ||
       result.productId !== productId ||
       result.state.kind !== "loaded" ||
@@ -568,6 +611,7 @@ export function AdminProductDetailPage({
     void executeSave();
   }, [
     role,
+    galleryBusy,
     result,
     productId,
     draft,
@@ -579,6 +623,56 @@ export function AdminProductDetailPage({
   const handleCancelSlugChange = useCallback(() => {
     setConfirmSlugChange(false);
   }, [setConfirmSlugChange]);
+
+  const handleProductUpdated = useCallback(
+    (updated: AdminProductDetail) => {
+      const nonGalleryChanged = draft
+        ? hasNonGalleryProductChanges(draft.baseSnapshot, updated)
+        : false;
+      setResult((current) => {
+        if (
+          !current ||
+          current.productId !== productId ||
+          current.state.kind !== "loaded"
+        ) {
+          return current;
+        }
+        return {
+          productId: current.productId,
+          state: {
+            kind: "loaded",
+            // When non-gallery fields changed remotely, adopt the full latest
+            // product so slug confirmation sees fresh active/slug values.
+            product: nonGalleryChanged
+              ? updated
+              : mergeGalleryProductUpdate(current.state.product, updated),
+            categories: current.state.categories,
+          },
+        };
+      });
+      if (nonGalleryChanged) {
+        setDraft((prev) =>
+          prev ? applyProductReload(prev, updated) : productToDraft(updated),
+        );
+        setErrorMessage(STALE_PRODUCT_NOTICE);
+        setStaleWrite(true);
+        return;
+      }
+      setDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              baseUpdatedAt: updated.updatedAt,
+              baseSnapshot: {
+                ...prev.baseSnapshot,
+                updatedAt: updated.updatedAt,
+              },
+            }
+          : prev,
+      );
+    },
+    [productId, draft, setDraft, setErrorMessage, setStaleWrite],
+  );
 
   const handleSizeCreated = useCallback(
     (size: AdminSize) => {
@@ -634,6 +728,60 @@ export function AdminProductDetailPage({
     [productId],
   );
 
+  const handleTemplateCreated = useCallback(
+    (template: AdminTemplate) => {
+      setResult((current) => {
+        if (
+          !current ||
+          current.productId !== productId ||
+          current.state.kind !== "loaded"
+        ) {
+          return current;
+        }
+        return {
+          productId: current.productId,
+          state: {
+            ...current.state,
+            product: {
+              ...current.state.product,
+              templates: [...current.state.product.templates, template].sort(
+                (a, b) => a.sortOrder - b.sortOrder,
+              ),
+            },
+          },
+        };
+      });
+    },
+    [productId],
+  );
+
+  const handleTemplateUpdated = useCallback(
+    (template: AdminTemplate) => {
+      setResult((current) => {
+        if (
+          !current ||
+          current.productId !== productId ||
+          current.state.kind !== "loaded"
+        ) {
+          return current;
+        }
+        return {
+          productId: current.productId,
+          state: {
+            ...current.state,
+            product: {
+              ...current.state.product,
+              templates: current.state.product.templates
+                .map((item) => (item.id === template.id ? template : item))
+                .sort((a, b) => a.sortOrder - b.sortOrder),
+            },
+          },
+        };
+      });
+    },
+    [productId],
+  );
+
   const viewState: AdminProductDetailState =
     result && result.productId === productId
       ? result.state
@@ -646,6 +794,7 @@ export function AdminProductDetailPage({
       formValues={draft?.values ?? null}
       confirmSlugChange={confirmSlugChange}
       saving={saving}
+      galleryBusy={galleryBusy}
       errorMessage={errorMessage}
       staleWrite={staleWrite}
       successMessage={successMessage}
@@ -655,8 +804,12 @@ export function AdminProductDetailPage({
       onSubmit={handleSubmit}
       onConfirmSlugChange={executeSave}
       onCancelSlugChange={handleCancelSlugChange}
+      onProductUpdated={handleProductUpdated}
+      onGalleryBusyChange={setGalleryBusy}
       onSizeCreated={handleSizeCreated}
       onSizeUpdated={handleSizeUpdated}
+      onTemplateCreated={handleTemplateCreated}
+      onTemplateUpdated={handleTemplateUpdated}
     />
   );
 }
@@ -667,6 +820,7 @@ export function AdminProductDetailContent({
   formValues,
   confirmSlugChange = false,
   saving,
+  galleryBusy = false,
   errorMessage,
   staleWrite,
   successMessage,
@@ -676,14 +830,19 @@ export function AdminProductDetailContent({
   onSubmit,
   onConfirmSlugChange,
   onCancelSlugChange,
+  onProductUpdated,
+  onGalleryBusyChange,
   onSizeCreated,
   onSizeUpdated,
+  onTemplateCreated,
+  onTemplateUpdated,
 }: {
   role: "admin" | "staff";
   state: AdminProductDetailState;
   formValues: ProductDetailFormValues | null;
   confirmSlugChange?: boolean;
   saving: boolean;
+  galleryBusy?: boolean;
   errorMessage: string | null;
   staleWrite: boolean;
   successMessage: string | null;
@@ -696,8 +855,12 @@ export function AdminProductDetailContent({
   onSubmit: () => void;
   onConfirmSlugChange?: () => void;
   onCancelSlugChange?: () => void;
+  onProductUpdated?: (product: AdminProductDetail) => void;
+  onGalleryBusyChange?: (busy: boolean) => void;
   onSizeCreated?: (size: AdminSize) => void;
   onSizeUpdated?: (size: AdminSize) => void;
+  onTemplateCreated?: (template: AdminTemplate) => void;
+  onTemplateUpdated?: (template: AdminTemplate) => void;
 }) {
   if (state.kind === "loading") {
     return <AdminLoadingState label="Loading product…" />;
@@ -996,14 +1159,18 @@ export function AdminProductDetailContent({
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="submit"
-                  disabled={saving}
+                  disabled={saving || galleryBusy}
                   className="min-h-11 rounded-soft bg-brand-chocolate px-6 text-sm font-semibold text-brand-white hover:bg-[#74421f] disabled:cursor-not-allowed disabled:opacity-70"
                 >
-                  {saving ? "Saving…" : "Save changes"}
+                  {saving
+                    ? "Saving…"
+                    : galleryBusy
+                      ? "Gallery update in progress…"
+                      : "Save changes"}
                 </button>
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || galleryBusy}
                   onClick={onRetry}
                   className="min-h-11 rounded-soft border border-brand-camel/70 px-5 text-sm font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
                 >
@@ -1094,6 +1261,15 @@ export function AdminProductDetailContent({
         </aside>
       </div>
 
+      <AdminGalleryManager
+        role={role}
+        product={product}
+        disabled={saving}
+        onProductUpdated={onProductUpdated ?? (() => undefined)}
+        onBusyChange={onGalleryBusyChange}
+        onReload={onRetry}
+      />
+
       <AdminSizesEditor
         role={role}
         productId={product.id}
@@ -1103,6 +1279,17 @@ export function AdminProductDetailContent({
         onSizeCreated={onSizeCreated ?? (() => undefined)}
         onSizeUpdated={onSizeUpdated ?? (() => undefined)}
         onReload={onReloadSizes ?? onRetry}
+      />
+
+      <AdminTemplatesEditor
+        role={role}
+        productId={product.id}
+        purchaseMode={product.purchaseMode}
+        sizes={product.sizes}
+        templates={product.templates}
+        onTemplateCreated={onTemplateCreated ?? (() => undefined)}
+        onTemplateUpdated={onTemplateUpdated ?? (() => undefined)}
+        onReload={onRetry}
       />
     </div>
   );

@@ -7,9 +7,13 @@ import type {
   AdminCategory,
   AdminProductDetail,
   AdminSize,
+  AdminTemplate,
+  AdminTemplateImageUpload,
 } from "@/server/validators/catalog";
 
 import type { AdminApiResult } from "./admin-api-client";
+import type { AdminGalleryManagerContent } from "./admin-gallery-manager";
+import type { AdminTemplatesEditorContent } from "./admin-templates-editor";
 import {
   flushMicrotasks,
   getActiveHarness,
@@ -78,6 +82,29 @@ const apiMocks = vi.hoisted(() => ({
         patch: Record<string, unknown>,
       ) => Promise<AdminApiResult<AdminSize>>
     >(),
+  uploadGalleryImage:
+    vi.fn<
+      (
+        productId: string,
+        file: File,
+      ) => Promise<AdminApiResult<AdminProductDetail>>
+    >(),
+  uploadTemplateImage:
+    vi.fn<
+      (
+        productId: string,
+        file: File,
+      ) => Promise<AdminApiResult<AdminTemplateImageUpload>>
+    >(),
+  createAdminTemplate: vi.fn(),
+  updateAdminTemplate:
+    vi.fn<
+      (
+        productId: string,
+        templateId: string,
+        patch: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminTemplate>>
+    >(),
 }));
 
 vi.mock("./admin-api-client", () => apiMocks);
@@ -98,6 +125,8 @@ const { AdminProductDetailPage, AdminProductDetailContent } =
   await import("./admin-product-detail-page");
 const { AdminProductCreatePage, AdminProductCreateContent } =
   await import("./admin-product-create-page");
+const { AdminGalleryManager } = await import("./admin-gallery-manager");
+const { AdminTemplatesEditor } = await import("./admin-templates-editor");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
@@ -877,5 +906,439 @@ describe("AdminProductCreatePage real handler flows", () => {
     expect(routerMock.push).not.toHaveBeenCalled();
     const html = renderContent(el, AdminProductCreateContent);
     expect(html).toContain(SLUG_TAKEN_MSG);
+  });
+});
+
+describe("PR #63 gallery concurrent non-gallery changes (real save path)", () => {
+  test("gallery upload detecting remote non-gallery edit shows stale notice, refreshes untouched fields, preserves dirty Name, and PATCH never overwrites Description", async () => {
+    const initial = makeProduct({
+      name: "Original Canvas",
+      description: "Tab A old description",
+      active: false,
+      updatedAt: TS_1,
+    });
+    const afterRemoteAndUpload = makeProduct({
+      name: "Original Canvas",
+      description: "Tab B remote description",
+      active: true,
+      slug: "remote-active-slug",
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Tab A edits Name only.
+    el.props.onFieldChange("name", "Tab A Edited Name");
+    el = render();
+
+    // Tab A receives gallery upload response that ALSO contains Tab B's Description + active + slug.
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(afterRemoteAndUpload);
+    el = render();
+
+    // Must show stale notice, preserve dirty Name, and refresh untouched Description/slug/active!
+    expect(el.props.staleWrite).toBe(true);
+    expect(el.props.errorMessage).toContain("updated elsewhere");
+    expect(el.props.formValues?.name).toBe("Tab A Edited Name");
+    expect(el.props.formValues?.description).toBe("Tab B remote description");
+    expect(el.props.formValues?.active).toBe(true);
+    expect(el.props.formValues?.slug).toBe("remote-active-slug");
+
+    // Subsequent save sends ONLY Name + refreshed updatedAt — NEVER overwrites Tab B's Description!
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...afterRemoteAndUpload,
+        name: "Tab A Edited Name",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_2,
+      name: "Tab A Edited Name",
+    });
+  });
+
+  test("gallery upload with unchanged non-gallery fields does not show stale notice and uses updated timestamp", async () => {
+    const initial = makeProduct({
+      name: "Original Canvas",
+      description: "Same description",
+      updatedAt: TS_1,
+    });
+    const uploadedOnly = makeProduct({
+      ...initial,
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+    el.props.onFieldChange("name", "Tab A Edited Name");
+    el = render();
+
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(uploadedOnly);
+    el = render();
+
+    expect(el.props.staleWrite).toBe(false);
+    expect(el.props.errorMessage).toBeNull();
+    expect(el.props.formValues?.name).toBe("Tab A Edited Name");
+
+    // If a concurrent edit happens AFTER the upload, save still gets 409 stale_write.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_2,
+      name: "Tab A Edited Name",
+    });
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+  });
+
+  test("slug confirmation uses fresh active/slug values brought back by gallery upload", async () => {
+    const initial = makeProduct({
+      active: false,
+      slug: "old-slug",
+      updatedAt: TS_1,
+    });
+    const remotelyActivated = makeProduct({
+      ...initial,
+      active: true,
+      slug: "old-slug",
+      imageKeys: [`products/${PRODUCT_A_ID}/uploaded.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/uploaded.webp`,
+          url: "https://storage.invalid/uploaded.webp",
+        },
+      ],
+      updatedAt: TS_2,
+    });
+    apiMocks.getAdminProduct.mockResolvedValue({ ok: true, data: initial });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+    el.props.onFieldChange("slug", "changed-slug");
+    el = render();
+
+    const tree = withActiveHarness(null, () =>
+      AdminProductDetailContent(el.props),
+    );
+    const galleryEl = findChildElement<
+      Parameters<typeof AdminGalleryManager>[0]
+    >(tree, AdminGalleryManager);
+    if (!galleryEl) throw new Error("AdminGalleryManager not rendered.");
+    galleryEl.props.onProductUpdated(remotelyActivated);
+    el = render();
+
+    // Product is now active remotely -> submitting changed slug MUST trigger confirmation!
+    el.props.onSubmit();
+    el = render();
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+    expect(el.props.confirmSlugChange).toBe(true);
+  });
+
+  test("upload failure never shows success, and reorder/remove send expectedUpdatedAt", async () => {
+    const imgKey1 = `products/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000011.webp`;
+    const imgKey2 = `products/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000012.webp`;
+    const productWithImages = makeProduct({
+      imageKeys: [imgKey1, imgKey2],
+      images: [
+        { key: imgKey1, url: "https://storage.invalid/1.webp" },
+        { key: imgKey2, url: "https://storage.invalid/2.webp" },
+      ],
+      updatedAt: TS_2,
+    });
+    const onProductUpdated = vi.fn();
+
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminGalleryManager({
+          role: "admin",
+          product: productWithImages,
+          disabled: false,
+          onProductUpdated,
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminGalleryManagerContent>[0]>;
+
+    let el = render();
+    const file = new File([new Uint8Array([1, 2, 3])], "too-big.png", {
+      type: "image/png",
+    });
+    el.props.onSelectFile(file);
+    await flushMicrotasks();
+    el = render();
+
+    // Upload returns 413 -> mapped message, NEVER shows success.
+    apiMocks.uploadGalleryImage.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: {
+        code: "payload_too_large",
+        status: 413,
+        message: "The request body is too large.",
+      },
+    });
+    el.props.onUpload();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.successMessage).toBeNull();
+    expect(el.props.errorMessage).toBe("File is too large (max 8 MB)");
+    expect(onProductUpdated).not.toHaveBeenCalled();
+
+    // Reorder sends expectedUpdatedAt and swapped imageKeys.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: productWithImages,
+    });
+    el.props.onMove(0, 1);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      imageKeys: [imgKey2, imgKey1],
+      expectedUpdatedAt: TS_2,
+    });
+
+    // Remove sends expectedUpdatedAt and filtered imageKeys.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: productWithImages,
+    });
+    el = render();
+    el.props.onRemove(imgKey1);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenLastCalledWith(PRODUCT_A_ID, {
+      imageKeys: [imgKey2],
+      expectedUpdatedAt: TS_2,
+    });
+  });
+});
+
+describe("PR #63 AdminTemplatesEditor draft isolation and preview retention", () => {
+  const templateA: AdminTemplate = {
+    id: "00000000-0000-4000-8000-000000000021",
+    sizeId: null,
+    variantLabel: "Template A",
+    templateImageKey: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000031.png`,
+    templateImageUrl: "https://storage.invalid/a.png",
+    printArea: { x: 0, y: 0, width: 1200, height: 800 },
+    bleedPx: 20,
+    edgeMode: "wrap",
+    thicknessMm: 38,
+    material: "canvas",
+    sortOrder: 0,
+    active: true,
+    createdAt: TS_1,
+    updatedAt: TS_1,
+  };
+  const templateB: AdminTemplate = {
+    ...templateA,
+    id: "00000000-0000-4000-8000-000000000022",
+    variantLabel: "Template B",
+    templateImageKey: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000032.png`,
+    sortOrder: 1,
+  };
+
+  test("switching drafts preserves uploaded preview and stored dimensions per draft", async () => {
+    const uploadedA: AdminTemplateImageUpload = {
+      key: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000099.png`,
+      url: "https://storage.invalid/uploaded-a.png",
+      width: 1800,
+      height: 1200,
+      downscaled: false,
+    };
+    apiMocks.uploadTemplateImage.mockResolvedValueOnce({
+      ok: true,
+      data: uploadedA,
+    });
+
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminTemplatesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          sizes: [sizeA],
+          templates: [templateA, templateB],
+          onTemplateCreated: () => undefined,
+          onTemplateUpdated: () => undefined,
+          onReload: () => undefined,
+        }),
+      ) as ReactElement<Parameters<typeof AdminTemplatesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(templateA);
+    el = render();
+    el.props.onSelectFile(
+      new File([new Uint8Array([1, 2, 3])], "a.png", { type: "image/png" }),
+    );
+    el = render();
+    el.props.onUpload();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.uploadedPreview).toEqual(uploadedA);
+
+    // Switch to Template B -> preview for B is null, NOT A's.
+    el.props.onStartEdit(templateB);
+    el = render();
+    expect(el.props.uploadedPreview).toBeNull();
+
+    // Switch back to Template A -> A's uploaded preview and stored dimensions MUST still be there.
+    el.props.onStartEdit(templateA);
+    el = render();
+    expect(el.props.uploadedPreview).toEqual(uploadedA);
+    expect(el.props.formValues?.width).toBe("1800");
+    expect(el.props.formValues?.height).toBe("1200");
+  });
+
+  test("unrelated product reload does not silently rebase open template draft, while explicit template Reload latest does", async () => {
+    let templates = [templateA, templateB];
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminTemplatesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          sizes: [sizeA],
+          templates,
+          onTemplateCreated: () => undefined,
+          onTemplateUpdated: () => undefined,
+          onReload: () => {
+            templates = [
+              {
+                ...templateA,
+                bleedPx: 55,
+                material: "linen",
+                updatedAt: TS_2,
+              },
+              templateB,
+            ];
+          },
+        }),
+      ) as ReactElement<Parameters<typeof AdminTemplatesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(templateA);
+    el = render();
+    el.props.onFieldChange("variantLabel", "Template A (local)");
+    el = render();
+
+    // Simulate an unrelated parent/product reload supplying a newer server templateA.
+    templates = [
+      { ...templateA, bleedPx: 55, material: "linen", updatedAt: TS_2 },
+      templateB,
+    ];
+    el = render();
+
+    // Open draft MUST NOT be silently rebased yet!
+    expect(el.props.formValues?.bleedPx).toBe("20");
+    expect(el.props.formValues?.material).toBe("canvas");
+
+    // Next save must still send TS_1 so server can reject with 409 stale_write.
+    apiMocks.updateAdminTemplate.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminTemplate).toHaveBeenCalledWith(
+      PRODUCT_A_ID,
+      templateA.id,
+      {
+        expectedUpdatedAt: TS_1,
+        variantLabel: "Template A (local)",
+      },
+    );
+    el = render();
+    expect(el.props.staleWrite).toBe(true);
+
+    // Explicit Reload latest reconciles untouched fields while keeping dirty variantLabel.
+    el.props.onReload();
+    el = render();
+    expect(el.props.formValues?.variantLabel).toBe("Template A (local)");
+    expect(el.props.formValues?.bleedPx).toBe("55");
+    expect(el.props.formValues?.material).toBe("linen");
+    expect(el.props.staleWrite).toBe(false);
   });
 });

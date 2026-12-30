@@ -5,6 +5,7 @@ import {
 
 export const MAX_GALLERY_IMAGES = 10;
 export const MAX_IMAGE_FILE_BYTES = 8 * 1024 * 1024;
+export const MIN_GALLERY_SHORT_SIDE_PX = 1200;
 export const MAX_TEMPLATE_CANVAS_PX = 2400;
 
 export const ALLOWED_IMAGE_MIME_TYPES = [
@@ -163,6 +164,69 @@ export function validateImageFileHint(file: {
     return "Only JPEG, PNG, and WebP images are supported.";
   }
   return null;
+}
+
+/** Validates decoded pixel dimensions against the 1200 px shorter-side rule. */
+export function validateGalleryImageDimensions(
+  width: number,
+  height: number,
+): string | null {
+  if (
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return "Could not read valid image dimensions.";
+  }
+  if (Math.min(width, height) < MIN_GALLERY_SHORT_SIDE_PX) {
+    return `The shorter side must be at least ${MIN_GALLERY_SHORT_SIDE_PX} px.`;
+  }
+  return null;
+}
+
+/**
+ * Reads image dimensions client-side via createImageBitmap when available.
+ * Returns null when unavailable or unreadable so server validation remains authoritative.
+ */
+export async function readImageDimensions(
+  file: Blob,
+): Promise<{ width: number; height: number } | null> {
+  if (typeof createImageBitmap !== "function") return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    return { width: bitmap.width, height: bitmap.height };
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
+const GENERIC_INVALID_INPUT_MESSAGE =
+  "Please review the entered fields and try again.";
+
+/** Maps image upload HTTP errors to clear, safe admin-facing guidance. */
+export function mapImageUploadError(error: {
+  code: string;
+  status: number;
+  message: string;
+}): string {
+  if (error.status === 413 || error.code === "payload_too_large") {
+    return "File is too large (max 8 MB)";
+  }
+  if (error.status === 415 || error.code === "unsupported_media_type") {
+    return "Only PNG, JPEG or WebP images are accepted";
+  }
+  if (error.status === 400 || error.code === "invalid_input") {
+    const trimmed = error.message.trim();
+    if (trimmed.length > 0 && trimmed !== GENERIC_INVALID_INPUT_MESSAGE) {
+      return trimmed;
+    }
+    return "The shorter side must be at least 1200 px";
+  }
+  return error.message;
 }
 
 export function reorderItems<T>(
