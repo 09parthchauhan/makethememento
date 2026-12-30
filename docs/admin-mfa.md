@@ -11,9 +11,21 @@ Customer authentication and storefront routes are unchanged.
 
 - **`TWO_FACTOR_ENCRYPTION_KEY`** (required, server-only): Canonical base64 for
   32 random bytes (`openssl rand -base64 32`). Encrypts TOTP secrets with
-  AES-256-GCM (`v1:<iv>:<tag>:<ciphertext>`) and HMAC-hashes single-use
-  recovery codes. Kept separate from `AUTH_SECRET` so rotating `AUTH_SECRET`
-  does not invalidate enrolled authenticators.
+  AES-256-GCM (`v2:<iv>:<tag>:<ciphertext>`, AAD bound to `mm:mfa-totp:v2:<adminUserId>`)
+  and HMAC-hashes single-use recovery codes. Kept separate from `AUTH_SECRET` so
+  rotating `AUTH_SECRET` does not invalidate enrolled authenticators.
+- **`TWO_FACTOR_ALLOW_LEGACY_V1`** (optional, server-only): Defaults to **`false`**
+  (strict `v2` AAD-bound only). Accepts only `""`, `"true"`, or `"false"`; any
+  other value fails startup. Enable `true` ONLY during a controlled migration
+  window if pre-existing `v1` (non-AAD) rows exist:
+  1. Confirm whether any `admin_users.two_factor_secret_encrypted` row starts
+     with `v1:` (owner SQL: `select id from admin_users where two_factor_secret_encrypted like 'v1:%'`).
+  2. If none exist (expected for fresh deployments), keep `TWO_FACTOR_ALLOW_LEGACY_V1` unset.
+  3. If `v1` rows exist, set `TWO_FACTOR_ALLOW_LEGACY_V1=true`, have each affected
+     admin self-reset & re-enroll (writes `v2` automatically) or re-encrypt with
+     the same key using an owner-run script, confirm `0` `v1:` rows remain, and
+     immediately unset `TWO_FACTOR_ALLOW_LEGACY_V1`. `v2` ciphertexts can never be
+     downgraded to `v1`.
 - **`ADMIN_MFA_ENFORCED`** (optional, server-only): Defaults to enforced
   (`true`) when unset or empty. Accepts only `""`, `"true"`, or `"false"`;
   any other value fails startup. Only explicit `"false"` disables enforcement
@@ -27,26 +39,51 @@ Customer authentication and storefront routes are unchanged.
   constraints.
 - Adds `admin_two_factor_recovery_codes` with `FORCE ROW LEVEL SECURITY` and
   zero direct `mm_app` privileges.
-- Tightens `mm_app` `UPDATE` on `admin_users` to non-MFA columns only
-  (`email`, `role`, `customer_id`, `disabled_at`, `updated_at`).
+- Tightens both `INSERT` and `UPDATE` on `admin_users` to non-MFA columns only:
+  `INSERT` allows `("email", "role", "customer_id", "disabled_at")` and
+  `UPDATE` allows `("email", "role", "customer_id", "disabled_at", "updated_at")`.
 - All MFA credential reads/writes execute through narrow `SECURITY DEFINER`
-  functions (`SET search_path = ''`, `REVOKE ALL FROM PUBLIC`,
-  `GRANT EXECUTE TO mm_app`), each rejecting any caller where
-  `current_setting('app.actor', true)` is not `'system'`.
+  functions (`SET search_path = ''`, `REVOKE ALL FROM PUBLIC`, explicit
+  `REVOKE ALL` from `anon`/`authenticated` when present, `GRANT EXECUTE TO mm_app`),
+  each rejecting any caller where `current_setting('app.actor', true)` is not
+  `'system'`.
+- **Migration owner requirement (MFA-003):** `admin_users`, `sessions`,
+  `customers`, `admin_audit_log`, and `admin_two_factor_recovery_codes` all
+  enforce `FORCE ROW LEVEL SECURITY`. The migration owner creating the
+  `SECURITY DEFINER` functions must hold `SUPERUSER` or `BYPASSRLS` (verified
+  on PostgreSQL 17 CI and Supabase staging before rollout).
+- **Mandatory atomic auditing (MFA-001, POST-001):** `mfa_confirm_enrollment`,
+  `mfa_record_totp_verification`, `mfa_consume_recovery_code`, and
+  `mfa_self_reset_account` ALWAYS write their `admin_audit_log` rows inside the
+  exact same transaction as the state mutation. No `p_write_audit` suppression
+  flag exists. If audit insertion fails during enrollment confirmation, the
+  transaction rolls back cleanly so no account is enabled without receiving its
+  one-time recovery codes.
+- **Exact recovery-code validation (POST-002):** `mfa_confirm_enrollment`
+  requires a 1-D array (`array_ndims = 1`) of exactly 10 (`cardinality = 10`)
+  unique, non-null, 64-character lowercase hex hashes before enabling MFA.
+- **Reset authorization boundary (POST-003):** `mfa_self_reset_account` rejects
+  staff accounts, disabled accounts, unverified sessions, cross-account sessions,
+  and any method other than `'totp'` or `'recovery'`. Emergency `'owner'` resets
+  are NOT exposed to `mm_app` — use the owner SQL runbook below.
 - `mfa_confirm_enrollment` and `mfa_record_totp_verification` intentionally do
   not bump `admin_users.updated_at` so the enrolling/verifying session remains
   live while unverified sessions remain blocked.
-- `mfa_reset_account` clears all MFA state, deletes recovery codes, bumps
-  `admin_users.updated_at`, and deletes every session belonging to the account.
+- **Operational notes:** Keep NTP clock sync enabled across app and DB hosts
+  (TOTP checks use `Date.now()` ±1 step; DB expiry/timestamps use
+  `clock_timestamp()`). On non-Vercel hosts, ensure the reverse proxy sets a
+  trusted `x-forwarded-for` / `x-real-ip` header so IP-based rate limiting does
+  not collapse callers into the shared `"unknown"` bucket. The `app.actor = 'system'`
+  trust boundary matches the existing `withDbActor` RLS architecture.
 
 ## Endpoints & guards
 
-| Route                         | Guard                           | Purpose                                                                                             |
-| ----------------------------- | ------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST /api/admin/mfa/enroll`  | `requirePrivilegedIdentity()`   | Creates 15-minute encrypted pending secret (refuses if already enabled).                            |
-| `POST /api/admin/mfa/confirm` | `requirePrivilegedIdentity()`   | Verifies OTP, enables MFA atomically, verifies session, returns 10 recovery codes once.             |
-| `POST /api/admin/mfa/verify`  | `requirePrivilegedIdentity()`   | Verifies TOTP (anti-replay) or single-use recovery code and sets `sessions.two_factor_verified_at`. |
-| `POST /api/admin/mfa/reset`   | `requireAdmin()` + step-up code | Verified admin only (staff & unverified denied). Clears MFA & signs out all sessions.               |
+| Route                         | Guard                                           | Purpose                                                                                                                |
+| ----------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/admin/mfa/enroll`  | `requirePrivilegedIdentity()`                   | Creates 15-minute encrypted pending secret (refuses if already enabled).                                               |
+| `POST /api/admin/mfa/confirm` | `requirePrivilegedIdentity()`                   | Verifies OTP, enables MFA atomically, verifies session, returns 10 recovery codes once.                                |
+| `POST /api/admin/mfa/verify`  | `requirePrivilegedIdentity()`                   | Verifies TOTP (anti-replay) or single-use recovery code and sets `sessions.two_factor_verified_at`.                    |
+| `POST /api/admin/mfa/reset`   | `requireVerifiedAdminIdentity()` + step-up code | Verified admin only (single lookup; staff & unverified denied). Clears MFA, signs out all sessions, audits atomically. |
 
 Every MFA endpoint enforces same-origin (`isSameOrigin`), strict Zod input
 validation, fail-closed Upstash rate limiting (HMAC keys per admin and IP),

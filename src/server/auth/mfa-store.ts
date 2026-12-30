@@ -102,9 +102,14 @@ export async function confirmMfaEnrollmentDb(
   return row?.result === true;
 }
 
+/** Always records mfa.verify_succeeded atomically inside PostgreSQL. */
 export async function recordTotpVerificationDb(
   tx: DbTransaction,
-  input: { adminUserId: string; sessionTokenHash: string; step: number },
+  input: {
+    adminUserId: string;
+    sessionTokenHash: string;
+    step: number;
+  },
 ): Promise<boolean> {
   const [row] = z
     .array(boolRowSchema)
@@ -121,9 +126,14 @@ export async function recordTotpVerificationDb(
   return row?.result === true;
 }
 
+/** Always records mfa.recovery_used atomically inside PostgreSQL. */
 export async function consumeRecoveryCodeDb(
   tx: DbTransaction,
-  input: { adminUserId: string; sessionTokenHash: string; codeHash: string },
+  input: {
+    adminUserId: string;
+    sessionTokenHash: string;
+    codeHash: string;
+  },
 ): Promise<boolean> {
   const [row] = z
     .array(boolRowSchema)
@@ -140,16 +150,41 @@ export async function consumeRecoveryCodeDb(
   return row?.result === true;
 }
 
-export async function resetMfaAccountDb(
+/**
+ * Atomic admin self-reset requiring verified session + fresh TOTP or recovery
+ * step-up proof inside PostgreSQL. Always records mfa.reset atomically.
+ * Staff accounts and 'owner' method are rejected at the database boundary.
+ */
+export async function selfResetMfaAccountDb(
   tx: DbTransaction,
-  adminUserId: string,
+  input:
+    | {
+        adminUserId: string;
+        sessionTokenHash: string;
+        method: "totp";
+        step: number;
+      }
+    | {
+        adminUserId: string;
+        sessionTokenHash: string;
+        method: "recovery";
+        codeHash: string;
+      },
 ): Promise<boolean> {
+  const step = input.method === "totp" ? input.step : null;
+  const codeHash = input.method === "recovery" ? input.codeHash : null;
   const [row] = z
     .array(boolRowSchema)
     .length(1)
     .parse(
       await tx.execute(sql`
-        select public.mfa_reset_account(${adminUserId}::uuid) as result
+        select public.mfa_self_reset_account(
+          ${input.adminUserId}::uuid,
+          ${input.sessionTokenHash},
+          ${input.method}::text,
+          ${step}::bigint,
+          ${codeHash}::text
+        ) as result
       `),
     );
   return row?.result === true;

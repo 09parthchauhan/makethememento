@@ -22,8 +22,17 @@ const twoFactorEncryptionKey = z.string().refine((value) => {
 // empty; only explicit "false" disables enforcement during Phase A rollout.
 const adminMfaEnforced = z.enum(["", "true", "false"]).optional();
 
+// Server-only legacy v1 AES-GCM MFA envelope compatibility switch.
+// Defaults to false (strict v2 AAD-bound only). Set to "true" ONLY during a
+// controlled migration window for pre-existing v1 rows (POST-004).
+const twoFactorAllowLegacyV1 = z.enum(["", "true", "false"]).optional();
+
 export function isAdminMfaEnforced(value: string | undefined): boolean {
   return value !== "false";
+}
+
+export function isLegacyMfaV1Allowed(value: string | undefined): boolean {
+  return value === "true";
 }
 const httpUrl = z.url({ protocol: /^https?$/ });
 const emailAddress = z.email();
@@ -56,6 +65,7 @@ export const serverEnvSchema = z.object({
   EMAIL_FROM: emailSender,
   TWO_FACTOR_ENCRYPTION_KEY: twoFactorEncryptionKey,
   ADMIN_MFA_ENFORCED: adminMfaEnforced,
+  TWO_FACTOR_ALLOW_LEGACY_V1: twoFactorAllowLegacyV1,
 });
 
 // Production serves customers over HTTPS only: APP_URL pins Auth.js callback

@@ -23,26 +23,20 @@ export type AdminAccess =
  * Resolves server-side staff/admin access without trusting client state.
  * In development MOCK_MODE=true, returns unavailable BEFORE importing
  * auth/env modules so module evaluation never throws in mock mode.
+ * Uses resolveStaffOrAdminAccess() so Phase A rollout performs a single DB read.
  */
 export async function resolveAdminAccess(): Promise<AdminAccess> {
   if (resolveRuntimeMode(process.env) === "mock") {
     return { kind: "unavailable" };
   }
   try {
-    const { requirePrivilegedIdentity, requireStaffOrAdmin } =
-      await import("@/server/auth/guards");
-    const auth = await requireStaffOrAdmin();
-    // Keep mfaEnrolled accurate even during Phase A (ADMIN_MFA_ENFORCED=false).
-    let mfaEnrolled = auth.twoFactorVerified;
-    if (!mfaEnrolled) {
-      const identity = await requirePrivilegedIdentity();
-      mfaEnrolled = identity.mfaEnrolled;
-    }
+    const { resolveStaffOrAdminAccess } = await import("@/server/auth/guards");
+    const auth = await resolveStaffOrAdminAccess();
     return {
       kind: "authorized",
       role: auth.role,
       twoFactorVerified: auth.twoFactorVerified,
-      mfaEnrolled,
+      mfaEnrolled: auth.mfaEnrolled,
     };
   } catch (error) {
     const { ForbiddenError, MfaRequiredError, UnauthenticatedError } =

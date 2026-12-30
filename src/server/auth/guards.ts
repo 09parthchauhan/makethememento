@@ -144,10 +144,13 @@ export async function requirePrivilegedIdentity(): Promise<PrivilegedIdentityAut
 }
 
 /**
- * A signed-in staff member or admin. Enforces fresh MFA verification by default
- * (unless the server-only rollout flag ADMIN_MFA_ENFORCED is explicitly "false").
+ * Single-query staff/admin check returning mfaEnrolled alongside the standard
+ * auth fields (avoids a duplicate session lookup in resolveAdminAccess during
+ * Phase A rollout when ADMIN_MFA_ENFORCED=false).
  */
-export async function requireStaffOrAdmin(): Promise<StaffOrAdminAuth> {
+export async function resolveStaffOrAdminAccess(): Promise<
+  StaffOrAdminAuth & { mfaEnrolled: boolean }
+> {
   const { context } = await currentSession();
   const { customer, session, admin, now } = context;
   if (!admin) throw new ForbiddenError();
@@ -156,11 +159,12 @@ export async function requireStaffOrAdmin(): Promise<StaffOrAdminAuth> {
   if (age >= PRIVILEGED_SESSION_MAX_AGE_SECONDS * 1000) {
     throw new UnauthenticatedError();
   }
+  const mfaEnrolled = admin.twoFactorEnabledAt !== null;
   const twoFactorVerified = hasFreshMfaVerification(context);
   if (isAdminMfaEnforced(env.ADMIN_MFA_ENFORCED) && !twoFactorVerified) {
     throw new MfaRequiredError({
       role: admin.role,
-      enrolled: admin.twoFactorEnabledAt !== null,
+      enrolled: mfaEnrolled,
     });
   }
   return {
@@ -168,7 +172,23 @@ export async function requireStaffOrAdmin(): Promise<StaffOrAdminAuth> {
     adminUserId: admin.id,
     customerId: customer.id,
     actor: { kind: admin.role, adminUserId: admin.id },
+    mfaEnrolled,
     twoFactorVerified,
+  };
+}
+
+/**
+ * A signed-in staff member or admin. Enforces fresh MFA verification by default
+ * (unless the server-only rollout flag ADMIN_MFA_ENFORCED is explicitly "false").
+ */
+export async function requireStaffOrAdmin(): Promise<StaffOrAdminAuth> {
+  const access = await resolveStaffOrAdminAccess();
+  return {
+    role: access.role,
+    adminUserId: access.adminUserId,
+    customerId: access.customerId,
+    actor: access.actor,
+    twoFactorVerified: access.twoFactorVerified,
   };
 }
 
@@ -177,4 +197,36 @@ export async function requireAdmin(): Promise<StaffOrAdminAuth> {
   const auth = await requireStaffOrAdmin();
   if (auth.role !== "admin") throw new ForbiddenError();
   return auth;
+}
+
+/**
+ * Single-query MFA-verified admin identity guard (used by POST /api/admin/mfa/reset).
+ * Always enforces role === "admin" AND fresh MFA verification regardless of
+ * the ADMIN_MFA_ENFORCED rollout flag, eliminating any double-lookup TOCTOU window.
+ */
+export async function requireVerifiedAdminIdentity(): Promise<PrivilegedIdentityAuth> {
+  const { context, tokenHash } = await currentSession();
+  const { customer, session, admin, now } = context;
+  if (!admin) throw new ForbiddenError();
+  if (session.createdAt <= admin.updatedAt) throw new UnauthenticatedError();
+  const age = now.getTime() - session.createdAt.getTime();
+  if (age >= PRIVILEGED_SESSION_MAX_AGE_SECONDS * 1000) {
+    throw new UnauthenticatedError();
+  }
+  if (admin.role !== "admin") throw new ForbiddenError();
+  const mfaEnrolled = admin.twoFactorEnabledAt !== null;
+  const twoFactorVerified = hasFreshMfaVerification(context);
+  if (!twoFactorVerified) {
+    throw new MfaRequiredError({ role: admin.role, enrolled: mfaEnrolled });
+  }
+  return {
+    role: admin.role,
+    adminUserId: admin.id,
+    customerId: customer.id,
+    email: customer.email,
+    sessionTokenHash: tokenHash,
+    actor: { kind: admin.role, adminUserId: admin.id },
+    mfaEnrolled,
+    twoFactorVerified,
+  };
 }
