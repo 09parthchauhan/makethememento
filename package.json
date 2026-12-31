@@ -30,7 +30,7 @@
     "@sentry/nextjs": "11.29.0",
     "@supabase/supabase-js": "2.121.0",
     "@upstash/ratelimit": "2.2.2",
-    "@upstash/redis": "1.41.0",
+    "@upstash/redis": "1.41.1",
     "drizzle-orm": "0.45.4",
     "inngest": "4.28.1",
     "konva": "10.12.0",
