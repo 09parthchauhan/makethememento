@@ -16,6 +16,14 @@ export default async function AdminLayout({
 }) {
   const access = await resolveAdminAccess();
 
+  if (access.kind === "mfa_required") {
+    return (
+      <AdminShell role={access.role} hideNavigation>
+        {children}
+      </AdminShell>
+    );
+  }
+
   if (access.kind !== "authorized") {
     return (
       <AdminShell>

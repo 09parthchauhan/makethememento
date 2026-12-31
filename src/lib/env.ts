@@ -11,6 +11,29 @@ const AUTH_SECRET_MIN_LENGTH = 32;
 const authSecret = z
   .string()
   .refine((value) => value.trim().length >= AUTH_SECRET_MIN_LENGTH);
+// Canonical base64 for exactly 32 random bytes (AES-256-GCM key).
+const MFA_KEY_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
+const twoFactorEncryptionKey = z.string().refine((value) => {
+  if (!MFA_KEY_BASE64.test(value)) return false;
+  const decoded = Buffer.from(value, "base64");
+  return decoded.length === 32 && decoded.toString("base64") === value;
+});
+// Server-only staged rollout flag. Defaults to enforced (true) when unset or
+// empty; only explicit "false" disables enforcement during Phase A rollout.
+const adminMfaEnforced = z.enum(["", "true", "false"]).optional();
+
+// Server-only legacy v1 AES-GCM MFA envelope compatibility switch.
+// Defaults to false (strict v2 AAD-bound only). Set to "true" ONLY during a
+// controlled migration window for pre-existing v1 rows (POST-004).
+const twoFactorAllowLegacyV1 = z.enum(["", "true", "false"]).optional();
+
+export function isAdminMfaEnforced(value: string | undefined): boolean {
+  return value !== "false";
+}
+
+export function isLegacyMfaV1Allowed(value: string | undefined): boolean {
+  return value === "true";
+}
 const httpUrl = z.url({ protocol: /^https?$/ });
 const emailAddress = z.email();
 // A bare address or "Name <address>". Line breaks are refused outright so the
@@ -40,6 +63,9 @@ export const serverEnvSchema = z.object({
   AUTH_GOOGLE_ID: required,
   AUTH_GOOGLE_SECRET: required,
   EMAIL_FROM: emailSender,
+  TWO_FACTOR_ENCRYPTION_KEY: twoFactorEncryptionKey,
+  ADMIN_MFA_ENFORCED: adminMfaEnforced,
+  TWO_FACTOR_ALLOW_LEGACY_V1: twoFactorAllowLegacyV1,
 });
 
 // Production serves customers over HTTPS only: APP_URL pins Auth.js callback

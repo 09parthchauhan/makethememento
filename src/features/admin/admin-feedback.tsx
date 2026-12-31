@@ -115,9 +115,12 @@ export function AdminMfaNotice() {
       role="note"
       className="border-b border-amber-700/25 bg-amber-50 px-shell py-2.5 text-xs leading-5 text-amber-950"
     >
-      <strong>Developer / staging notice:</strong> Two-factor authentication is
-      not yet enforced on this session. Do not expose this admin interface to
-      real staff or production users until backend MFA enforcement is complete.
+      <strong>Rollout notice:</strong> Two-factor authentication enforcement is
+      currently disabled by server configuration.{" "}
+      <Link href="/admin/mfa" className="font-semibold underline">
+        Enroll or verify MFA
+      </Link>{" "}
+      before enabling enforcement.
     </div>
   );
 }
@@ -126,9 +129,32 @@ export function AdminAccessState({
   kind,
   returnTo,
 }: {
-  kind: "unavailable" | "unauthenticated" | "forbidden" | "error";
+  kind:
+    "unavailable" | "unauthenticated" | "mfa_required" | "forbidden" | "error";
   returnTo?: string;
 }) {
+  if (kind === "mfa_required") {
+    return (
+      <section className="mx-auto max-w-2xl py-12">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-chocolate/65">
+          Verification required
+        </p>
+        <h1 className="mt-3 font-display text-4xl leading-tight text-brand-chocolate">
+          Verify two-factor authentication to continue
+        </h1>
+        <p className="mt-4 text-sm leading-6 text-brand-chocolate/75">
+          Staff and admin sessions must complete authenticator verification
+          before accessing catalogue tools.
+        </p>
+        <Link
+          href="/admin/mfa"
+          className="mt-7 inline-flex min-h-11 items-center rounded-soft bg-brand-chocolate px-6 text-sm font-semibold text-brand-white hover:bg-[#74421f]"
+        >
+          Verify MFA
+        </Link>
+      </section>
+    );
+  }
   if (kind === "unavailable") {
     return (
       <section className="mx-auto max-w-2xl py-12">

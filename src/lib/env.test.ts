@@ -26,6 +26,7 @@ const fixture = {
   AUTH_GOOGLE_ID: "verification-only-google-id",
   AUTH_GOOGLE_SECRET: "verification-only-google-secret",
   EMAIL_FROM: "Verification <no-reply@email.invalid>",
+  TWO_FACTOR_ENCRYPTION_KEY: "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
 };
 
 let validateServerEnv: typeof ServerEnvValidator;
@@ -238,6 +239,57 @@ describe("server environment boundary", () => {
       expect(String(error)).toContain("DATABASE_URL");
       expect(String(error)).not.toContain(privateValue);
     }
+  });
+
+  describe("TWO_FACTOR_ENCRYPTION_KEY and ADMIN_MFA_ENFORCED", () => {
+    test.each([
+      "short",
+      Buffer.alloc(16, 0x11).toString("base64"),
+      ` ${fixture.TWO_FACTOR_ENCRYPTION_KEY} `,
+      "not-valid-base64!!!",
+    ])("rejects invalid TWO_FACTOR_ENCRYPTION_KEY (%j)", (value) => {
+      expect(() =>
+        validateServerEnv({ ...fixture, TWO_FACTOR_ENCRYPTION_KEY: value }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY");
+    });
+
+    test.each([undefined, "", "true", "false"])(
+      "accepts ADMIN_MFA_ENFORCED=%j",
+      (ADMIN_MFA_ENFORCED) => {
+        expect(
+          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED })
+            .ADMIN_MFA_ENFORCED,
+        ).toBe(ADMIN_MFA_ENFORCED);
+      },
+    );
+
+    test.each(["TRUE", "1", "yes", "off"])(
+      "rejects invalid ADMIN_MFA_ENFORCED=%j",
+      (ADMIN_MFA_ENFORCED) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED }),
+        ).toThrow("ADMIN_MFA_ENFORCED");
+      },
+    );
+
+    test.each([undefined, "", "true", "false"])(
+      "accepts TWO_FACTOR_ALLOW_LEGACY_V1=%j",
+      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
+        expect(
+          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 })
+            .TWO_FACTOR_ALLOW_LEGACY_V1,
+        ).toBe(TWO_FACTOR_ALLOW_LEGACY_V1);
+      },
+    );
+
+    test.each(["TRUE", "1", "yes", "on"])(
+      "rejects invalid TWO_FACTOR_ALLOW_LEGACY_V1=%j",
+      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 }),
+        ).toThrow("TWO_FACTOR_ALLOW_LEGACY_V1");
+      },
+    );
   });
 });
 

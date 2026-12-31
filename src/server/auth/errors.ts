@@ -35,3 +35,18 @@ export class ForbiddenError extends Error {
     this.name = "ForbiddenError";
   }
 }
+
+/** Signed in as staff/admin, but without fresh MFA verification. Routes answer 403. */
+export class MfaRequiredError extends Error {
+  readonly status = 403;
+  readonly code = "mfa_required";
+  readonly role: "staff" | "admin";
+  readonly enrolled: boolean;
+
+  constructor(options: { role: "staff" | "admin"; enrolled: boolean }) {
+    super("Multi-factor authentication verification is required.");
+    this.name = "MfaRequiredError";
+    this.role = options.role;
+    this.enrolled = options.enrolled;
+  }
+}

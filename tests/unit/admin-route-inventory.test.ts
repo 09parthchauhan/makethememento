@@ -53,11 +53,22 @@ function handlers(rawSource: string): Handler[] {
 
 const read = (file: string) => readFileSync(join(apiDir, file), "utf8");
 
+const PRE_MFA_ROUTES = new Set([
+  "admin/mfa/confirm/route.ts",
+  "admin/mfa/enroll/route.ts",
+  "admin/mfa/verify/route.ts",
+]);
+const VERIFIED_ADMIN_IDENTITY_ROUTES = new Set(["admin/mfa/reset/route.ts"]);
+
 describe("admin route inventory", () => {
-  test("finds the Phase 2a admin routes (the scan is not vacuous)", () => {
+  test("finds the Phase 2a admin and MFA routes (the scan is not vacuous)", () => {
     expect(adminRoutes).toEqual([
       "admin/categories/[id]/route.ts",
       "admin/categories/route.ts",
+      "admin/mfa/confirm/route.ts",
+      "admin/mfa/enroll/route.ts",
+      "admin/mfa/reset/route.ts",
+      "admin/mfa/verify/route.ts",
       "admin/products/[id]/images/route.ts",
       "admin/products/[id]/route.ts",
       "admin/products/[id]/sizes/[sizeId]/route.ts",
@@ -69,6 +80,18 @@ describe("admin route inventory", () => {
   });
 
   test.each(adminRoutes)("%s imports a guard", (file) => {
+    if (PRE_MFA_ROUTES.has(file)) {
+      expect(read(file)).toMatch(
+        /import\s*\{[^}]*\brequirePrivilegedIdentity\b[^}]*\}\s*from\s*"@\/server\/auth\/guards"/,
+      );
+      return;
+    }
+    if (VERIFIED_ADMIN_IDENTITY_ROUTES.has(file)) {
+      expect(read(file)).toMatch(
+        /import\s*\{[^}]*\brequireVerifiedAdminIdentity\b[^}]*\}\s*from\s*"@\/server\/auth\/guards"/,
+      );
+      return;
+    }
     expect(read(file)).toMatch(
       /import\s*\{[^}]*\b(requireAdmin|requireStaffOrAdmin)\b[^}]*\}\s*from\s*"@\/server\/auth\/guards"/,
     );
@@ -78,7 +101,23 @@ describe("admin route inventory", () => {
     const found = handlers(read(file));
     expect(found.length).toBeGreaterThan(0);
     for (const { method, body } of found) {
-      if (method === "GET") {
+      if (PRE_MFA_ROUTES.has(file)) {
+        expect(method, `${file} must be POST`).toBe("POST");
+        expect(body, `${file} ${method} guard`).toMatch(
+          /\brequirePrivilegedIdentity\(\)/,
+        );
+        expect(body, `${file} ${method} origin check`).toMatch(
+          /isSameOrigin\(/,
+        );
+      } else if (VERIFIED_ADMIN_IDENTITY_ROUTES.has(file)) {
+        expect(method, `${file} must be POST`).toBe("POST");
+        expect(body, `${file} ${method} guard`).toMatch(
+          /\brequireVerifiedAdminIdentity\(\)/,
+        );
+        expect(body, `${file} ${method} origin check`).toMatch(
+          /isSameOrigin\(/,
+        );
+      } else if (method === "GET") {
         expect(body, `${file} GET`).toMatch(
           /\brequire(StaffOrAdmin|Admin)\(\)/,
         );

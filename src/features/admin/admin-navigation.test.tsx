@@ -56,8 +56,11 @@ describe("AdminAccessState and AdminMfaNotice", () => {
     expect(error).toContain("could not be verified");
   });
 
-  test("warns when two-factor enforcement is not active", () => {
+  test("warns when two-factor enforcement is disabled for rollout", () => {
     const notice = renderToStaticMarkup(<AdminMfaNotice />);
-    expect(notice).toContain("Two-factor authentication is not yet enforced");
+    expect(notice).toContain(
+      "Two-factor authentication enforcement is currently disabled",
+    );
+    expect(notice).toContain('href="/admin/mfa"');
   });
 });

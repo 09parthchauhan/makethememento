@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   check,
   index,
   integer,
@@ -128,8 +129,9 @@ export const verificationTokens = pgTable(
 );
 
 /**
- * Staff and admins. Login is Google only; the two-factor columns are
- * reserved for enrolment and enforcement in a later phase.
+ * Staff and admins. Login is Google only; TOTP secrets and replay state are
+ * managed exclusively through narrow SECURITY DEFINER system-actor functions
+ * in migration 0008_admin_mfa.sql.
  */
 export const adminUsers = pgTable(
   "admin_users",
@@ -141,15 +143,30 @@ export const adminUsers = pgTable(
       .unique()
       .references(() => customers.id, { onDelete: "restrict" }),
     twoFactorSecretEncrypted: text("two_factor_secret_encrypted"),
+    twoFactorPendingSecretEncrypted: text(
+      "two_factor_pending_secret_encrypted",
+    ),
+    twoFactorPendingExpiresAt: timestamp("two_factor_pending_expires_at", {
+      withTimezone: true,
+    }),
     twoFactorEnabledAt: timestamp("two_factor_enabled_at", {
       withTimezone: true,
     }),
+    twoFactorLastStep: bigint("two_factor_last_step", { mode: "number" }),
     disabledAt: timestamp("disabled_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     uniqueIndex("admin_users_email_lower_key").on(sql`lower(${t.email})`),
+    check(
+      "admin_users_two_factor_last_step_check",
+      sql`${t.twoFactorLastStep} is null or ${t.twoFactorLastStep} >= 0`,
+    ),
+    check(
+      "admin_users_two_factor_pending_pair_check",
+      sql`(${t.twoFactorPendingSecretEncrypted} is null) = (${t.twoFactorPendingExpiresAt} is null)`,
+    ),
     pgPolicy("admin_users_self_select", {
       for: "select",
       to: mmApp,
@@ -165,6 +182,41 @@ export const adminUsers = pgTable(
       to: mmApp,
       using: actorIs("admin"),
       withCheck: actorIs("admin"),
+    }),
+  ],
+);
+
+/**
+ * Single-use HMAC-SHA256 hashed MFA recovery codes. Zero direct mm_app grants;
+ * all access goes through SECURITY DEFINER system-actor functions.
+ */
+export const adminTwoFactorRecoveryCodes = pgTable(
+  "admin_two_factor_recovery_codes",
+  {
+    id: id(),
+    adminUserId: uuid("admin_user_id")
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("admin_two_factor_recovery_codes_user_hash_key").on(
+      t.adminUserId,
+      t.codeHash,
+    ),
+    index("admin_two_factor_recovery_codes_admin_user_id_idx").on(
+      t.adminUserId,
+    ),
+    check("admin_two_factor_recovery_codes_hash_check", sha256Hex(t.codeHash)),
+    // Direct mm_app access is revoked; this explicit deny policy ensures
+    // RLS stays fail-closed even if privileges are inspected or altered.
+    pgPolicy("admin_two_factor_recovery_codes_deny_direct", {
+      for: "all",
+      to: mmApp,
+      using: sql`false`,
+      withCheck: sql`false`,
     }),
   ],
 );
