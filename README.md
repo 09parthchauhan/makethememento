@@ -29,8 +29,9 @@ configuration errors name the variables, never their values.
 
 Phase 1a added the database schema, migrations and row-level security; see
 [`docs/database-security.md`](docs/database-security.md). Integration tests
-rebuild a disposable `*_test` database and need `TEST_DATABASE_URL` (see
-`.env.example`): `pnpm test:integration`. `pnpm db:seed` seeds a local
+rebuild a disposable local `*_test` database and need an exported
+`TEST_DATABASE_URL` on `localhost` or `127.0.0.1` (see `.env.example`;
+`.env.local` is not read): `pnpm test:integration`. `pnpm db:seed` seeds a local
 development database with two sample products.
 
 An offline setup build can use the explicitly fake verification configuration:

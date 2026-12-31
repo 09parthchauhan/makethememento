@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { env, isAdminMfaEnforced } from "@/lib/env";
 import { generateToken, hashToken } from "@/server/auth/tokens";
 import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
 import {
@@ -17,10 +18,12 @@ import { connectAsOwner, type TestTx } from "./db";
 import { resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({
-  env: { APP_URL: "https://store.invalid", ADMIN_MFA_ENFORCED: undefined },
-  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
-}));
+// The real env module with ADMIN_MFA_ENFORCED unset: guards.ts runs the real
+// isAdminMfaEnforced() on the production default.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../support/real-env");
+  return loadRealEnvModule(importOriginal);
+});
 vi.mock("@/server/storage/service", () => ({
   createStorageService: () => ({
     productImageUrl: (bucket: string, key: string) =>
@@ -57,8 +60,12 @@ vi.mock("@/server/db/client", () => ({
 }));
 
 // Generated from the file system, so a route added later is tested without
-// editing this file. Only the MFA enrol/confirm/verify/reset routes are
-// exempt: they are how an unverified session becomes verified.
+// editing this file. The MFA enrol/confirm/verify routes are excluded because
+// they are how an unverified session becomes verified. The reset route is
+// excluded for a different reason: it does require a verified session, but
+// through requireVerifiedAdminIdentity() with its own MFA error contract,
+// covered in src/server/auth/guards.test.ts and
+// src/app/api/admin/mfa/routes.test.ts.
 const API_DIR = join(process.cwd(), "src/app/api");
 const MFA_ROUTES = [
   "admin/mfa/confirm/route.ts",
@@ -72,6 +79,36 @@ const allAdminRoutes = globSync("admin/**/route.ts", { cwd: API_DIR })
 const enforcedRoutes = allAdminRoutes.filter(
   (file) => !MFA_ROUTES.includes(file),
 );
+
+// What a verified admin gets with an empty JSON body and unknown ids. Each
+// status comes from a step after the guard and the origin check: 200 lists,
+// 404 for an unknown product, 400 body validation, and 429 from the mocked
+// upload limiter. A newly discovered route fails until it is added here.
+const VERIFIED_ADMIN_OUTCOME: Record<
+  string,
+  { status: number; code?: string }
+> = {
+  "GET /api/admin/categories": { status: 200 },
+  "PATCH /api/admin/categories/[id]": { status: 400, code: "invalid_input" },
+  "GET /api/admin/products": { status: 200 },
+  "POST /api/admin/products": { status: 400, code: "invalid_input" },
+  "GET /api/admin/products/[id]": { status: 404, code: "not_found" },
+  "PATCH /api/admin/products/[id]": { status: 400, code: "invalid_input" },
+  "POST /api/admin/products/[id]/images": { status: 429, code: "rate_limited" },
+  "POST /api/admin/products/[id]/sizes": { status: 400, code: "invalid_input" },
+  "PATCH /api/admin/products/[id]/sizes/[sizeId]": {
+    status: 400,
+    code: "invalid_input",
+  },
+  "POST /api/admin/products/[id]/templates": {
+    status: 400,
+    code: "invalid_input",
+  },
+  "PATCH /api/admin/products/[id]/templates/[templateId]": {
+    status: 400,
+    code: "invalid_input",
+  },
+};
 
 const METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE", "HEAD", "OPTIONS"];
 type Handler = (request: Request, context: unknown) => Promise<Response>;
@@ -171,6 +208,17 @@ beforeEach(async () => {
 });
 
 describe("MFA enforcement on every /api/admin handler", () => {
+  test("runs the real env module with the production MFA default", () => {
+    expect(env.ADMIN_MFA_ENFORCED).toBeUndefined();
+    expect(isAdminMfaEnforced(env.ADMIN_MFA_ENFORCED)).toBe(true);
+  });
+
+  test("every verified-admin expectation matches a discovered handler", () => {
+    expect(Object.keys(VERIFIED_ADMIN_OUTCOME).sort()).toEqual(
+      cases.map(({ name }) => name).sort(),
+    );
+  });
+
   test("the inventory finds the MFA routes and the guarded routes (not vacuous)", () => {
     expect(allAdminRoutes.filter((file) => MFA_ROUTES.includes(file))).toEqual(
       MFA_ROUTES,
@@ -200,10 +248,17 @@ describe("MFA enforcement on every /api/admin handler", () => {
     );
 
     test("lets a verified admin session past the guard", async () => {
+      const name = `${method} /api/${file.replace(/\/route\.ts$/, "")}`;
+      const expected = VERIFIED_ADMIN_OUTCOME[name];
+      expect(expected, `add ${name} to VERIFIED_ADMIN_OUTCOME`).toBeDefined();
       await googleSignIn({ role: "admin", enrolled: true, verified: true });
       const response = await callRoute(file, method, handler);
-      expect([401, 403]).not.toContain(response.status);
-      expect(response.status).toBeLessThan(500);
+      expect(response.status).toBe(expected?.status);
+      if (expected?.code) {
+        expect(await response.json()).toMatchObject({
+          error: { code: expected.code },
+        });
+      }
     });
   });
 });

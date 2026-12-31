@@ -1,21 +1,23 @@
 import { globSync } from "node:fs";
 import { join } from "node:path";
 
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import type * as SessionStoreModule from "@/server/auth/session-store";
 import type { SessionContext } from "@/server/auth/session-store";
 import { generateToken } from "@/server/auth/tokens";
 
-// The real resolveAdminAccess() and the real guards run here. Only the cookie
-// jar, the database client and the session row lookup are test doubles, so
-// removing MFA enforcement from guards.ts makes these pages render instead of
-// redirecting.
+// The real resolveAdminAccess(), the real guards and the real env module (with
+// ADMIN_MFA_ENFORCED unset) run here. Only the cookie jar, the database client
+// and the session row lookup are test doubles, so removing MFA enforcement from
+// guards.ts, or making the env default "off unless set", makes these pages
+// render instead of redirecting.
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({
-  env: { APP_URL: "https://store.invalid", ADMIN_MFA_ENFORCED: undefined },
-  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
-}));
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../../../tests/support/real-env");
+  return loadRealEnvModule(importOriginal);
+});
 
 const SESSION_COOKIE = "__Secure-next-auth.session-token";
 const sessionToken = generateToken();
@@ -181,6 +183,27 @@ describe("admin pages enforce MFA through the real guard", () => {
       await expect(renderPage(file)).resolves.toBeTruthy();
       expect(mockRedirect).not.toHaveBeenCalled();
     });
+  });
+
+  // Documents current behaviour, not the intended design. The layout passes
+  // children through for an mfa_required session and relies on every page to
+  // call its own guard and redirect. A page added without that guard would
+  // render admin content to an unverified session. The layout should redirect
+  // to /admin/mfa itself (except on /admin/mfa); when it does, flip these
+  // assertions.
+  test("KNOWN GAP: layout does not redirect unverified sessions; fixed in fix-admin-mfa-hardening", async () => {
+    mockLoadSessionContext.mockResolvedValue(
+      googleSession({ role: "admin", enrolled: true, verifiedAt: () => null }),
+    );
+    const { default: AdminLayout } = await import("./layout");
+    const element = await AdminLayout({
+      children: <div>PROTECTED_ADMIN_CHILD</div>,
+    });
+    const markup = renderToStaticMarkup(element);
+    expect(mockLoadSessionContext).toHaveBeenCalledTimes(1);
+    expect(mockRedirect).not.toHaveBeenCalled();
+    expect(markup).toContain("PROTECTED_ADMIN_CHILD");
+    expect(markup).not.toContain('aria-label="Admin navigation"');
   });
 
   test("the MFA page itself stays reachable for an unverified session", async () => {

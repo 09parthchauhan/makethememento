@@ -295,6 +295,8 @@ only as SHA-256 hex digests, enforced by check constraints.
   price and existing products stay switched off, so the migration changes
   nothing a customer sees.
 - Integration tests rebuild a disposable database whose name must end in
-  `_test`, set by `TEST_DATABASE_URL` in the environment or `.env.local`:
-  `pnpm test:integration`. CI runs the same suite against a `postgres:17`
-  service.
+  `_test`, set only by an exported `TEST_DATABASE_URL` (`.env.local` is never
+  read): `pnpm test:integration`. The host must be `localhost` or `127.0.0.1`
+  (or the `postgres` service host when `CI=true`), because setup runs
+  `CREATE ROLE ... BYPASSRLS` and must never reach a remote server. CI runs
+  the same suite against a `postgres:17` service.
