@@ -279,9 +279,9 @@ describe("email-link sign-in through Auth.js", () => {
           adminUserId: "00000000-0000-4000-8000-000000000001",
         }),
       );
-      await flow.tx
-        .insert(adminUsers)
-        .values({ email: "promoted@example.test", role: "staff" });
+      await flow.tx.execute(
+        sql`insert into admin_users (email, role) values ('promoted@example.test', 'staff')`,
+      );
       await flow.tx.execute(actorSettingsQuery({ kind: "system" }));
 
       const reply = await openLink(flow, sentLink(flow));

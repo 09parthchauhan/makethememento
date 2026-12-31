@@ -16,7 +16,10 @@ import { connectAsOwner, type TestTx } from "./db";
 import { FIXED_CATEGORIES, resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({ env: { APP_URL: "https://store.invalid" } }));
+vi.mock("@/lib/env", () => ({
+  env: { APP_URL: "https://store.invalid" },
+  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
+}));
 vi.mock("@/server/storage/service", () => ({
   createStorageService: () => ({
     productImageUrl: (bucket: string, key: string) =>
@@ -27,6 +30,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
       jar.has(name) ? { name, value: jar.get(name) ?? "" } : undefined,
+    getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
   }),
 }));
 vi.mock("@/server/db/client", () => ({
@@ -62,6 +66,7 @@ async function signIn(role: "admin" | "staff"): Promise<void> {
     email: `${role}@example.test`,
     role,
     customerId: customer?.id ?? null,
+    twoFactorEnabledAt: sql`now() - interval '1 hour'`,
     createdAt: sql`now() - interval '1 hour'`,
     updatedAt: sql`now() - interval '1 hour'`,
   });
@@ -71,6 +76,7 @@ async function signIn(role: "admin" | "staff"): Promise<void> {
     userId: customer?.id ?? "",
     createdAt: sql`now() - interval '1 minute'`,
     expires: sql`now() + interval '1 hour'`,
+    twoFactorVerifiedAt: sql`now()`,
   });
   jar.set(SESSION_COOKIE, token);
 }

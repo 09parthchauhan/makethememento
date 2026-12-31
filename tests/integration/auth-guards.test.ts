@@ -34,6 +34,8 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
+    get: (name: string) =>
+      jar.has(name) ? { name, value: jar.get(name) ?? "" } : undefined,
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
   }),
 }));

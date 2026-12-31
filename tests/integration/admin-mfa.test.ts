@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { afterAll, beforeEach, describe, expect, test } from "vitest";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+
+// Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
+vi.mock("server-only", () => ({}));
 
 import {
   confirmMfaEnrollmentDb,
@@ -94,21 +97,26 @@ async function withAuditFailure<T>(
   action: string,
   fn: () => Promise<T>,
 ): Promise<T> {
+  if (!/^[a-z0-9._-]+$/.test(action)) {
+    throw new Error(`unexpected audit action in test: ${action}`);
+  }
   await db.execute(sql`
     create function public.mfa_test_fail_audit() returns trigger
     language plpgsql as $$
     begin
-      if new.action = ${action} then
+      if new.action = tg_argv[0] then
         raise exception 'injected audit failure for %', new.action using errcode = 'P0001';
       end if;
       return new;
     end $$
   `);
-  await db.execute(sql`
-    create trigger mfa_test_fail_audit
-    before insert on public.admin_audit_log
-    for each row execute function public.mfa_test_fail_audit()
-  `);
+  await db.execute(
+    sql.raw(`
+      create trigger mfa_test_fail_audit
+      before insert on public.admin_audit_log
+      for each row execute function public.mfa_test_fail_audit('${action}')
+    `),
+  );
   try {
     return await fn();
   } finally {
@@ -188,7 +196,7 @@ async function runLockedRace<T>(
     }>(sql`
       select pid, state, backend_type as "backendType"
       from pg_stat_activity
-      where pid = ${holderPid}
+      where pid = ${holderPid}::int
         and datname = current_database()
         and usename = current_user
     `);
@@ -251,8 +259,8 @@ async function runLockedRace<T>(
               and other.backend_type = 'client backend'
               and other.pid = any(pg_blocking_pids(r.pid))
               and (
-                other.pid = ${holderPid}
-                or ${holderPid} = any(pg_blocking_pids(other.pid))
+                other.pid = ${holderPid}::int
+                or ${holderPid}::int = any(pg_blocking_pids(other.pid))
               )
           ) as "directlyOrIndirectlyBlocked"
         from pg_stat_activity r
@@ -261,7 +269,7 @@ async function runLockedRace<T>(
           and r.backend_type = 'client backend'
           and r.state = 'active'
           and r.pid <> pg_backend_pid()
-          and r.pid <> ${holderPid}
+          and r.pid <> ${holderPid}::int
           and r.wait_event_type = 'Lock'
       `);
       waiters = statRows.length;

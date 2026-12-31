@@ -76,9 +76,37 @@ async function visibleCount(actor: DbActor | null, table: string) {
   });
 }
 
+const MM_APP_SELECTABLE_TABLES = ALL_TABLES.filter(
+  (table) => table !== "admin_two_factor_recovery_codes",
+);
+
 describe("without actor settings", () => {
-  test.each(ALL_TABLES)("mm_app sees no rows in %s", async (table) => {
-    expect(await visibleCount(null, table)).toBe(0);
+  test.each(MM_APP_SELECTABLE_TABLES)(
+    "mm_app sees no rows in %s",
+    async (table) => {
+      expect(await visibleCount(null, table)).toBe(0);
+    },
+  );
+
+  test("mm_app has zero direct access to admin_two_factor_recovery_codes for every actor", async () => {
+    const actors: (DbActor | null)[] = [
+      null,
+      publicActor,
+      customerA(),
+      staff(),
+      admin(),
+      systemActor,
+    ];
+    for (const actor of actors) {
+      await expectPgError(
+        asApp(db, actor, (tx) =>
+          tx.execute(
+            sql`select count(id)::int as count from admin_two_factor_recovery_codes`,
+          ),
+        ),
+        SQLSTATE.insufficientPrivilege,
+      );
+    }
   });
 
   test("mm_app cannot insert even a contact message", async () => {
