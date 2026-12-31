@@ -127,7 +127,11 @@ describe("Admin layout and page access guards", () => {
     expect(markup).toContain("PROTECTED_ADMIN_CHILD");
   });
 
-  test("AdminLayout hides admin navigation when MFA verification is required", async () => {
+  // The layout still renders children for an mfa_required session. That is a
+  // known gap, not the intended behaviour: protection currently depends on
+  // each page redirecting itself (asserted below). See the KNOWN GAP test in
+  // admin-page-mfa-enforcement.test.tsx.
+  test("AdminLayout hides admin navigation when MFA verification is required (children still render: known gap)", async () => {
     mockResolveAdminAccess.mockResolvedValue({
       kind: "mfa_required",
       role: "admin",

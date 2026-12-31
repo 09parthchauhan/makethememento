@@ -57,7 +57,11 @@ afterAll(close);
 
 const canvas = FIXED_CATEGORIES[0];
 
-async function signIn(role: "admin" | "staff"): Promise<void> {
+/** Sessions start without MFA verification; a test must opt in explicitly. */
+async function signIn(
+  role: "admin" | "staff",
+  { mfaVerified = false }: { mfaVerified?: boolean } = {},
+): Promise<void> {
   const [customer] = await db
     .insert(customers)
     .values({ email: `${role}@example.test` })
@@ -76,7 +80,7 @@ async function signIn(role: "admin" | "staff"): Promise<void> {
     userId: customer?.id ?? "",
     createdAt: sql`now() - interval '1 minute'`,
     expires: sql`now() + interval '1 hour'`,
-    twoFactorVerifiedAt: sql`now()`,
+    twoFactorVerifiedAt: mfaVerified ? sql`now()` : null,
   });
   jar.set(SESSION_COOKIE, token);
 }
@@ -106,7 +110,7 @@ beforeEach(async () => {
 
 describe("admin writes with a real staff session", () => {
   test("POST /api/admin/products is 403 and creates no row and no audit row", async () => {
-    await signIn("staff");
+    await signIn("staff", { mfaVerified: true });
     const response = await productsRoute.POST(
       write("POST", "https://store.invalid/api/admin/products", newProduct),
     );
@@ -119,7 +123,7 @@ describe("admin writes with a real staff session", () => {
   });
 
   test("PATCH /api/admin/categories/[id] is 403 and changes nothing; POST categories does not exist", async () => {
-    await signIn("staff");
+    await signIn("staff", { mfaVerified: true });
     const [before] = await db
       .select()
       .from(categories)
@@ -146,11 +150,26 @@ describe("admin writes with a real staff session", () => {
   });
 
   test("the same POST succeeds for a real admin session (the 403 is the role, not the setup)", async () => {
-    await signIn("admin");
+    await signIn("admin", { mfaVerified: true });
     const response = await productsRoute.POST(
       write("POST", "https://store.invalid/api/admin/products", newProduct),
     );
     expect(response.status).toBe(201);
     expect(await db.select().from(adminAuditLog)).toHaveLength(1);
+  });
+});
+
+describe("admin writes with a real session that has not passed MFA", () => {
+  test("POST /api/admin/products is 403 mfa_required for an admin by default", async () => {
+    await signIn("admin");
+    const response = await productsRoute.POST(
+      write("POST", "https://store.invalid/api/admin/products", newProduct),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "mfa_required" },
+    });
+    expect(await db.select().from(products)).toHaveLength(0);
+    expect(await db.select().from(adminAuditLog)).toHaveLength(0);
   });
 });

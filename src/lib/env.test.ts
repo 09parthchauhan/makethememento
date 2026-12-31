@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import type { validateServerEnv as ServerEnvValidator } from "./env";
+import type {
+  isAdminMfaEnforced as AdminMfaEnforcedFlag,
+  validateServerEnv as ServerEnvValidator,
+} from "./env";
 import { publicEnv, publicEnvSchema, validateFrontendEnv } from "./env.public";
 import { resolveRuntimeMode } from "./mock-mode";
 
@@ -30,12 +33,13 @@ const fixture = {
 };
 
 let validateServerEnv: typeof ServerEnvValidator;
+let isAdminMfaEnforced: typeof AdminMfaEnforcedFlag;
 
 beforeAll(async () => {
   for (const [name, value] of Object.entries(fixture)) {
     vi.stubEnv(name, value);
   }
-  ({ validateServerEnv } = await import("./env"));
+  ({ validateServerEnv, isAdminMfaEnforced } = await import("./env"));
 });
 
 afterAll(() => {
@@ -239,6 +243,32 @@ describe("server environment boundary", () => {
       expect(String(error)).toContain("DATABASE_URL");
       expect(String(error)).not.toContain(privateValue);
     }
+  });
+
+  describe("isAdminMfaEnforced (the production default)", () => {
+    // Runs the real parser and the real flag function together, so changing
+    // the default to "off unless set" fails the unset and empty cases.
+    test.each([
+      ["unset", undefined, true],
+      ["empty", "", true],
+      ["true", "true", true],
+      ["false", "false", false],
+    ] as const)(
+      "ADMIN_MFA_ENFORCED %s means enforced=%s",
+      (_label, ADMIN_MFA_ENFORCED, enforced) => {
+        const parsed = validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED });
+        expect(isAdminMfaEnforced(parsed.ADMIN_MFA_ENFORCED)).toBe(enforced);
+      },
+    );
+
+    test.each(["FALSE", "off", "0", "no", " false"])(
+      "ADMIN_MFA_ENFORCED=%j fails validation instead of switching enforcement",
+      (ADMIN_MFA_ENFORCED) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED }),
+        ).toThrow("ADMIN_MFA_ENFORCED");
+      },
+    );
   });
 
   describe("TWO_FACTOR_ENCRYPTION_KEY and ADMIN_MFA_ENFORCED", () => {
