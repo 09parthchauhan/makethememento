@@ -1,0 +1,3098 @@
+{
+  "id": "d087d5b4-0ecc-4d58-9573-53ff05fb9d72",
+  "prevId": "1b3f1dad-ae7b-4389-bb63-4fb2bd488ec0",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.admin_audit_log": {
+      "name": "admin_audit_log",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "admin_user_id": {
+          "name": "admin_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_role": {
+          "name": "actor_role",
+          "type": "admin_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_type": {
+          "name": "entity_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "entity_id": {
+          "name": "entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changes": {
+          "name": "changes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "admin_audit_log_created_at_idx": {
+          "name": "admin_audit_log_created_at_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "admin_audit_log_entity_idx": {
+          "name": "admin_audit_log_entity_idx",
+          "columns": [
+            {
+              "expression": "entity_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "entity_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "admin_audit_log_admin_user_id_idx": {
+          "name": "admin_audit_log_admin_user_id_idx",
+          "columns": [
+            {
+              "expression": "admin_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "admin_audit_log_admin_user_id_admin_users_id_fk": {
+          "name": "admin_audit_log_admin_user_id_admin_users_id_fk",
+          "tableFrom": "admin_audit_log",
+          "columnsFrom": [
+            "admin_user_id"
+          ],
+          "tableTo": "admin_users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "admin_audit_log_admin_select": {
+          "name": "admin_audit_log_admin_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')"
+        },
+        "admin_audit_log_insert": {
+          "name": "admin_audit_log_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "\"admin_audit_log\".\"admin_user_id\" = (select nullif(current_setting('app.admin_user_id', true), '')::uuid) and (((select current_setting('app.actor', true)) in ('admin') and \"admin_audit_log\".\"actor_role\" = 'admin') or ((select current_setting('app.actor', true)) in ('staff') and \"admin_audit_log\".\"actor_role\" = 'staff'))"
+        }
+      },
+      "checkConstraints": {
+        "admin_audit_log_action_check": {
+          "name": "admin_audit_log_action_check",
+          "value": "\"admin_audit_log\".\"action\" ~ '^[a-z_]+\\.[a-z_]+$'"
+        },
+        "admin_audit_log_entity_type_check": {
+          "name": "admin_audit_log_entity_type_check",
+          "value": "\"admin_audit_log\".\"entity_type\" ~ '^[a-z_]+$'"
+        },
+        "admin_audit_log_changes_check": {
+          "name": "admin_audit_log_changes_check",
+          "value": "jsonb_typeof(\"admin_audit_log\".\"changes\") = 'object' and pg_column_size(\"admin_audit_log\".\"changes\") <= 16384"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.accounts": {
+      "name": "accounts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_account_id": {
+          "name": "provider_account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "token_type": {
+          "name": "token_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_state": {
+          "name": "session_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "accounts_user_id_idx": {
+          "name": "accounts_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "accounts_user_id_customers_id_fk": {
+          "name": "accounts_user_id_customers_id_fk",
+          "tableFrom": "accounts",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "accounts_provider_account_key": {
+          "name": "accounts_provider_account_key",
+          "columns": [
+            "provider",
+            "provider_account_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "accounts_system_all": {
+          "name": "accounts_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.addresses": {
+      "name": "addresses",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line1": {
+          "name": "line1",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line2": {
+          "name": "line2",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "city": {
+          "name": "city",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "postal_code": {
+          "name": "postal_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "country": {
+          "name": "country",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'US'"
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "addresses_customer_id_idx": {
+          "name": "addresses_customer_id_idx",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "addresses_customer_id_customers_id_fk": {
+          "name": "addresses_customer_id_customers_id_fk",
+          "tableFrom": "addresses",
+          "columnsFrom": [
+            "customer_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "addresses_owner_all": {
+          "name": "addresses_owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('customer') and \"addresses\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid)",
+          "withCheck": "(select current_setting('app.actor', true)) in ('customer') and \"addresses\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid)"
+        },
+        "addresses_staff_select": {
+          "name": "addresses_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "addresses_system_all": {
+          "name": "addresses_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.admin_two_factor_recovery_codes": {
+      "name": "admin_two_factor_recovery_codes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "admin_user_id": {
+          "name": "admin_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "admin_two_factor_recovery_codes_admin_user_id_idx": {
+          "name": "admin_two_factor_recovery_codes_admin_user_id_idx",
+          "columns": [
+            {
+              "expression": "admin_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "admin_two_factor_recovery_codes_admin_user_id_admin_users_id_fk": {
+          "name": "admin_two_factor_recovery_codes_admin_user_id_admin_users_id_fk",
+          "tableFrom": "admin_two_factor_recovery_codes",
+          "columnsFrom": [
+            "admin_user_id"
+          ],
+          "tableTo": "admin_users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "admin_two_factor_recovery_codes_user_hash_key": {
+          "name": "admin_two_factor_recovery_codes_user_hash_key",
+          "columns": [
+            "admin_user_id",
+            "code_hash"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "admin_two_factor_recovery_codes_deny_direct": {
+          "name": "admin_two_factor_recovery_codes_deny_direct",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "false",
+          "withCheck": "false"
+        }
+      },
+      "checkConstraints": {
+        "admin_two_factor_recovery_codes_hash_check": {
+          "name": "admin_two_factor_recovery_codes_hash_check",
+          "value": "\"admin_two_factor_recovery_codes\".\"code_hash\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.admin_users": {
+      "name": "admin_users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "admin_role",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "two_factor_secret_encrypted": {
+          "name": "two_factor_secret_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "two_factor_pending_secret_encrypted": {
+          "name": "two_factor_pending_secret_encrypted",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "two_factor_pending_expires_at": {
+          "name": "two_factor_pending_expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "two_factor_enabled_at": {
+          "name": "two_factor_enabled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "two_factor_last_step": {
+          "name": "two_factor_last_step",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disabled_at": {
+          "name": "disabled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "admin_users_email_lower_key": {
+          "name": "admin_users_email_lower_key",
+          "columns": [
+            {
+              "expression": "lower(\"email\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "admin_users_customer_id_customers_id_fk": {
+          "name": "admin_users_customer_id_customers_id_fk",
+          "tableFrom": "admin_users",
+          "columnsFrom": [
+            "customer_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "admin_users_customer_id_unique": {
+          "name": "admin_users_customer_id_unique",
+          "columns": [
+            "customer_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "admin_users_self_select": {
+          "name": "admin_users_self_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff') and \"admin_users\".\"id\" = (select nullif(current_setting('app.admin_user_id', true), '')::uuid)"
+        },
+        "admin_users_system_select": {
+          "name": "admin_users_system_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')"
+        },
+        "admin_users_admin_all": {
+          "name": "admin_users_admin_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('admin')"
+        }
+      },
+      "checkConstraints": {
+        "admin_users_two_factor_last_step_check": {
+          "name": "admin_users_two_factor_last_step_check",
+          "value": "\"admin_users\".\"two_factor_last_step\" is null or \"admin_users\".\"two_factor_last_step\" >= 0"
+        },
+        "admin_users_two_factor_pending_pair_check": {
+          "name": "admin_users_two_factor_pending_pair_check",
+          "value": "(\"admin_users\".\"two_factor_pending_secret_encrypted\" is null) = (\"admin_users\".\"two_factor_pending_expires_at\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.customers": {
+      "name": "customers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "customers_email_lower_key": {
+          "name": "customers_email_lower_key",
+          "columns": [
+            {
+              "expression": "lower(\"email\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "customers_owner_select": {
+          "name": "customers_owner_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('customer') and \"customers\".\"id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid)"
+        },
+        "customers_staff_select": {
+          "name": "customers_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "customers_system_all": {
+          "name": "customers_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sessions": {
+      "name": "sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "session_token_hash": {
+          "name": "session_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires": {
+          "name": "expires",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "two_factor_verified_at": {
+          "name": "two_factor_verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "sessions_user_id_idx": {
+          "name": "sessions_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "sessions_user_id_customers_id_fk": {
+          "name": "sessions_user_id_customers_id_fk",
+          "tableFrom": "sessions",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_session_token_hash_unique": {
+          "name": "sessions_session_token_hash_unique",
+          "columns": [
+            "session_token_hash"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "sessions_system_all": {
+          "name": "sessions_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {
+        "sessions_token_hash_check": {
+          "name": "sessions_token_hash_check",
+          "value": "\"sessions\".\"session_token_hash\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.verification_tokens": {
+      "name": "verification_tokens",
+      "schema": "",
+      "columns": {
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires": {
+          "name": "expires",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "verification_tokens_identifier_token_pk": {
+          "name": "verification_tokens_identifier_token_pk",
+          "columns": [
+            "identifier",
+            "token"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "verification_tokens_system_all": {
+          "name": "verification_tokens_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.categories": {
+      "name": "categories",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "categories_slug_unique": {
+          "name": "categories_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "nullsNotDistinct": false
+        },
+        "categories_name_unique": {
+          "name": "categories_name_unique",
+          "columns": [
+            "name"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "categories_visible_select": {
+          "name": "categories_visible_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "\"categories\".\"active\" and (select current_setting('app.actor', true)) in ('public', 'guest', 'customer')"
+        },
+        "categories_staff_select": {
+          "name": "categories_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin', 'system')"
+        },
+        "categories_admin_all": {
+          "name": "categories_admin_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('admin')"
+        }
+      },
+      "checkConstraints": {
+        "categories_slug_check": {
+          "name": "categories_slug_check",
+          "value": "\"categories\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        },
+        "categories_sort_order_check": {
+          "name": "categories_sort_order_check",
+          "value": "\"categories\".\"sort_order\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.product_sizes": {
+      "name": "product_sizes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "width_in": {
+          "name": "width_in",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "height_in": {
+          "name": "height_in",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "price_usd_cents": {
+          "name": "price_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "compare_at_price_usd_cents": {
+          "name": "compare_at_price_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'USD'"
+        },
+        "attributes": {
+          "name": "attributes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "product_sizes_product_id_products_id_fk": {
+          "name": "product_sizes_product_id_products_id_fk",
+          "tableFrom": "product_sizes",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "tableTo": "products",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "product_sizes_product_label_key": {
+          "name": "product_sizes_product_label_key",
+          "columns": [
+            "product_id",
+            "label"
+          ],
+          "nullsNotDistinct": false
+        },
+        "product_sizes_product_id_id_key": {
+          "name": "product_sizes_product_id_id_key",
+          "columns": [
+            "product_id",
+            "id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "product_sizes_select": {
+          "name": "product_sizes_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "exists (select 1 from \"products\" where \"products\".\"id\" = \"product_sizes\".\"product_id\") and (\"product_sizes\".\"active\" or (select current_setting('app.actor', true)) in ('staff', 'admin', 'system'))"
+        },
+        "product_sizes_admin_all": {
+          "name": "product_sizes_admin_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('admin')"
+        }
+      },
+      "checkConstraints": {
+        "product_sizes_dimensions_check": {
+          "name": "product_sizes_dimensions_check",
+          "value": "\"product_sizes\".\"width_in\" > 0 and \"product_sizes\".\"height_in\" > 0"
+        },
+        "product_sizes_price_check": {
+          "name": "product_sizes_price_check",
+          "value": "\"product_sizes\".\"price_usd_cents\" between 1 and 1000000"
+        },
+        "product_sizes_compare_at_check": {
+          "name": "product_sizes_compare_at_check",
+          "value": "\"product_sizes\".\"compare_at_price_usd_cents\" is null or (\"product_sizes\".\"compare_at_price_usd_cents\" > \"product_sizes\".\"price_usd_cents\" and \"product_sizes\".\"compare_at_price_usd_cents\" <= 1000000)"
+        },
+        "product_sizes_sort_order_check": {
+          "name": "product_sizes_sort_order_check",
+          "value": "\"product_sizes\".\"sort_order\" >= 0"
+        },
+        "product_sizes_currency_check": {
+          "name": "product_sizes_currency_check",
+          "value": "\"product_sizes\".\"currency\" = 'USD'"
+        },
+        "product_sizes_attributes_check": {
+          "name": "product_sizes_attributes_check",
+          "value": "jsonb_typeof(\"product_sizes\".\"attributes\") = 'object'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.product_templates": {
+      "name": "product_templates",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_size_id": {
+          "name": "product_size_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "variant_label": {
+          "name": "variant_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_image_key": {
+          "name": "template_image_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "print_area": {
+          "name": "print_area",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bleed_px": {
+          "name": "bleed_px",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "edge_mode": {
+          "name": "edge_mode",
+          "type": "edge_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "thickness_mm": {
+          "name": "thickness_mm",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "material": {
+          "name": "material",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "product_templates_product_size_variant_key": {
+          "name": "product_templates_product_size_variant_key",
+          "columns": [
+            {
+              "expression": "product_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "coalesce(\"product_size_id\", '00000000-0000-0000-0000-000000000000'::uuid)",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "variant_label",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "product_templates_product_id_products_id_fk": {
+          "name": "product_templates_product_id_products_id_fk",
+          "tableFrom": "product_templates",
+          "columnsFrom": [
+            "product_id"
+          ],
+          "tableTo": "products",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "product_templates_product_size_fk": {
+          "name": "product_templates_product_size_fk",
+          "tableFrom": "product_templates",
+          "columnsFrom": [
+            "product_id",
+            "product_size_id"
+          ],
+          "tableTo": "product_sizes",
+          "columnsTo": [
+            "product_id",
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "product_templates_select": {
+          "name": "product_templates_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "exists (select 1 from \"products\" where \"products\".\"id\" = \"product_templates\".\"product_id\") and ((select current_setting('app.actor', true)) in ('staff', 'admin', 'system') or (\"product_templates\".\"active\" and (\"product_templates\".\"product_size_id\" is null or exists (select 1 from \"product_sizes\" where \"product_sizes\".\"id\" = \"product_templates\".\"product_size_id\"))))"
+        },
+        "product_templates_admin_all": {
+          "name": "product_templates_admin_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('admin')"
+        }
+      },
+      "checkConstraints": {
+        "product_templates_bleed_check": {
+          "name": "product_templates_bleed_check",
+          "value": "\"product_templates\".\"bleed_px\" >= 0"
+        },
+        "product_templates_sort_order_check": {
+          "name": "product_templates_sort_order_check",
+          "value": "\"product_templates\".\"sort_order\" >= 0"
+        },
+        "product_templates_thickness_check": {
+          "name": "product_templates_thickness_check",
+          "value": "\"product_templates\".\"thickness_mm\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.products": {
+      "name": "products",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "category_id": {
+          "name": "category_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_type": {
+          "name": "product_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purchase_mode": {
+          "name": "purchase_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'buy'"
+        },
+        "image_keys": {
+          "name": "image_keys",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "compare_at_enabled": {
+          "name": "compare_at_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "products_category_sort_idx": {
+          "name": "products_category_sort_idx",
+          "columns": [
+            {
+              "expression": "category_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "products_category_id_categories_id_fk": {
+          "name": "products_category_id_categories_id_fk",
+          "tableFrom": "products",
+          "columnsFrom": [
+            "category_id"
+          ],
+          "tableTo": "categories",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "products_slug_unique": {
+          "name": "products_slug_unique",
+          "columns": [
+            "slug"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "products_active_select": {
+          "name": "products_active_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "\"products\".\"active\" and (select current_setting('app.actor', true)) in ('public', 'guest', 'customer') and exists (select 1 from \"categories\" where \"categories\".\"id\" = \"products\".\"category_id\")"
+        },
+        "products_staff_select": {
+          "name": "products_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin', 'system')"
+        },
+        "products_admin_all": {
+          "name": "products_admin_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('admin')"
+        }
+      },
+      "checkConstraints": {
+        "products_slug_check": {
+          "name": "products_slug_check",
+          "value": "\"products\".\"slug\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'"
+        },
+        "products_purchase_mode_check": {
+          "name": "products_purchase_mode_check",
+          "value": "\"products\".\"purchase_mode\" in ('buy', 'quote')"
+        },
+        "products_sort_order_check": {
+          "name": "products_sort_order_check",
+          "value": "\"products\".\"sort_order\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.designs": {
+      "name": "designs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "product_size_id": {
+          "name": "product_size_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_template_id": {
+          "name": "product_template_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guest_session_id": {
+          "name": "guest_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "original_file_key": {
+          "name": "original_file_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "preview_file_key": {
+          "name": "preview_file_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "print_file_key": {
+          "name": "print_file_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "edit_settings": {
+          "name": "edit_settings",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "designs_customer_id_idx": {
+          "name": "designs_customer_id_idx",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "designs_guest_session_id_idx": {
+          "name": "designs_guest_session_id_idx",
+          "columns": [
+            {
+              "expression": "guest_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "designs_product_size_id_product_sizes_id_fk": {
+          "name": "designs_product_size_id_product_sizes_id_fk",
+          "tableFrom": "designs",
+          "columnsFrom": [
+            "product_size_id"
+          ],
+          "tableTo": "product_sizes",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "designs_product_template_id_product_templates_id_fk": {
+          "name": "designs_product_template_id_product_templates_id_fk",
+          "tableFrom": "designs",
+          "columnsFrom": [
+            "product_template_id"
+          ],
+          "tableTo": "product_templates",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "designs_customer_id_customers_id_fk": {
+          "name": "designs_customer_id_customers_id_fk",
+          "tableFrom": "designs",
+          "columnsFrom": [
+            "customer_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "designs_owner_all": {
+          "name": "designs_owner_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "((select current_setting('app.actor', true)) in ('customer') and \"designs\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid))\n      or ((select current_setting('app.actor', true)) in ('customer', 'guest') and \"designs\".\"customer_id\" is null\n        and \"designs\".\"guest_session_id\" = (select nullif(current_setting('app.guest_session_id', true), '')))",
+          "withCheck": "((select current_setting('app.actor', true)) in ('customer') and \"designs\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid))\n      or ((select current_setting('app.actor', true)) in ('customer', 'guest') and \"designs\".\"customer_id\" is null\n        and \"designs\".\"guest_session_id\" = (select nullif(current_setting('app.guest_session_id', true), '')))"
+        },
+        "designs_staff_select": {
+          "name": "designs_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "designs_system_all": {
+          "name": "designs_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {
+        "designs_owner_check": {
+          "name": "designs_owner_check",
+          "value": "\"designs\".\"customer_id\" is not null or \"designs\".\"guest_session_id\" is not null"
+        },
+        "designs_guest_session_hash_check": {
+          "name": "designs_guest_session_hash_check",
+          "value": "\"designs\".\"guest_session_id\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.order_items": {
+      "name": "order_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "design_id": {
+          "name": "design_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_name": {
+          "name": "product_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_label": {
+          "name": "size_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unit_price_usd_cents": {
+          "name": "unit_price_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantity": {
+          "name": "quantity",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'USD'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "order_items_order_id_idx": {
+          "name": "order_items_order_id_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "order_items_design_id_idx": {
+          "name": "order_items_design_id_idx",
+          "columns": [
+            {
+              "expression": "design_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "order_items_order_id_orders_id_fk": {
+          "name": "order_items_order_id_orders_id_fk",
+          "tableFrom": "order_items",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "tableTo": "orders",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "order_items_design_id_designs_id_fk": {
+          "name": "order_items_design_id_designs_id_fk",
+          "tableFrom": "order_items",
+          "columnsFrom": [
+            "design_id"
+          ],
+          "tableTo": "designs",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "order_items_select": {
+          "name": "order_items_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "exists (select 1 from \"orders\" where \"orders\".\"id\" = \"order_items\".\"order_id\")"
+        },
+        "order_items_owner_insert": {
+          "name": "order_items_owner_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('customer', 'guest')\n        and exists (select 1 from \"orders\"\n          where \"orders\".\"id\" = \"order_items\".\"order_id\" and \"orders\".\"status\" = 'pending_payment')\n        and exists (select 1 from \"designs\" where \"designs\".\"id\" = \"order_items\".\"design_id\")"
+        },
+        "order_items_system_insert": {
+          "name": "order_items_system_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {
+        "order_items_unit_price_check": {
+          "name": "order_items_unit_price_check",
+          "value": "\"order_items\".\"unit_price_usd_cents\" >= 0"
+        },
+        "order_items_quantity_check": {
+          "name": "order_items_quantity_check",
+          "value": "\"order_items\".\"quantity\" > 0"
+        },
+        "order_items_currency_check": {
+          "name": "order_items_currency_check",
+          "value": "\"order_items\".\"currency\" = 'USD'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.order_notes": {
+      "name": "order_notes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_admin_id": {
+          "name": "author_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status_after": {
+          "name": "status_after",
+          "type": "order_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "order_notes_order_id_idx": {
+          "name": "order_notes_order_id_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "order_notes_order_id_orders_id_fk": {
+          "name": "order_notes_order_id_orders_id_fk",
+          "tableFrom": "order_notes",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "tableTo": "orders",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "order_notes_author_admin_id_admin_users_id_fk": {
+          "name": "order_notes_author_admin_id_admin_users_id_fk",
+          "tableFrom": "order_notes",
+          "columnsFrom": [
+            "author_admin_id"
+          ],
+          "tableTo": "admin_users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "order_notes_select": {
+          "name": "order_notes_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin', 'system')"
+        },
+        "order_notes_staff_insert": {
+          "name": "order_notes_staff_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('staff', 'admin') and \"order_notes\".\"author_admin_id\" = (select nullif(current_setting('app.admin_user_id', true), '')::uuid)"
+        },
+        "order_notes_system_insert": {
+          "name": "order_notes_system_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.order_status_history": {
+      "name": "order_status_history",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_status": {
+          "name": "from_status",
+          "type": "order_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "to_status": {
+          "name": "to_status",
+          "type": "order_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_type": {
+          "name": "actor_type",
+          "type": "status_actor",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_by_admin_id": {
+          "name": "changed_by_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "order_status_history_order_id_idx": {
+          "name": "order_status_history_order_id_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "order_status_history_order_id_orders_id_fk": {
+          "name": "order_status_history_order_id_orders_id_fk",
+          "tableFrom": "order_status_history",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "tableTo": "orders",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "order_status_history_changed_by_admin_id_admin_users_id_fk": {
+          "name": "order_status_history_changed_by_admin_id_admin_users_id_fk",
+          "tableFrom": "order_status_history",
+          "columnsFrom": [
+            "changed_by_admin_id"
+          ],
+          "tableTo": "admin_users",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "order_status_history_select": {
+          "name": "order_status_history_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin', 'system')"
+        },
+        "order_status_history_staff_insert": {
+          "name": "order_status_history_staff_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "\"order_status_history\".\"changed_by_admin_id\" = (select nullif(current_setting('app.admin_user_id', true), '')::uuid)\n        and (((select current_setting('app.actor', true)) in ('staff') and \"order_status_history\".\"actor_type\" = 'staff')\n          or ((select current_setting('app.actor', true)) in ('admin') and \"order_status_history\".\"actor_type\" = 'admin'))"
+        },
+        "order_status_history_system_insert": {
+          "name": "order_status_history_system_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('system') and \"order_status_history\".\"actor_type\" = 'system'"
+        }
+      },
+      "checkConstraints": {
+        "order_status_history_actor_check": {
+          "name": "order_status_history_actor_check",
+          "value": "(\"order_status_history\".\"actor_type\" = 'system' and \"order_status_history\".\"changed_by_admin_id\" is null)\n        or (\"order_status_history\".\"actor_type\" <> 'system' and \"order_status_history\".\"changed_by_admin_id\" is not null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.orders": {
+      "name": "orders",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_number": {
+          "name": "order_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "('MM-' || nextval('order_number_seq'))"
+        },
+        "guest_lookup_token": {
+          "name": "guest_lookup_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "customer_id": {
+          "name": "customer_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shipping_address": {
+          "name": "shipping_address",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "order_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending_payment'"
+        },
+        "subtotal_usd_cents": {
+          "name": "subtotal_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shipping_usd_cents": {
+          "name": "shipping_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_usd_cents": {
+          "name": "tax_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_usd_cents": {
+          "name": "total_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'USD'"
+        },
+        "canvaschamp_ref": {
+          "name": "canvaschamp_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "carrier": {
+          "name": "carrier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tracking_number": {
+          "name": "tracking_number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "orders_customer_id_idx": {
+          "name": "orders_customer_id_idx",
+          "columns": [
+            {
+              "expression": "customer_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "orders_status_created_at_idx": {
+          "name": "orders_status_created_at_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "orders_email_lower_idx": {
+          "name": "orders_email_lower_idx",
+          "columns": [
+            {
+              "expression": "lower(\"email\")",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "orders_customer_id_customers_id_fk": {
+          "name": "orders_customer_id_customers_id_fk",
+          "tableFrom": "orders",
+          "columnsFrom": [
+            "customer_id"
+          ],
+          "tableTo": "customers",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "orders_order_number_unique": {
+          "name": "orders_order_number_unique",
+          "columns": [
+            "order_number"
+          ],
+          "nullsNotDistinct": false
+        },
+        "orders_guest_lookup_token_unique": {
+          "name": "orders_guest_lookup_token_unique",
+          "columns": [
+            "guest_lookup_token"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "orders_owner_select": {
+          "name": "orders_owner_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "((select current_setting('app.actor', true)) in ('customer') and \"orders\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid))\n      or ((select current_setting('app.actor', true)) in ('customer', 'guest') and \"orders\".\"customer_id\" is null\n        and \"orders\".\"guest_lookup_token\" = (select nullif(current_setting('app.guest_token_hash', true), '')))"
+        },
+        "orders_owner_insert": {
+          "name": "orders_owner_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(((select current_setting('app.actor', true)) in ('customer') and \"orders\".\"customer_id\" = (select nullif(current_setting('app.customer_id', true), '')::uuid))\n      or ((select current_setting('app.actor', true)) in ('customer', 'guest') and \"orders\".\"customer_id\" is null\n        and \"orders\".\"guest_lookup_token\" = (select nullif(current_setting('app.guest_token_hash', true), '')))) and \"orders\".\"status\" = 'pending_payment'"
+        },
+        "orders_staff_select": {
+          "name": "orders_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "orders_staff_update": {
+          "name": "orders_staff_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "orders_system_all": {
+          "name": "orders_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {
+        "orders_order_number_check": {
+          "name": "orders_order_number_check",
+          "value": "\"orders\".\"order_number\" ~ '^MM-[0-9]{6,}$'"
+        },
+        "orders_owner_check": {
+          "name": "orders_owner_check",
+          "value": "\"orders\".\"customer_id\" is not null or \"orders\".\"guest_lookup_token\" is not null"
+        },
+        "orders_guest_lookup_token_hash_check": {
+          "name": "orders_guest_lookup_token_hash_check",
+          "value": "\"orders\".\"guest_lookup_token\" ~ '^[0-9a-f]{64}$'"
+        },
+        "orders_subtotal_check": {
+          "name": "orders_subtotal_check",
+          "value": "\"orders\".\"subtotal_usd_cents\" >= 0"
+        },
+        "orders_shipping_check": {
+          "name": "orders_shipping_check",
+          "value": "\"orders\".\"shipping_usd_cents\" >= 0"
+        },
+        "orders_tax_check": {
+          "name": "orders_tax_check",
+          "value": "\"orders\".\"tax_usd_cents\" >= 0"
+        },
+        "orders_total_check": {
+          "name": "orders_total_check",
+          "value": "\"orders\".\"total_usd_cents\" = \"orders\".\"subtotal_usd_cents\" + \"orders\".\"shipping_usd_cents\" + \"orders\".\"tax_usd_cents\""
+        },
+        "orders_currency_check": {
+          "name": "orders_currency_check",
+          "value": "\"orders\".\"currency\" = 'USD'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.payments": {
+      "name": "payments",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "payment_provider",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_order_id": {
+          "name": "provider_order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_payment_id": {
+          "name": "provider_payment_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "payment_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'created'"
+        },
+        "amount_usd_cents": {
+          "name": "amount_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'USD'"
+        },
+        "refund_amount_usd_cents": {
+          "name": "refund_amount_usd_cents",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refunded_at": {
+          "name": "refunded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "payments_order_id_idx": {
+          "name": "payments_order_id_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "payments_provider_order_id_idx": {
+          "name": "payments_provider_order_id_idx",
+          "columns": [
+            {
+              "expression": "provider_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "payments_order_id_orders_id_fk": {
+          "name": "payments_order_id_orders_id_fk",
+          "tableFrom": "payments",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "tableTo": "orders",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "payments_provider_payment_id_unique": {
+          "name": "payments_provider_payment_id_unique",
+          "columns": [
+            "provider_payment_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "payments_staff_select": {
+          "name": "payments_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "payments_system_all": {
+          "name": "payments_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {
+        "payments_amount_check": {
+          "name": "payments_amount_check",
+          "value": "\"payments\".\"amount_usd_cents\" >= 0"
+        },
+        "payments_refund_check": {
+          "name": "payments_refund_check",
+          "value": "\"payments\".\"refund_amount_usd_cents\" >= 0 and \"payments\".\"refund_amount_usd_cents\" <= \"payments\".\"amount_usd_cents\""
+        },
+        "payments_currency_check": {
+          "name": "payments_currency_check",
+          "value": "\"payments\".\"currency\" = 'USD'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.webhook_events": {
+      "name": "webhook_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "provider": {
+          "name": "provider",
+          "type": "payment_provider",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_event_id": {
+          "name": "provider_event_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "webhook_events_received_at_idx": {
+          "name": "webhook_events_received_at_idx",
+          "columns": [
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "webhook_events_provider_event_key": {
+          "name": "webhook_events_provider_event_key",
+          "columns": [
+            "provider",
+            "provider_event_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
+      "policies": {
+        "webhook_events_system_all": {
+          "name": "webhook_events_system_all",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('system')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('system')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.contact_messages": {
+      "name": "contact_messages",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "order_id": {
+          "name": "order_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "contact_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'new'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "contact_messages_order_id_idx": {
+          "name": "contact_messages_order_id_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "contact_messages_status_idx": {
+          "name": "contact_messages_status_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "contact_messages_order_id_orders_id_fk": {
+          "name": "contact_messages_order_id_orders_id_fk",
+          "tableFrom": "contact_messages",
+          "columnsFrom": [
+            "order_id"
+          ],
+          "tableTo": "orders",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "contact_messages_insert": {
+          "name": "contact_messages_insert",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "mm_app"
+          ],
+          "withCheck": "(select current_setting('app.actor', true)) in ('public', 'guest', 'customer', 'staff', 'admin', 'system')\n        and \"contact_messages\".\"status\" = 'new'"
+        },
+        "contact_messages_staff_select": {
+          "name": "contact_messages_staff_select",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        },
+        "contact_messages_staff_update": {
+          "name": "contact_messages_staff_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "mm_app"
+          ],
+          "using": "(select current_setting('app.actor', true)) in ('staff', 'admin')",
+          "withCheck": "(select current_setting('app.actor', true)) in ('staff', 'admin')"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {
+    "public.admin_role": {
+      "name": "admin_role",
+      "schema": "public",
+      "values": [
+        "admin",
+        "staff"
+      ]
+    },
+    "public.edge_mode": {
+      "name": "edge_mode",
+      "schema": "public",
+      "values": [
+        "none",
+        "wrap",
+        "mirror"
+      ]
+    },
+    "public.order_status": {
+      "name": "order_status",
+      "schema": "public",
+      "values": [
+        "pending_payment",
+        "paid",
+        "sent_to_canvaschamp",
+        "shipped",
+        "delivered",
+        "cancelled",
+        "refunded"
+      ]
+    },
+    "public.payment_provider": {
+      "name": "payment_provider",
+      "schema": "public",
+      "values": [
+        "razorpay"
+      ]
+    },
+    "public.payment_status": {
+      "name": "payment_status",
+      "schema": "public",
+      "values": [
+        "created",
+        "authorized",
+        "captured",
+        "failed",
+        "refunded"
+      ]
+    },
+    "public.status_actor": {
+      "name": "status_actor",
+      "schema": "public",
+      "values": [
+        "system",
+        "staff",
+        "admin"
+      ]
+    },
+    "public.contact_status": {
+      "name": "contact_status",
+      "schema": "public",
+      "values": [
+        "new",
+        "replied"
+      ]
+    }
+  },
+  "schemas": {},
+  "views": {},
+  "sequences": {
+    "public.order_number_seq": {
+      "name": "order_number_seq",
+      "increment": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "startWith": "100001",
+      "cache": "1",
+      "cycle": false,
+      "schema": "public"
+    }
+  },
+  "roles": {},
+  "policies": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

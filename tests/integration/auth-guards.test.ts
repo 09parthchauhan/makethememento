@@ -24,14 +24,15 @@ import { resetData } from "./fixtures";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
 vi.mock("server-only", () => ({}));
-const mockEnv = vi.hoisted(() => ({
-  APP_URL: "https://store.invalid",
-  ADMIN_MFA_ENFORCED: undefined as string | undefined,
-}));
-vi.mock("@/lib/env", () => ({
-  env: mockEnv,
-  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
-}));
+// The real env module, loaded while the removed off-switches are still set in
+// the process environment: they must have no effect on the guards.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../support/real-env");
+  return loadRealEnvModule(importOriginal, {
+    ADMIN_MFA_ENFORCED: "false",
+    TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+  });
+});
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -60,7 +61,6 @@ const { db, close } = connectAsOwner();
 afterAll(close);
 beforeEach(async () => {
   jar.clear();
-  mockEnv.ADMIN_MFA_ENFORCED = undefined;
   await resetData(db);
 });
 
@@ -260,15 +260,13 @@ describe("requireStaffOrAdmin", () => {
     });
   });
 
-  test("allows unverified staff/admin only when server-only ADMIN_MFA_ENFORCED=false", async () => {
-    mockEnv.ADMIN_MFA_ENFORCED = "false";
+  test("a leftover ADMIN_MFA_ENFORCED=false in the environment cannot let an unverified session in", async () => {
     const customerId = await newCustomer("staff@example.test");
     await grantRole("staff@example.test", "staff");
     await signIn(customerId, { twoFactor: false });
-    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
-      role: "staff",
-      twoFactorVerified: false,
-    });
+    await expect(requireStaffOrAdmin()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
   });
 
   test("a linked Google account gives no role; only admin_users does", async () => {
@@ -355,5 +353,90 @@ describe("requireAdmin", () => {
     const customerId = await newCustomer("shopper@example.test");
     await signIn(customerId);
     await expectForbidden(requireAdmin());
+  });
+});
+
+describe("role changes clear MFA verification", () => {
+  async function sessionVerifiedAt(customerId: string): Promise<unknown> {
+    const [row] = await db
+      .select({ verifiedAt: sessions.twoFactorVerifiedAt })
+      .from(sessions)
+      .where(sql`${sessions.userId} = ${customerId}::uuid`);
+    return row?.verifiedAt ?? null;
+  }
+
+  test("promoting a verified staff member to admin by owner SQL (no updated_at bump) needs MFA again", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    const adminUserId = await grantRole("staff@example.test", "staff");
+    await signIn(customerId, { twoFactor: true });
+    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+      role: "staff",
+      twoFactorVerified: true,
+    });
+
+    await db.execute(
+      sql`update public.admin_users set role = 'admin' where id = ${adminUserId}::uuid`,
+    );
+
+    expect(await sessionVerifiedAt(customerId)).toBeNull();
+    await expect(requireAdmin()).rejects.toBeInstanceOf(MfaRequiredError);
+    // The session itself survives: the person re-verifies at /admin/mfa.
+    await expect(requirePrivilegedIdentity()).resolves.toMatchObject({
+      role: "admin",
+      twoFactorVerified: false,
+    });
+  });
+
+  test("a role change made through mm_app by an admin also clears the target's verification", async () => {
+    const actorId = await grantRole("boss@example.test", "admin");
+    const customerId = await newCustomer("admin@example.test");
+    const targetId = await grantRole("admin@example.test", "admin");
+    await signIn(customerId, { twoFactor: true });
+
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local role mm_app`);
+      await tx.execute(
+        actorSettingsQuery({ kind: "admin", adminUserId: actorId }),
+      );
+      await tx.execute(
+        sql`update public.admin_users set role = 'staff' where id = ${targetId}::uuid`,
+      );
+    });
+
+    expect(await sessionVerifiedAt(customerId)).toBeNull();
+    await expect(requireStaffOrAdmin()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
+  });
+
+  test("an update that leaves the role unchanged keeps verification", async () => {
+    const customerId = await newCustomer("staff@example.test");
+    const adminUserId = await grantRole("staff@example.test", "staff");
+    await signIn(customerId, { twoFactor: true });
+
+    await db.execute(
+      sql`update public.admin_users set role = 'staff' where id = ${adminUserId}::uuid`,
+    );
+
+    expect(await sessionVerifiedAt(customerId)).not.toBeNull();
+    await expect(requireStaffOrAdmin()).resolves.toMatchObject({
+      twoFactorVerified: true,
+    });
+  });
+
+  test("only the changed person's sessions lose verification", async () => {
+    const changedCustomer = await newCustomer("staff@example.test");
+    const changedId = await grantRole("staff@example.test", "staff");
+    const otherCustomer = await newCustomer("other@example.test");
+    await grantRole("other@example.test", "staff");
+    await signIn(otherCustomer, { twoFactor: true });
+    await signIn(changedCustomer, { twoFactor: true });
+
+    await db.execute(
+      sql`update public.admin_users set role = 'admin' where id = ${changedId}::uuid`,
+    );
+
+    expect(await sessionVerifiedAt(changedCustomer)).toBeNull();
+    expect(await sessionVerifiedAt(otherCustomer)).not.toBeNull();
   });
 });

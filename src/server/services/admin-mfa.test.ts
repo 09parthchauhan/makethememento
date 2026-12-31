@@ -7,17 +7,18 @@ vi.mock("@/lib/env", () => ({
     UPSTASH_REDIS_REST_TOKEN: "test-token",
     AUTH_SECRET: "test-auth-secret-value-at-least-32-chars",
     TWO_FACTOR_ENCRYPTION_KEY: "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
-    TWO_FACTOR_ALLOW_LEGACY_V1: undefined,
+    TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: undefined,
   },
-  isLegacyMfaV1Allowed: (value: string | undefined) => value === "true",
 }));
 
 import { ForbiddenError } from "@/server/auth/errors";
 import type { PrivilegedIdentityAuth } from "@/server/auth/guards";
 import {
   decryptMfaSecret,
+  encryptMfaSecret,
   generateTotpCode,
   hashRecoveryCode,
+  mfaKeyId,
 } from "@/server/auth/totp";
 import type { DbTransaction } from "@/server/db/client";
 import {
@@ -30,6 +31,7 @@ import {
 } from "./admin-mfa";
 
 const TEST_KEY = Buffer.alloc(32, 0x33).toString("base64");
+const PREVIOUS_KEY = Buffer.alloc(32, 0x77).toString("base64");
 const ADMIN_ID = "00000000-0000-4000-8000-000000000010";
 const SESSION_HASH = "a".repeat(64);
 
@@ -57,6 +59,8 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
   const auditEvents: { action: string; changes: Record<string, unknown> }[] =
     [];
   let sessionsCleared = 0;
+  const credentialReads: { adminUserId: string; sessionTokenHash: string }[] =
+    [];
 
   const state = {
     twoFactorEnabledAt: null as Date | null,
@@ -70,8 +74,7 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
   };
 
   const deps: AdminMfaDeps = {
-    encryptionKey: TEST_KEY,
-    allowLegacyV1: false,
+    keyring: { current: TEST_KEY },
     nowMs: () => nowMs,
     checkRateLimit: async () => rateLimitResult,
     runAsSystem: async (fn) => fn({} as DbTransaction),
@@ -79,14 +82,30 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
       auditEvents.push({ action, changes });
     },
     store: {
-      getCredentials: async () => ({
-        twoFactorEnabledAt: state.twoFactorEnabledAt,
-        twoFactorSecretEncrypted: state.twoFactorSecretEncrypted,
-        twoFactorPendingSecretEncrypted: state.twoFactorPendingSecretEncrypted,
-        twoFactorPendingExpiresAt: state.twoFactorPendingExpiresAt,
-        twoFactorLastStep: state.twoFactorLastStep,
-        updatedAt: state.updatedAt,
-      }),
+      getCredentials: async (_tx, adminUserId, sessionTokenHash) => {
+        credentialReads.push({ adminUserId, sessionTokenHash });
+        return {
+          twoFactorEnabledAt: state.twoFactorEnabledAt,
+          twoFactorSecretEncrypted: state.twoFactorSecretEncrypted,
+          twoFactorPendingSecretEncrypted:
+            state.twoFactorPendingSecretEncrypted,
+          twoFactorPendingExpiresAt: state.twoFactorPendingExpiresAt,
+          twoFactorLastStep: state.twoFactorLastStep,
+          updatedAt: state.updatedAt,
+        };
+      },
+      reencryptSecret: async (_tx, input) => {
+        if (
+          state.twoFactorEnabledAt === null ||
+          state.sessionVerifiedAt === null ||
+          state.twoFactorSecretEncrypted !== input.expectedSecretEncrypted
+        ) {
+          return false;
+        }
+        state.twoFactorSecretEncrypted = input.replacementSecretEncrypted;
+        auditEvents.push({ action: "mfa.secret_reencrypted", changes: {} });
+        return true;
+      },
       setPendingSecret: async (_tx, input) => {
         if (state.twoFactorEnabledAt !== null) return false;
         state.twoFactorPendingSecretEncrypted = input.secretEncrypted;
@@ -201,17 +220,20 @@ function createHarness(initialNowMs = 1_700_000_000_000) {
       failConfirmTx = value;
     },
     sessionsCleared: () => sessionsCleared,
+    credentialReads,
   };
 }
 
 describe("admin MFA service lifecycle", () => {
-  test("enrolls with v2 AAD secret, confirms atomically with audit, and logs no secrets", async () => {
+  test("enrolls with v3 key-id AAD secret, confirms atomically with audit, and logs no secrets", async () => {
     const h = createHarness();
     const auth = makeAuth();
 
     const setup = await startAdminMfaEnrollment(auth, "203.0.113.1", h.deps);
     expect(setup.otpauthUri).toContain(setup.secret);
-    expect(h.state.twoFactorPendingSecretEncrypted).toMatch(/^v2:/);
+    expect(h.state.twoFactorPendingSecretEncrypted).toMatch(
+      new RegExp(`^v3:${mfaKeyId(TEST_KEY)}:`),
+    );
     expect(h.state.twoFactorEnabledAt).toBeNull();
 
     const validCode = generateTotpCode(setup.secret, 1_700_000_000_000);
@@ -294,7 +316,11 @@ describe("admin MFA service lifecycle", () => {
     h.advanceMs(16 * 60 * 1000);
     const encrypted = h.state.twoFactorPendingSecretEncrypted;
     if (!encrypted) throw new Error("expected pending secret");
-    const secret = decryptMfaSecret(encrypted, TEST_KEY, ADMIN_ID);
+    const { secretBase32: secret } = decryptMfaSecret(
+      encrypted,
+      { current: TEST_KEY },
+      ADMIN_ID,
+    );
     const code = generateTotpCode(secret, 1_700_000_000_000 + 16 * 60 * 1000);
     await expect(
       confirmAdminMfaEnrollment(auth, code, null, h.deps),
@@ -338,9 +364,9 @@ describe("admin MFA service lifecycle", () => {
     const rc = confirmed.recoveryCodes[0];
     if (!rc) throw new Error("expected recovery code");
 
-    expect(h.state.recoveryHashes.has(hashRecoveryCode(rc, TEST_KEY))).toBe(
-      true,
-    );
+    expect(
+      h.state.recoveryHashes.has(await hashRecoveryCode(rc, ADMIN_ID)),
+    ).toBe(true);
 
     const results = await Promise.allSettled([
       verifyAdminMfa(auth, { recoveryCode: rc }, null, h.deps),
@@ -406,38 +432,142 @@ describe("admin MFA service lifecycle", () => {
     ]);
   });
 
-  test("POST-004: service enforces allowLegacyV1 policy for stored v1 secrets", async () => {
-    const { createCipheriv, randomBytes } = await import("node:crypto");
+  test("every credential read presents the caller's own session token hash", async () => {
     const start = 1_700_000_000_000;
     const h = createHarness(start);
-    const auth = makeAuth({ mfaEnrolled: true, twoFactorVerified: false });
-    const secret = "JBSWY3DPEHPK3PXP";
-    const iv = randomBytes(12);
-    const cipher = createCipheriv(
-      "aes-256-gcm",
-      Buffer.from(TEST_KEY, "base64"),
-      iv,
+    const auth = makeAuth();
+    const setup = await startAdminMfaEnrollment(auth, null, h.deps);
+    await confirmAdminMfaEnrollment(
+      auth,
+      generateTotpCode(setup.secret, start),
+      null,
+      h.deps,
     );
-    const ct = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    h.state.twoFactorEnabledAt = new Date(start - 60_000);
-    h.state.twoFactorSecretEncrypted = [
-      "v1",
-      iv.toString("base64"),
-      tag.toString("base64"),
-      ct.toString("base64"),
-    ].join(":");
-
-    const code = generateTotpCode(secret, start);
-    await expect(
-      verifyAdminMfa(auth, { code }, null, { ...h.deps, allowLegacyV1: false }),
-    ).rejects.toThrow();
-
-    await expect(
-      verifyAdminMfa(auth, { code }, null, { ...h.deps, allowLegacyV1: true }),
-    ).resolves.toEqual({ verified: true, method: "totp" });
+    h.advanceMs(30_000);
+    await verifyAdminMfa(
+      auth,
+      { code: generateTotpCode(setup.secret, start + 30_000) },
+      null,
+      h.deps,
+    );
+    expect(h.credentialReads.length).toBeGreaterThanOrEqual(3);
+    for (const read of h.credentialReads) {
+      expect(read).toEqual({
+        adminUserId: ADMIN_ID,
+        sessionTokenHash: SESSION_HASH,
+      });
+    }
   });
 
+  test("key rotation: a secret under the previous key verifies and is re-encrypted under the current key", async () => {
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth({ mfaEnrolled: true });
+    const secret = "JBSWY3DPEHPK3PXP";
+    const oldEnvelope = encryptMfaSecret(secret, PREVIOUS_KEY, ADMIN_ID);
+    h.state.twoFactorEnabledAt = new Date(start - 60_000);
+    h.state.twoFactorSecretEncrypted = oldEnvelope;
+    const code = generateTotpCode(secret, start);
+
+    // Without the previous key configured, the old envelope fails closed.
+    await expect(
+      verifyAdminMfa(auth, { code }, null, h.deps),
+    ).rejects.toThrow();
+    expect(h.state.twoFactorSecretEncrypted).toBe(oldEnvelope);
+
+    const rotating = {
+      ...h.deps,
+      keyring: { current: TEST_KEY, previous: PREVIOUS_KEY },
+    };
+    await expect(
+      verifyAdminMfa(auth, { code }, null, rotating),
+    ).resolves.toEqual({ verified: true, method: "totp" });
+    const rewritten = h.state.twoFactorSecretEncrypted;
+    expect(rewritten).not.toBe(oldEnvelope);
+    expect(rewritten?.startsWith(`v3:${mfaKeyId(TEST_KEY)}:`)).toBe(true);
+    // The rewritten envelope opens with the current key alone.
+    expect(
+      decryptMfaSecret(rewritten ?? "", { current: TEST_KEY }, ADMIN_ID),
+    ).toEqual({ secretBase32: secret, needsReencrypt: false });
+    expect(h.auditEvents.map((e) => e.action)).toEqual([
+      "mfa.verify_succeeded",
+      "mfa.secret_reencrypted",
+    ]);
+
+    // A later verify under the current key does not rewrite again.
+    h.advanceMs(30_000);
+    await verifyAdminMfa(
+      auth,
+      { code: generateTotpCode(secret, start + 30_000) },
+      null,
+      rotating,
+    );
+    expect(h.state.twoFactorSecretEncrypted).toBe(rewritten);
+  });
+
+  test("key rotation: confirming a pending secret made under the previous key stores it under the current key", async () => {
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth();
+    const setup = await startAdminMfaEnrollment(auth, null, {
+      ...h.deps,
+      keyring: { current: PREVIOUS_KEY },
+    });
+    await confirmAdminMfaEnrollment(
+      auth,
+      generateTotpCode(setup.secret, start),
+      null,
+      { ...h.deps, keyring: { current: TEST_KEY, previous: PREVIOUS_KEY } },
+    );
+    expect(
+      h.state.twoFactorSecretEncrypted?.startsWith(`v3:${mfaKeyId(TEST_KEY)}:`),
+    ).toBe(true);
+  });
+
+  test("a failed TOTP check under the previous key does not re-encrypt", async () => {
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth({ mfaEnrolled: true });
+    const oldEnvelope = encryptMfaSecret(
+      "JBSWY3DPEHPK3PXP",
+      PREVIOUS_KEY,
+      ADMIN_ID,
+    );
+    h.state.twoFactorEnabledAt = new Date(start - 60_000);
+    h.state.twoFactorSecretEncrypted = oldEnvelope;
+    await expect(
+      verifyAdminMfa(auth, { code: "000000" }, null, {
+        ...h.deps,
+        keyring: { current: TEST_KEY, previous: PREVIOUS_KEY },
+      }),
+    ).rejects.toMatchObject({ code: "mfa_invalid_code" });
+    expect(h.state.twoFactorSecretEncrypted).toBe(oldEnvelope);
+  });
+
+  test("recovery codes keep working across a key rotation", async () => {
+    const start = 1_700_000_000_000;
+    const h = createHarness(start);
+    const auth = makeAuth();
+    const setup = await startAdminMfaEnrollment(auth, null, {
+      ...h.deps,
+      keyring: { current: PREVIOUS_KEY },
+    });
+    const confirmed = await confirmAdminMfaEnrollment(
+      auth,
+      generateTotpCode(setup.secret, start),
+      null,
+      { ...h.deps, keyring: { current: PREVIOUS_KEY } },
+    );
+    const rc = confirmed.recoveryCodes[0];
+    if (!rc) throw new Error("expected recovery code");
+    // After rotation with the old key fully removed, the code still verifies.
+    await expect(
+      verifyAdminMfa(auth, { recoveryCode: rc }, null, {
+        ...h.deps,
+        keyring: { current: TEST_KEY },
+      }),
+    ).resolves.toEqual({ verified: true, method: "recovery" });
+  });
   test("fails closed when rate limiter reports limited or unavailable", async () => {
     const h = createHarness();
     const auth = makeAuth();

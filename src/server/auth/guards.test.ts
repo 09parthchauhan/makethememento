@@ -11,8 +11,6 @@ import { PRIVILEGED_SESSION_MAX_AGE_SECONDS } from "./session-store";
 vi.mock("server-only", () => ({}));
 
 const mockState = vi.hoisted(() => ({
-  appUrl: "https://store.invalid",
-  adminMfaEnforced: undefined as string | undefined,
   cookieMap: new Map<string, string>(),
   sessionContext: null as null | {
     customer: {
@@ -36,15 +34,15 @@ const mockState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/env", () => ({
-  get env() {
-    return {
-      APP_URL: mockState.appUrl,
-      ADMIN_MFA_ENFORCED: mockState.adminMfaEnforced,
-    };
-  },
-  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
-}));
+// The real env module, loaded while the removed off-switches are still set in
+// the process environment: they must have no effect on the guards.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../../../tests/support/real-env");
+  return loadRealEnvModule(importOriginal, {
+    ADMIN_MFA_ENFORCED: "false",
+    TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+  });
+});
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -136,7 +134,6 @@ function makeContext(overrides?: {
 
 beforeEach(() => {
   mockState.cookieMap.clear();
-  mockState.adminMfaEnforced = undefined;
   mockState.sessionContext = null;
 });
 
@@ -246,16 +243,18 @@ describe("guards MFA enforcement", () => {
     await expect(requireAdmin()).rejects.toBeInstanceOf(ForbiddenError);
   });
 
-  test("respects server-only Phase A rollout flag ADMIN_MFA_ENFORCED=false with single lookup", async () => {
+  test("a leftover ADMIN_MFA_ENFORCED=false cannot disable enforcement", async () => {
+    const envModule = await import("@/lib/env");
+    expect(envModule.env).not.toHaveProperty("ADMIN_MFA_ENFORCED");
+    expect(envModule.env).not.toHaveProperty("TWO_FACTOR_ALLOW_LEGACY_V1");
     mockState.cookieMap.set(SESSION_COOKIE, generateToken());
-    mockState.adminMfaEnforced = "false";
     mockState.sessionContext = makeContext({ twoFactorVerifiedAt: null });
-    await expect(resolveStaffOrAdminAccess()).resolves.toMatchObject({
-      role: "admin",
-      mfaEnrolled: true,
-      twoFactorVerified: false,
-    });
-    // requireVerifiedAdminIdentity always enforces MFA even during Phase A.
+    await expect(resolveStaffOrAdminAccess()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
+    await expect(requireStaffOrAdmin()).rejects.toBeInstanceOf(
+      MfaRequiredError,
+    );
     await expect(requireVerifiedAdminIdentity()).rejects.toBeInstanceOf(
       MfaRequiredError,
     );

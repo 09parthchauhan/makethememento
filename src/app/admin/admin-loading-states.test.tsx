@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "vitest";
 
-import AdminCategoriesLoading from "./categories/loading";
+import AdminCategoriesLoading from "./(verified)/categories/loading";
 import AdminLoading from "./loading";
-import AdminProductsLoading from "./products/loading";
+import AdminProductsLoading from "./(verified)/products/loading";
 import { AdminCategoriesContent } from "@/features/admin/catalogue/admin-categories-page";
 import { AdminDashboardContent } from "@/features/admin/catalogue/admin-dashboard-page";
 import { AdminProductsListContent } from "@/features/admin/catalogue/admin-products-list-page";

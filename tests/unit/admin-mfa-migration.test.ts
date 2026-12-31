@@ -102,3 +102,55 @@ describe("0008_admin_mfa.sql static security invariants", () => {
     }
   });
 });
+
+const hardeningSql = readFileSync(
+  join(process.cwd(), "src/server/db/migrations/0009_admin_mfa_hardening.sql"),
+  "utf8",
+);
+
+describe("0009_admin_mfa_hardening.sql static security invariants", () => {
+  test("narrows mfa_get_credentials behind a live session token hash", () => {
+    expect(hardeningSql).toContain(
+      'DROP FUNCTION "public"."mfa_get_credentials"(uuid)',
+    );
+    expect(hardeningSql).toContain(
+      '"mfa_get_credentials"(p_admin_user_id uuid, p_session_token_hash text)',
+    );
+    expect(hardeningSql).toContain(
+      "current_setting('app.actor', true) IS DISTINCT FROM 'system'",
+    );
+  });
+
+  test("re-encryption is system-actor only, SECURITY DEFINER, and audits atomically", () => {
+    expect(hardeningSql).toContain(
+      'CREATE FUNCTION "public"."mfa_reencrypt_secret"',
+    );
+    expect(hardeningSql).toContain(
+      'REVOKE ALL ON FUNCTION "public"."mfa_reencrypt_secret"(uuid, text, text, text) FROM PUBLIC',
+    );
+    expect(hardeningSql).toContain("GRANT EXECUTE");
+    expect(hardeningSql).toContain("'mfa.secret_reencrypted'");
+    expect(hardeningSql).not.toContain("p_write_audit");
+  });
+
+  test("a role change clears session MFA verification through a SECURITY DEFINER trigger", () => {
+    expect(hardeningSql).toContain(
+      'CREATE TRIGGER "admin_users_role_change_clears_mfa"',
+    );
+    expect(hardeningSql).toContain(
+      'AFTER UPDATE OF "role" ON "public"."admin_users"',
+    );
+    expect(hardeningSql).toContain('"two_factor_verified_at" = NULL');
+    expect(hardeningSql).toContain(
+      'REVOKE ALL ON FUNCTION "public"."admin_role_change_clears_mfa"() FROM PUBLIC',
+    );
+  });
+
+  test("revokes PUBLIC and the Supabase API roles from the new functions", () => {
+    expect(hardeningSql).toContain(
+      'REVOKE ALL ON FUNCTION "public"."mfa_get_credentials"(uuid, text) FROM PUBLIC',
+    );
+    expect(hardeningSql).toContain("anon");
+    expect(hardeningSql).toContain("authenticated");
+  });
+});

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { env, isAdminMfaEnforced } from "@/lib/env";
+import { env } from "@/lib/env";
 import { generateToken, hashToken } from "@/server/auth/tokens";
 import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
 import {
@@ -18,8 +18,8 @@ import { connectAsOwner, type TestTx } from "./db";
 import { resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
-// The real env module with ADMIN_MFA_ENFORCED unset: guards.ts runs the real
-// isAdminMfaEnforced() on the production default.
+// The real env module: admin MFA enforcement is unconditional and the retired
+// ADMIN_MFA_ENFORCED switch is stripped from the validated result.
 vi.mock("@/lib/env", async (importOriginal) => {
   const { loadRealEnvModule } = await import("../support/real-env");
   return loadRealEnvModule(importOriginal);
@@ -208,9 +208,8 @@ beforeEach(async () => {
 });
 
 describe("MFA enforcement on every /api/admin handler", () => {
-  test("runs the real env module with the production MFA default", () => {
-    expect(env.ADMIN_MFA_ENFORCED).toBeUndefined();
-    expect(isAdminMfaEnforced(env.ADMIN_MFA_ENFORCED)).toBe(true);
+  test("runs the real env module, which exposes no MFA off-switch", () => {
+    expect(env).not.toHaveProperty("ADMIN_MFA_ENFORCED");
   });
 
   test("every verified-admin expectation matches a discovered handler", () => {

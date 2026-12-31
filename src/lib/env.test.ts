@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 
-import type {
-  isAdminMfaEnforced as AdminMfaEnforcedFlag,
-  validateServerEnv as ServerEnvValidator,
-} from "./env";
+import type { validateServerEnv as ServerEnvValidator } from "./env";
 import { publicEnv, publicEnvSchema, validateFrontendEnv } from "./env.public";
 import { resolveRuntimeMode } from "./mock-mode";
 
@@ -33,13 +30,12 @@ const fixture = {
 };
 
 let validateServerEnv: typeof ServerEnvValidator;
-let isAdminMfaEnforced: typeof AdminMfaEnforcedFlag;
 
 beforeAll(async () => {
   for (const [name, value] of Object.entries(fixture)) {
     vi.stubEnv(name, value);
   }
-  ({ validateServerEnv, isAdminMfaEnforced } = await import("./env"));
+  ({ validateServerEnv } = await import("./env"));
 });
 
 afterAll(() => {
@@ -245,33 +241,9 @@ describe("server environment boundary", () => {
     }
   });
 
-  describe("isAdminMfaEnforced (the production default)", () => {
-    // Runs the real parser and the real flag function together, so changing
-    // the default to "off unless set" fails the unset and empty cases.
-    test.each([
-      ["unset", undefined, true],
-      ["empty", "", true],
-      ["true", "true", true],
-      ["false", "false", false],
-    ] as const)(
-      "ADMIN_MFA_ENFORCED %s means enforced=%s",
-      (_label, ADMIN_MFA_ENFORCED, enforced) => {
-        const parsed = validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED });
-        expect(isAdminMfaEnforced(parsed.ADMIN_MFA_ENFORCED)).toBe(enforced);
-      },
-    );
+  describe("TWO_FACTOR_ENCRYPTION_KEY and TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS", () => {
+    const previousKey = Buffer.alloc(32, 0x5b).toString("base64");
 
-    test.each(["FALSE", "off", "0", "no", " false"])(
-      "ADMIN_MFA_ENFORCED=%j fails validation instead of switching enforcement",
-      (ADMIN_MFA_ENFORCED) => {
-        expect(() =>
-          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED }),
-        ).toThrow("ADMIN_MFA_ENFORCED");
-      },
-    );
-  });
-
-  describe("TWO_FACTOR_ENCRYPTION_KEY and ADMIN_MFA_ENFORCED", () => {
     test.each([
       "short",
       Buffer.alloc(16, 0x11).toString("base64"),
@@ -283,46 +255,148 @@ describe("server environment boundary", () => {
       ).toThrow("TWO_FACTOR_ENCRYPTION_KEY");
     });
 
-    test.each([undefined, "", "true", "false"])(
-      "accepts ADMIN_MFA_ENFORCED=%j",
-      (ADMIN_MFA_ENFORCED) => {
-        expect(
-          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED })
-            .ADMIN_MFA_ENFORCED,
-        ).toBe(ADMIN_MFA_ENFORCED);
+    test.each([undefined, ""])(
+      "accepts an unset previous key (%j)",
+      (TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS }),
+        ).not.toThrow();
       },
     );
 
-    test.each(["TRUE", "1", "yes", "off"])(
-      "rejects invalid ADMIN_MFA_ENFORCED=%j",
-      (ADMIN_MFA_ENFORCED) => {
+    test("accepts a different valid previous key", () => {
+      expect(
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: previousKey,
+        }).TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS,
+      ).toBe(previousKey);
+    });
+
+    test.each([
+      "short",
+      Buffer.alloc(16, 0x11).toString("base64"),
+      ` ${previousKey} `,
+    ])("rejects invalid TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS (%j)", (value) => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: value,
+        }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS");
+    });
+
+    test("rejects a previous key equal to the current key", () => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: fixture.TWO_FACTOR_ENCRYPTION_KEY,
+        }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS");
+    });
+  });
+
+  describe("removed MFA off-switches", () => {
+    const productionFixture = { ...fixture, APP_URL: "https://store.invalid" };
+    const realProduction = [
+      ["VERCEL_ENV unset", { NODE_ENV: "production" }],
+      ["VERCEL_ENV empty", { NODE_ENV: "production", VERCEL_ENV: "" }],
+      [
+        "VERCEL_ENV=production",
+        { NODE_ENV: "production", VERCEL_ENV: "production" },
+      ],
+    ] as const;
+
+    test.each(realProduction)(
+      "ADMIN_MFA_ENFORCED=false fails startup in real production (%s)",
+      (_label, runtime) => {
         expect(() =>
-          validateServerEnv({ ...fixture, ADMIN_MFA_ENFORCED }),
+          validateServerEnv({
+            ...productionFixture,
+            ...runtime,
+            ADMIN_MFA_ENFORCED: "false",
+          }),
         ).toThrow("ADMIN_MFA_ENFORCED");
       },
     );
 
-    test.each([undefined, "", "true", "false"])(
-      "accepts TWO_FACTOR_ALLOW_LEGACY_V1=%j",
-      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
-        expect(
-          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 })
-            .TWO_FACTOR_ALLOW_LEGACY_V1,
-        ).toBe(TWO_FACTOR_ALLOW_LEGACY_V1);
+    test.each(realProduction)(
+      "TWO_FACTOR_ALLOW_LEGACY_V1=true fails startup in real production (%s)",
+      (_label, runtime) => {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            ...runtime,
+            TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+          }),
+        ).toThrow("TWO_FACTOR_ALLOW_LEGACY_V1");
       },
     );
 
-    test.each(["TRUE", "1", "yes", "on"])(
-      "rejects invalid TWO_FACTOR_ALLOW_LEGACY_V1=%j",
-      (TWO_FACTOR_ALLOW_LEGACY_V1) => {
+    test.each(["FALSE", "off", "0", " false", "no"])(
+      "any other weakening ADMIN_MFA_ENFORCED value (%j) also fails in real production",
+      (ADMIN_MFA_ENFORCED) => {
         expect(() =>
-          validateServerEnv({ ...fixture, TWO_FACTOR_ALLOW_LEGACY_V1 }),
-        ).toThrow("TWO_FACTOR_ALLOW_LEGACY_V1");
+          validateServerEnv({
+            ...productionFixture,
+            NODE_ENV: "production",
+            ADMIN_MFA_ENFORCED,
+          }),
+        ).toThrow("ADMIN_MFA_ENFORCED");
+      },
+    );
+
+    test("harmless leftovers do not block a production deploy", () => {
+      for (const leftovers of [
+        { ADMIN_MFA_ENFORCED: "true", TWO_FACTOR_ALLOW_LEGACY_V1: "false" },
+        { ADMIN_MFA_ENFORCED: "", TWO_FACTOR_ALLOW_LEGACY_V1: "" },
+      ]) {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            NODE_ENV: "production",
+            ...leftovers,
+          }),
+        ).not.toThrow();
+      }
+    });
+
+    test("the error names the variable but never echoes its value", () => {
+      try {
+        validateServerEnv({
+          ...productionFixture,
+          NODE_ENV: "production",
+          ADMIN_MFA_ENFORCED: "off-for-debugging",
+        });
+        expect.fail("A disabled MFA switch was accepted in production");
+      } catch (error) {
+        expect(String(error)).toContain("ADMIN_MFA_ENFORCED");
+        expect(String(error)).not.toContain("off-for-debugging");
+      }
+    });
+
+    test.each([
+      ["development", { NODE_ENV: "development" }],
+      ["test", { NODE_ENV: "test" }],
+      [
+        "a Vercel preview build",
+        { NODE_ENV: "production", VERCEL_ENV: "preview" },
+      ],
+    ] as const)(
+      "outside real production (%s) the switches are inert and never exposed",
+      (_label, runtime) => {
+        const parsed = validateServerEnv({
+          ...productionFixture,
+          ...runtime,
+          ADMIN_MFA_ENFORCED: "false",
+          TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+        });
+        expect(parsed).not.toHaveProperty("ADMIN_MFA_ENFORCED");
+        expect(parsed).not.toHaveProperty("TWO_FACTOR_ALLOW_LEGACY_V1");
       },
     );
   });
 });
-
 describe("public environment boundary", () => {
   test("validates only allowlisted frontend values in development mock mode", () => {
     const input = {
