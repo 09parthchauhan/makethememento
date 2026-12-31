@@ -33,7 +33,7 @@
     "@upstash/redis": "1.41.0",
     "drizzle-orm": "0.45.4",
     "inngest": "4.28.1",
-    "konva": "10.12.0",
+    "konva": "10.14.0",
     "next": "16.5.3",
     "next-auth": "4.24.15",
     "postgres": "4.3.0",
