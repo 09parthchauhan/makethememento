@@ -2,7 +2,7 @@ import "server-only";
 
 import { cookies } from "next/headers";
 
-import { env, isAdminMfaEnforced } from "@/lib/env";
+import { env } from "@/lib/env";
 import { assertBackendServicesAvailable } from "@/lib/mock-mode";
 import { withDbActor } from "@/server/db/client";
 
@@ -145,8 +145,7 @@ export async function requirePrivilegedIdentity(): Promise<PrivilegedIdentityAut
 
 /**
  * Single-query staff/admin check returning mfaEnrolled alongside the standard
- * auth fields (avoids a duplicate session lookup in resolveAdminAccess during
- * Phase A rollout when ADMIN_MFA_ENFORCED=false).
+ * auth fields (avoids a duplicate session lookup in resolveAdminAccess).
  */
 export async function resolveStaffOrAdminAccess(): Promise<
   StaffOrAdminAuth & { mfaEnrolled: boolean }
@@ -161,7 +160,7 @@ export async function resolveStaffOrAdminAccess(): Promise<
   }
   const mfaEnrolled = admin.twoFactorEnabledAt !== null;
   const twoFactorVerified = hasFreshMfaVerification(context);
-  if (isAdminMfaEnforced(env.ADMIN_MFA_ENFORCED) && !twoFactorVerified) {
+  if (!twoFactorVerified) {
     throw new MfaRequiredError({
       role: admin.role,
       enrolled: mfaEnrolled,
@@ -178,8 +177,8 @@ export async function resolveStaffOrAdminAccess(): Promise<
 }
 
 /**
- * A signed-in staff member or admin. Enforces fresh MFA verification by default
- * (unless the server-only rollout flag ADMIN_MFA_ENFORCED is explicitly "false").
+ * A signed-in staff member or admin. Enforces fresh MFA verification
+ * unconditionally; there is no runtime switch that can disable it.
  */
 export async function requireStaffOrAdmin(): Promise<StaffOrAdminAuth> {
   const access = await resolveStaffOrAdminAccess();
@@ -201,8 +200,8 @@ export async function requireAdmin(): Promise<StaffOrAdminAuth> {
 
 /**
  * Single-query MFA-verified admin identity guard (used by POST /api/admin/mfa/reset).
- * Always enforces role === "admin" AND fresh MFA verification regardless of
- * the ADMIN_MFA_ENFORCED rollout flag, eliminating any double-lookup TOCTOU window.
+ * Always enforces role === "admin" AND fresh MFA verification in the same
+ * lookup as the identity, eliminating any double-lookup TOCTOU window.
  */
 export async function requireVerifiedAdminIdentity(): Promise<PrivilegedIdentityAuth> {
   const { context, tokenHash } = await currentSession();

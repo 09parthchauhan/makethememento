@@ -1,18 +1,18 @@
 import { globSync } from "node:fs";
 import { join } from "node:path";
 
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type * as SessionStoreModule from "@/server/auth/session-store";
 import type { SessionContext } from "@/server/auth/session-store";
 import { generateToken } from "@/server/auth/tokens";
 
-// The real resolveAdminAccess(), the real guards and the real env module (with
-// ADMIN_MFA_ENFORCED unset) run here. Only the cookie jar, the database client
+// The real resolveAdminAccess(), the real guards and the real env module run
+// here. Only the cookie jar, the database client
 // and the session row lookup are test doubles, so removing MFA enforcement from
-// guards.ts, or making the env default "off unless set", makes these pages
-// render instead of redirecting.
+// guards.ts makes these pages render instead of redirecting.
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", async (importOriginal) => {
   const { loadRealEnvModule } = await import("../../../tests/support/real-env");
@@ -57,8 +57,11 @@ const guardedPages = allPages.filter((file) => file !== PRE_MFA_PAGE);
 
 type PageModule = { default: (props: unknown) => Promise<unknown> };
 
+const pageModules = new Map<string, PageModule>();
+
 async function renderPage(file: string): Promise<unknown> {
-  const mod = (await import(join(root, "src/app/admin", file))) as PageModule;
+  const mod = pageModules.get(file);
+  if (!mod) throw new Error(`page module not preloaded: ${file}`);
   const params = Object.fromEntries(
     [...file.matchAll(/\[([^\]]+)\]/g)].map((match) => [
       match[1] ?? "",
@@ -140,6 +143,26 @@ const unverifiedSessions = [
   },
 ];
 
+type LayoutComponent = (props: { children: ReactNode }) => Promise<ReactNode>;
+
+// Layouts and pages are imported once up front: their module graphs are heavy
+// and paying that cost inside each timed test made the suite flaky under load.
+let verifiedLayout: LayoutComponent;
+let rootLayout: LayoutComponent;
+
+beforeAll(async () => {
+  for (const file of allPages) {
+    pageModules.set(
+      file,
+      (await import(join(root, "src/app/admin", file))) as PageModule,
+    );
+  }
+  [verifiedLayout, rootLayout] = await Promise.all([
+    import("./(verified)/layout").then((m) => m.default),
+    import("./layout").then((m) => m.default),
+  ]);
+});
+
 beforeEach(() => {
   mockLoadSessionContext.mockReset();
   mockRedirect.mockClear();
@@ -150,11 +173,11 @@ describe("admin pages enforce MFA through the real guard", () => {
     expect(allPages).toContain(PRE_MFA_PAGE);
     expect(guardedPages).toEqual(
       expect.arrayContaining([
-        "page.tsx",
-        "categories/page.tsx",
-        "products/page.tsx",
-        "products/new/page.tsx",
-        "products/[id]/page.tsx",
+        "(verified)/page.tsx",
+        "(verified)/categories/page.tsx",
+        "(verified)/products/page.tsx",
+        "(verified)/products/new/page.tsx",
+        "(verified)/products/[id]/page.tsx",
       ]),
     );
   });
@@ -185,27 +208,33 @@ describe("admin pages enforce MFA through the real guard", () => {
     });
   });
 
-  // Documents current behaviour, not the intended design. The layout passes
-  // children through for an mfa_required session and relies on every page to
-  // call its own guard and redirect. A page added without that guard would
-  // render admin content to an unverified session. The layout should redirect
-  // to /admin/mfa itself (except on /admin/mfa); when it does, flip these
-  // assertions.
-  test("KNOWN GAP: layout does not redirect unverified sessions; fixed in fix-admin-mfa-hardening", async () => {
+  // Defence in depth: the layout wrapping every admin page except /admin/mfa
+  // redirects on its own, so a page added without its own guard still cannot
+  // render admin content to an unverified session.
+  test.each(unverifiedSessions)(
+    "the verified-only admin layout redirects to /admin/mfa: $label",
+    async ({ context }) => {
+      mockLoadSessionContext.mockResolvedValue(context);
+      await expect(
+        verifiedLayout({ children: <div>PROTECTED_ADMIN_CHILD</div> }),
+      ).rejects.toThrow("NEXT_REDIRECT:/admin/mfa");
+      expect(mockLoadSessionContext).toHaveBeenCalledTimes(1);
+      expect(mockRedirect).toHaveBeenCalledWith("/admin/mfa");
+    },
+  );
+
+  test("the root admin layout still renders /admin/mfa for an unverified session, without navigation", async () => {
     mockLoadSessionContext.mockResolvedValue(
       googleSession({ role: "admin", enrolled: true, verifiedAt: () => null }),
     );
-    const { default: AdminLayout } = await import("./layout");
-    const element = await AdminLayout({
-      children: <div>PROTECTED_ADMIN_CHILD</div>,
+    const element = await rootLayout({
+      children: <div>MFA_PAGE_CONTENT</div>,
     });
     const markup = renderToStaticMarkup(element);
-    expect(mockLoadSessionContext).toHaveBeenCalledTimes(1);
     expect(mockRedirect).not.toHaveBeenCalled();
-    expect(markup).toContain("PROTECTED_ADMIN_CHILD");
+    expect(markup).toContain("MFA_PAGE_CONTENT");
     expect(markup).not.toContain('aria-label="Admin navigation"');
   });
-
   test("the MFA page itself stays reachable for an unverified session", async () => {
     mockLoadSessionContext.mockResolvedValue(
       googleSession({ role: "admin", enrolled: true, verifiedAt: () => null }),

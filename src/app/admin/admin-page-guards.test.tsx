@@ -30,12 +30,13 @@ vi.mock("next/navigation", () => ({
   redirect: (target: string) => mockRedirect(target),
 }));
 
-import AdminCategoriesRoute from "./categories/page";
+import AdminCategoriesRoute from "./(verified)/categories/page";
+import VerifiedAdminLayout from "./(verified)/layout";
+import AdminHomeRoute from "./(verified)/page";
+import AdminProductDetailRoute from "./(verified)/products/[id]/page";
+import AdminProductCreateRoute from "./(verified)/products/new/page";
+import AdminProductsRoute from "./(verified)/products/page";
 import AdminLayout from "./layout";
-import AdminHomeRoute from "./page";
-import AdminProductDetailRoute from "./products/[id]/page";
-import AdminProductCreateRoute from "./products/new/page";
-import AdminProductsRoute from "./products/page";
 
 const deniedCases = [
   {
@@ -127,11 +128,9 @@ describe("Admin layout and page access guards", () => {
     expect(markup).toContain("PROTECTED_ADMIN_CHILD");
   });
 
-  // The layout still renders children for an mfa_required session. That is a
-  // known gap, not the intended behaviour: protection currently depends on
-  // each page redirecting itself (asserted below). See the KNOWN GAP test in
-  // admin-page-mfa-enforcement.test.tsx.
-  test("AdminLayout hides admin navigation when MFA verification is required (children still render: known gap)", async () => {
+  // The root layout also wraps /admin/mfa, so it must still render children
+  // for an mfa_required session; the (verified) layout below redirects.
+  test("AdminLayout hides admin navigation when MFA verification is required", async () => {
     mockResolveAdminAccess.mockResolvedValue({
       kind: "mfa_required",
       role: "admin",
@@ -143,6 +142,46 @@ describe("Admin layout and page access guards", () => {
     const markup = renderToStaticMarkup(element);
     expect(markup).toContain("MFA_ROUTE_CONTENT");
     expect(markup).not.toContain('aria-label="Admin navigation"');
+  });
+
+  test("VerifiedAdminLayout redirects an mfa_required session before rendering children", async () => {
+    mockRedirect.mockClear();
+    mockResolveAdminAccess.mockResolvedValue({
+      kind: "mfa_required",
+      role: "staff",
+      enrolled: false,
+    });
+    await expect(
+      VerifiedAdminLayout({ children: <div>PROTECTED_ADMIN_CHILD</div> }),
+    ).rejects.toThrow("NEXT_REDIRECT:/admin/mfa");
+    expect(mockRedirect).toHaveBeenCalledWith("/admin/mfa");
+  });
+
+  test.each(deniedCases)(
+    "VerifiedAdminLayout blocks children on $kind",
+    async ({ kind, expectedText }) => {
+      mockResolveAdminAccess.mockResolvedValue({ kind });
+      const markup = renderToStaticMarkup(
+        await VerifiedAdminLayout({
+          children: <div>PROTECTED_ADMIN_CHILD</div>,
+        }),
+      );
+      expect(markup).toContain(expectedText);
+      expect(markup).not.toContain("PROTECTED_ADMIN_CHILD");
+    },
+  );
+
+  test("VerifiedAdminLayout renders children for a verified session", async () => {
+    mockResolveAdminAccess.mockResolvedValue({
+      kind: "authorized",
+      role: "admin",
+      twoFactorVerified: true,
+      mfaEnrolled: true,
+    });
+    const markup = renderToStaticMarkup(
+      await VerifiedAdminLayout({ children: <div>PROTECTED_ADMIN_CHILD</div> }),
+    );
+    expect(markup).toContain("PROTECTED_ADMIN_CHILD");
   });
 
   test.each([

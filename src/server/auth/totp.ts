@@ -1,10 +1,14 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   createHmac,
   randomBytes,
+  scrypt as scryptCallback,
   timingSafeEqual,
+  type ScryptOptions,
 } from "node:crypto";
+import { promisify } from "node:util";
 
 export const TOTP_PERIOD_SECONDS = 30;
 export const TOTP_DIGITS = 6;
@@ -13,18 +17,28 @@ export const PENDING_ENROLLMENT_TTL_MS = 15 * 60 * 1000;
 export const RECOVERY_CODE_COUNT = 10;
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const LEGACY_ENVELOPE_VERSION = "v1";
-const CURRENT_ENVELOPE_VERSION = "v2";
+const ENVELOPE_VERSION = "v3";
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
 const SECRET_BYTES = 20;
 const AUTH_TAG_BYTES = 16;
+const KEY_ID_HEX = 16;
 const OTP_PATTERN = /^\d{6}$/;
 const CANONICAL_KEY_BASE64 = /^[A-Za-z0-9+/]{43}=$/;
 const STRICT_BASE64 =
   /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+const KEY_ID_PATTERN = /^[0-9a-f]{16}$/;
 const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 chars (no 0/O/1/I)
 const RECOVERY_CODE_LENGTH = 16; // 4 groups of 4 chars (80 bits entropy)
+const RECOVERY_SCRYPT: ScryptOptions = { N: 16384, r: 8, p: 1 };
+const RECOVERY_KEY_BYTES = 32;
+
+const scryptAsync = promisify(scryptCallback) as (
+  password: string,
+  salt: string,
+  keylen: number,
+  options: ScryptOptions,
+) => Promise<Buffer>;
 
 /**
  * Thrown for invalid encryption keys or corrupted encrypted MFA payloads.
@@ -53,6 +67,16 @@ export function parseMfaEncryptionKey(keyBase64: string): Buffer {
   return Buffer.from(keyBase64, "base64");
 }
 
+/**
+ * A stable, non-secret identifier for an encryption key, stored inside every
+ * envelope so rotation can tell which key wrote it. It is a truncated hash of
+ * the key and never reveals key material.
+ */
+export function mfaKeyId(keyBase64: string): string {
+  const key = parseMfaEncryptionKey(keyBase64);
+  return createHash("sha256").update(key).digest("hex").slice(0, KEY_ID_HEX);
+}
+
 function decodeCanonicalBase64(input: string): Buffer {
   if (input.length === 0 || !STRICT_BASE64.test(input)) {
     throw new MfaCryptoError("Invalid encrypted MFA secret.");
@@ -64,21 +88,16 @@ function decodeCanonicalBase64(input: string): Buffer {
   return decoded;
 }
 
-function buildSecretAad(adminUserId: string): Buffer {
+function buildSecretAad(adminUserId: string, keyId: string): Buffer {
   if (typeof adminUserId !== "string" || adminUserId.trim().length === 0) {
     throw new MfaCryptoError("Invalid MFA encryption context.");
   }
+  if (!KEY_ID_PATTERN.test(keyId)) {
+    throw new MfaCryptoError("Invalid MFA encryption context.");
+  }
   return Buffer.from(
-    `mm:mfa-totp:${CURRENT_ENVELOPE_VERSION}:${adminUserId.trim().toLowerCase()}`,
+    `mm:mfa-totp:${ENVELOPE_VERSION}:${keyId}:${adminUserId.trim().toLowerCase()}`,
     "utf8",
-  );
-}
-
-/** Returns true when an envelope uses the legacy v1 format (without AAD). */
-export function isLegacyMfaEnvelope(envelope: string): boolean {
-  return (
-    typeof envelope === "string" &&
-    envelope.startsWith(`${LEGACY_ENVELOPE_VERSION}:`)
   );
 }
 
@@ -254,8 +273,10 @@ export function buildOtpAuthUri({
 }
 
 /**
- * Encrypts a TOTP secret using AES-256-GCM (v2 envelope) with a random 96-bit
- * IV and AAD bound to the envelope version and lowercased adminUserId.
+ * Encrypts a TOTP secret using AES-256-GCM as a v3 envelope:
+ * `v3:<keyId>:<iv>:<tag>:<ciphertext>`. The key id records which key
+ * encrypted the payload (so rotation can pick the decrypt key), and the AAD
+ * binds the envelope to the version, key id, and lowercased adminUserId.
  */
 export function encryptMfaSecret(
   plaintextSecret: string,
@@ -266,7 +287,8 @@ export function encryptMfaSecret(
     throw new MfaCryptoError("Invalid TOTP secret.");
   }
   const key = parseMfaEncryptionKey(keyBase64);
-  const aad = buildSecretAad(adminUserId);
+  const keyId = mfaKeyId(keyBase64);
+  const aad = buildSecretAad(adminUserId, keyId);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(aad);
@@ -276,47 +298,72 @@ export function encryptMfaSecret(
   ]);
   const authTag = cipher.getAuthTag();
   return [
-    CURRENT_ENVELOPE_VERSION,
+    ENVELOPE_VERSION,
+    keyId,
     iv.toString("base64"),
     authTag.toString("base64"),
     ciphertext.toString("base64"),
   ].join(":");
 }
 
+/** The current and (during a rotation) the previous MFA encryption keys. */
+export type MfaKeyring = { current: string; previous?: string | null };
+
+export type DecryptedMfaSecret = {
+  secretBase32: string;
+  /**
+   * True when the envelope was opened with the previous key: the caller
+   * should rewrite it under the current key after a successful verification.
+   */
+  needsReencrypt: boolean;
+};
+
 /**
- * Decrypts a versioned AES-256-GCM encrypted TOTP secret.
- * - v2 enforces AAD binding to adminUserId (prevents cross-account transplantation).
- * - v1 (legacy, no AAD) is rejected by default unless the server-only option
- *   `allowLegacyV1: true` is explicitly supplied during a migration window.
- *   v2 ciphertexts can never be downgraded to v1.
+ * Decrypts a v3 AES-256-GCM encrypted TOTP secret. The envelope's key id
+ * selects the key: the current key, or the previous key when it is still
+ * configured for a rotation (the result is then flagged for re-encryption).
+ * Envelopes from unknown keys, or the retired v1/v2 formats, fail closed.
+ * The AAD binds the version, key id, and adminUserId, so cross-account
+ * transplantation and key-id relabelling both fail authentication.
  */
 export function decryptMfaSecret(
   envelope: string,
-  keyBase64: string,
+  keyring: MfaKeyring,
   adminUserId: string,
-  options: { allowLegacyV1?: boolean } = {},
-): string {
+): DecryptedMfaSecret {
   if (typeof envelope !== "string") {
     throw new MfaCryptoError("Invalid encrypted MFA secret.");
   }
-  const key = parseMfaEncryptionKey(keyBase64);
   const parts = envelope.split(":");
-  if (parts.length !== 4) {
+  if (parts.length !== 5) {
     throw new MfaCryptoError("Invalid encrypted MFA secret.");
   }
-  const [version, ivB64, tagB64, ctB64] = parts;
+  const [version, keyId, ivB64, tagB64, ctB64] = parts;
   if (
-    (version !== CURRENT_ENVELOPE_VERSION &&
-      version !== LEGACY_ENVELOPE_VERSION) ||
+    version !== ENVELOPE_VERSION ||
+    !keyId ||
+    !KEY_ID_PATTERN.test(keyId) ||
     !ivB64 ||
     !tagB64 ||
     !ctB64
   ) {
     throw new MfaCryptoError("Invalid encrypted MFA secret.");
   }
-  if (version === LEGACY_ENVELOPE_VERSION && options.allowLegacyV1 !== true) {
-    throw new MfaCryptoError("Legacy MFA envelope is disabled.");
+  let keyBase64: string;
+  let needsReencrypt = false;
+  if (keyId === mfaKeyId(keyring.current)) {
+    keyBase64 = keyring.current;
+  } else if (
+    typeof keyring.previous === "string" &&
+    keyring.previous !== "" &&
+    keyId === mfaKeyId(keyring.previous)
+  ) {
+    keyBase64 = keyring.previous;
+    needsReencrypt = true;
+  } else {
+    throw new MfaCryptoError("Could not decrypt MFA secret.");
   }
+  const key = parseMfaEncryptionKey(keyBase64);
   try {
     const iv = decodeCanonicalBase64(ivB64);
     const tag = decodeCanonicalBase64(tagB64);
@@ -325,13 +372,15 @@ export function decryptMfaSecret(
       throw new MfaCryptoError("Invalid encrypted MFA secret.");
     }
     const decipher = createDecipheriv("aes-256-gcm", key, iv);
-    if (version === CURRENT_ENVELOPE_VERSION) {
-      decipher.setAAD(buildSecretAad(adminUserId));
-    }
+    decipher.setAAD(buildSecretAad(adminUserId, keyId));
     decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(ct), decipher.final()]).toString(
-      "utf8",
-    );
+    return {
+      secretBase32: Buffer.concat([
+        decipher.update(ct),
+        decipher.final(),
+      ]).toString("utf8"),
+      needsReencrypt,
+    };
   } catch {
     throw new MfaCryptoError("Could not decrypt MFA secret.");
   }
@@ -364,14 +413,29 @@ export function normalizeRecoveryCode(code: string): string | null {
   return cleaned;
 }
 
-/** Hashes a recovery code with HMAC-SHA256 keyed by the dedicated MFA key. */
-export function hashRecoveryCode(code: string, keyBase64: string): string {
+/**
+ * Hashes a recovery code with scrypt, salted per admin user. Deliberately NOT
+ * keyed by TWO_FACTOR_ENCRYPTION_KEY: rotating that key must never invalidate
+ * stored recovery codes, and a slow salted hash keeps offline guessing
+ * expensive without coupling recovery codes to the encryption keyring.
+ */
+export async function hashRecoveryCode(
+  code: string,
+  adminUserId: string,
+): Promise<string> {
   const normalized = normalizeRecoveryCode(code);
   if (!normalized) {
     throw new MfaCryptoError("Malformed recovery code.");
   }
-  const key = parseMfaEncryptionKey(keyBase64);
-  return createHmac("sha256", key)
-    .update(`mm:mfa-recovery:${normalized}`)
-    .digest("hex");
+  if (typeof adminUserId !== "string" || adminUserId.trim().length === 0) {
+    throw new MfaCryptoError("Invalid recovery-code context.");
+  }
+  const salt = `mm:mfa-recovery:v2:${adminUserId.trim().toLowerCase()}`;
+  const derived = await scryptAsync(
+    normalized,
+    salt,
+    RECOVERY_KEY_BYTES,
+    RECOVERY_SCRYPT,
+  );
+  return derived.toString("hex");
 }

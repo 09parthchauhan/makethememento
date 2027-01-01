@@ -1,6 +1,6 @@
 import "server-only";
 
-import { env, isLegacyMfaV1Allowed } from "@/lib/env";
+import { env } from "@/lib/env";
 import { ForbiddenError } from "@/server/auth/errors";
 import type { PrivilegedIdentityAuth } from "@/server/auth/guards";
 import {
@@ -13,6 +13,7 @@ import {
   confirmMfaEnrollmentDb,
   consumeRecoveryCodeDb,
   getMfaCredentials,
+  reencryptMfaSecret,
   recordTotpVerificationDb,
   selfResetMfaAccountDb,
   setPendingMfaSecret,
@@ -21,11 +22,12 @@ import {
 import {
   buildOtpAuthUri,
   decryptMfaSecret,
+  type DecryptedMfaSecret,
   encryptMfaSecret,
   generateRecoveryCodes,
   generateTotpSecret,
   hashRecoveryCode,
-  isLegacyMfaEnvelope,
+  type MfaKeyring,
   normalizeRecoveryCode,
   PENDING_ENROLLMENT_TTL_MS,
   verifyTotpCode,
@@ -53,8 +55,7 @@ export class AdminMfaError extends Error {
 }
 
 export type AdminMfaDeps = {
-  encryptionKey: string;
-  allowLegacyV1: boolean;
+  keyring: MfaKeyring;
   nowMs: () => number;
   checkRateLimit: (input: {
     scope: MfaRateLimitScope;
@@ -73,6 +74,7 @@ export type AdminMfaDeps = {
     confirmEnrollment: typeof confirmMfaEnrollmentDb;
     recordTotpVerification: typeof recordTotpVerificationDb;
     consumeRecoveryCode: typeof consumeRecoveryCodeDb;
+    reencryptSecret: typeof reencryptMfaSecret;
     selfResetAccount: typeof selfResetMfaAccountDb;
   };
 };
@@ -88,8 +90,10 @@ export function createDefaultAdminMfaDeps(): AdminMfaDeps {
     secret: env.AUTH_SECRET,
   });
   return {
-    encryptionKey: env.TWO_FACTOR_ENCRYPTION_KEY,
-    allowLegacyV1: isLegacyMfaV1Allowed(env.TWO_FACTOR_ALLOW_LEGACY_V1),
+    keyring: {
+      current: env.TWO_FACTOR_ENCRYPTION_KEY,
+      previous: env.TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS ?? null,
+    },
     nowMs: () => Date.now(),
     checkRateLimit: defaultCheckLimit,
     runAsSystem: (fn) => withDbActor({ kind: "system" }, fn),
@@ -110,6 +114,7 @@ export function createDefaultAdminMfaDeps(): AdminMfaDeps {
       confirmEnrollment: confirmMfaEnrollmentDb,
       recordTotpVerification: recordTotpVerificationDb,
       consumeRecoveryCode: consumeRecoveryCodeDb,
+      reencryptSecret: reencryptMfaSecret,
       selfResetAccount: selfResetMfaAccountDb,
     },
   };
@@ -142,15 +147,8 @@ function decryptWithPolicy(
   deps: AdminMfaDeps,
   envelope: string,
   adminUserId: string,
-): { secretBase32: string; legacyEnvelope: boolean } {
-  const legacyEnvelope = isLegacyMfaEnvelope(envelope);
-  const secretBase32 = decryptMfaSecret(
-    envelope,
-    deps.encryptionKey,
-    adminUserId,
-    { allowLegacyV1: deps.allowLegacyV1 },
-  );
-  return { secretBase32, legacyEnvelope };
+): DecryptedMfaSecret {
+  return decryptMfaSecret(envelope, deps.keyring, adminUserId);
 }
 
 export async function startAdminMfaEnrollment(
@@ -163,13 +161,17 @@ export async function startAdminMfaEnrollment(
   const secret = generateTotpSecret();
   const secretEncrypted = encryptMfaSecret(
     secret,
-    deps.encryptionKey,
+    deps.keyring.current,
     auth.adminUserId,
   );
   const expiresAt = new Date(deps.nowMs() + PENDING_ENROLLMENT_TTL_MS);
 
   const saved = await deps.runAsSystem(async (tx) => {
-    const creds = await deps.store.getCredentials(tx, auth.adminUserId);
+    const creds = await deps.store.getCredentials(
+      tx,
+      auth.adminUserId,
+      auth.sessionTokenHash,
+    );
     if (!creds) throw new AdminMfaError("mfa_invalid_code");
     if (creds.twoFactorEnabledAt !== null) {
       throw new AdminMfaError("mfa_already_enabled");
@@ -213,19 +215,23 @@ export async function confirmAdminMfaEnrollment(
 
   const nowMs = deps.nowMs();
   const recoveryCodes = generateRecoveryCodes();
-  const recoveryHashes = recoveryCodes.map((c) =>
-    hashRecoveryCode(c, deps.encryptionKey),
+  const recoveryHashes = await Promise.all(
+    recoveryCodes.map((c) => hashRecoveryCode(c, auth.adminUserId)),
   );
 
   const outcome = await deps.runAsSystem(async (tx) => {
-    const creds = await deps.store.getCredentials(tx, auth.adminUserId);
+    const creds = await deps.store.getCredentials(
+      tx,
+      auth.adminUserId,
+      auth.sessionTokenHash,
+    );
     if (!creds) return "invalid" as const;
     if (creds.twoFactorEnabledAt !== null) return "already_enabled" as const;
     if (!isPendingValid(creds, nowMs)) return "expired" as const;
     const encrypted = creds.twoFactorPendingSecretEncrypted;
     if (!encrypted) return "expired" as const;
 
-    const { secretBase32 } = decryptWithPolicy(
+    const { secretBase32, needsReencrypt } = decryptWithPolicy(
       deps,
       encrypted,
       auth.adminUserId,
@@ -237,6 +243,24 @@ export async function confirmAdminMfaEnrollment(
       lastStep: creds.twoFactorLastStep,
     });
     if (!check.valid) return "invalid" as const;
+
+    if (needsReencrypt) {
+      // The pending secret was written under the previous key; rewrite it
+      // under the current key so the promoted enrollment is current.
+      const pendingExpiresAt = creds.twoFactorPendingExpiresAt;
+      if (!pendingExpiresAt) return "expired" as const;
+      const reEncrypted = encryptMfaSecret(
+        secretBase32,
+        deps.keyring.current,
+        auth.adminUserId,
+      );
+      const moved = await deps.store.setPendingSecret(tx, {
+        adminUserId: auth.adminUserId,
+        secretEncrypted: reEncrypted,
+        expiresAt: pendingExpiresAt,
+      });
+      if (!moved) return "already_enabled" as const;
+    }
 
     const ok = await deps.store.confirmEnrollment(tx, {
       adminUserId: auth.adminUserId,
@@ -281,9 +305,13 @@ export async function verifyAdminMfa(
       });
       throw new AdminMfaError("mfa_invalid_code");
     }
-    const codeHash = hashRecoveryCode(normalized, deps.encryptionKey);
+    const codeHash = await hashRecoveryCode(normalized, auth.adminUserId);
     const outcome = await deps.runAsSystem(async (tx) => {
-      const creds = await deps.store.getCredentials(tx, auth.adminUserId);
+      const creds = await deps.store.getCredentials(
+        tx,
+        auth.adminUserId,
+        auth.sessionTokenHash,
+      );
       if (!creds || creds.twoFactorEnabledAt === null) {
         return "not_enrolled" as const;
       }
@@ -307,14 +335,18 @@ export async function verifyAdminMfa(
   }
 
   const outcome = await deps.runAsSystem(async (tx) => {
-    const creds = await deps.store.getCredentials(tx, auth.adminUserId);
+    const creds = await deps.store.getCredentials(
+      tx,
+      auth.adminUserId,
+      auth.sessionTokenHash,
+    );
     if (!creds || creds.twoFactorEnabledAt === null) {
       return "not_enrolled" as const;
     }
     const encrypted = creds.twoFactorSecretEncrypted;
     if (!encrypted) return "not_enrolled" as const;
 
-    const { secretBase32 } = decryptWithPolicy(
+    const { secretBase32, needsReencrypt } = decryptWithPolicy(
       deps,
       encrypted,
       auth.adminUserId,
@@ -333,6 +365,21 @@ export async function verifyAdminMfa(
       sessionTokenHash: auth.sessionTokenHash,
       step: check.step,
     });
+    if (recorded && needsReencrypt) {
+      // Key rotation: rewrite the envelope under the current key now that
+      // the step-up proof succeeded. A failed rewrite is non-fatal; the old
+      // envelope stays decryptable while the previous key is configured.
+      await deps.store.reencryptSecret(tx, {
+        adminUserId: auth.adminUserId,
+        sessionTokenHash: auth.sessionTokenHash,
+        expectedSecretEncrypted: encrypted,
+        replacementSecretEncrypted: encryptMfaSecret(
+          secretBase32,
+          deps.keyring.current,
+          auth.adminUserId,
+        ),
+      });
+    }
     return recorded ? ("ok" as const) : ("invalid" as const);
   });
 
@@ -366,7 +413,11 @@ export async function resetOwnAdminMfa(
 
   const nowMs = deps.nowMs();
   const outcome = await deps.runAsSystem(async (tx) => {
-    const creds = await deps.store.getCredentials(tx, auth.adminUserId);
+    const creds = await deps.store.getCredentials(
+      tx,
+      auth.adminUserId,
+      auth.sessionTokenHash,
+    );
     if (!creds || creds.twoFactorEnabledAt === null) {
       return "not_enrolled" as const;
     }
@@ -374,7 +425,7 @@ export async function resetOwnAdminMfa(
     if ("recoveryCode" in body) {
       const normalized = normalizeRecoveryCode(body.recoveryCode);
       if (!normalized) return "invalid" as const;
-      const codeHash = hashRecoveryCode(normalized, deps.encryptionKey);
+      const codeHash = await hashRecoveryCode(normalized, auth.adminUserId);
       const ok = await deps.store.selfResetAccount(tx, {
         adminUserId: auth.adminUserId,
         sessionTokenHash: auth.sessionTokenHash,

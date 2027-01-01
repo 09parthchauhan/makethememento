@@ -113,9 +113,8 @@ Actor summary:
   `status` and `updated_at`.
 - `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
   never readable through `mm_app`. (Column grants are per role, not per
-  actor, so this applies to the system actor too; a dedicated enrolment and
-  verification path for two-factor setup must exist before admin routes ship,
-  as the Phase 5 shipping prerequisite in `ROADMAP.md`.)
+  actor, so this applies to the system actor too; enrolment and verification
+  run through the SECURITY DEFINER MFA functions described below.)
 - `designs`: SELECT, INSERT and DELETE, but UPDATE only on `customer_id`,
   `guest_session_id`, `product_template_id`, `edit_settings` and
   `updated_at` (migration `0003_designs_update_columns.sql`). The original,
@@ -238,6 +237,50 @@ Actor summary:
 - DELETE exists only on `accounts`, `sessions`, `verification_tokens`,
   `addresses` and `designs`. Orders, payments, history, the catalogue and
   the audit log are never deleted.
+
+## Admin MFA SECURITY DEFINER functions (0008–0009)
+
+`mm_app` can never read `admin_users.two_factor_secret_encrypted` or the
+`admin_two_factor_recovery_codes` table directly: column grants exclude the
+secret, and the recovery-codes table has forced RLS with a deny-all policy and
+zero privileges. Every MFA credential read and write runs through
+`SECURITY DEFINER` functions in `public` (`SET search_path = ''`, no PUBLIC or
+`anon`/`authenticated` EXECUTE, granted to `mm_app` only), each refusing any
+caller where `current_setting('app.actor', true)` is not `system`:
+
+- `mfa_get_credentials(admin_user_id, session_token_hash)` (0009) also
+  requires the session hash to resolve to a live session of the target
+  admin's own customer, created after the admin row last changed. Narrowing
+  a SECURITY DEFINER function to the invoking request is not possible in SQL
+  alone, because the function cannot see who called it; binding the read to
+  a secret the caller must already hold — the session token hash — is the
+  strongest check SQL can make. **Remaining exposure, stated honestly:** a
+  caller that sets `app.actor='system'` AND already possesses a valid session
+  token hash of the target admin can still read that admin's ciphertext.
+  Session token hashes are SHA-256 digests of 256-bit tokens, stored only in
+  `sessions` and never sent to any client, so this requires reading the
+  `sessions` table or compromising the server-side session lookup — either of
+  which is already a full compromise.
+- `mfa_set_pending_secret`, `mfa_confirm_enrollment`,
+  `mfa_record_totp_verification`, `mfa_consume_recovery_code` and
+  `mfa_self_reset_account` (0008) mutate MFA state only for the admin whose
+  own live session token hash is supplied, and write their audit row inside
+  the same transaction; no suppression flag exists.
+- `mfa_reencrypt_secret` (0009) rewrites the stored envelope during a
+  `TWO_FACTOR_ENCRYPTION_KEY` rotation, only for that admin's own
+  MFA-verified session, preserves `updated_at`, and audits
+  `mfa.secret_reencrypted` atomically.
+- Trigger `admin_users_access_change_clears_mfa` (0009, `AFTER UPDATE OR
+DELETE`, SECURITY DEFINER) clears `sessions.two_factor_verified_at` for every
+  session of an admin whose role or `disabled_at` actually changed, or whose
+  row was deleted, including when `mm_app` performs the UPDATE and when
+  `updated_at` is not touched. Other updates clear nothing. EXECUTE on the
+  trigger function is revoked from PUBLIC, `anon`, `authenticated` and
+  `mm_app`.
+
+The migration owner must hold SUPERUSER or BYPASSRLS (MFA-003) so these
+functions and the trigger work under forced RLS; with a lesser owner they
+fail closed instead of widening `mm_app` privileges.
 
 ## What the database does not enforce
 

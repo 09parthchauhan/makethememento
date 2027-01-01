@@ -92,11 +92,30 @@ describe("admin route-guard inventory", () => {
       .map((entry) => entry.path);
     expect(discovered).toContain("src/app/admin/layout.tsx");
     expect(discovered).toContain("src/app/admin/mfa/page.tsx");
-    expect(discovered).toContain("src/app/admin/page.tsx");
-    expect(discovered).toContain("src/app/admin/categories/page.tsx");
-    expect(discovered).toContain("src/app/admin/products/page.tsx");
-    expect(discovered).toContain("src/app/admin/products/new/page.tsx");
-    expect(discovered).toContain("src/app/admin/products/[id]/page.tsx");
+    expect(discovered).toContain("src/app/admin/(verified)/layout.tsx");
+    expect(discovered).toContain("src/app/admin/(verified)/page.tsx");
+    expect(discovered).toContain(
+      "src/app/admin/(verified)/categories/page.tsx",
+    );
+    expect(discovered).toContain("src/app/admin/(verified)/products/page.tsx");
+    expect(discovered).toContain(
+      "src/app/admin/(verified)/products/new/page.tsx",
+    );
+    expect(discovered).toContain(
+      "src/app/admin/(verified)/products/[id]/page.tsx",
+    );
+  });
+
+  test("every admin page except /admin/mfa sits under the verified-only layout", () => {
+    const pages = entries
+      .map((entry) => entry.path)
+      .filter((path) => /\/page\.(?:ts|tsx|js|jsx)$/.test(path));
+    const outside = pages.filter(
+      (path) =>
+        path !== PRE_MFA_PAGE && !path.startsWith("src/app/admin/(verified)/"),
+    );
+    expect(pages.length).toBeGreaterThan(1);
+    expect(outside).toEqual([]);
   });
 
   test("every discovered route-rendering entry invokes resolveAdminAccess()", () => {

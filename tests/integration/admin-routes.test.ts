@@ -16,10 +16,12 @@ import { connectAsOwner, type TestTx } from "./db";
 import { FIXED_CATEGORIES, resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({
-  env: { APP_URL: "https://store.invalid" },
-  isAdminMfaEnforced: (value: string | undefined) => value !== "false",
-}));
+// The real env module, so the "by default" cases below exercise the
+// production configuration rather than a copy of it.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../support/real-env");
+  return loadRealEnvModule(importOriginal);
+});
 vi.mock("@/server/storage/service", () => ({
   createStorageService: () => ({
     productImageUrl: (bucket: string, key: string) =>

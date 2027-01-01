@@ -1,3 +1,5 @@
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
+
 import { describe, expect, test } from "vitest";
 
 import {
@@ -12,9 +14,9 @@ import {
   generateTotpCode,
   generateTotpSecret,
   hashRecoveryCode,
-  isLegacyMfaEnvelope,
   isValidMfaEncryptionKey,
   MfaCryptoError,
+  mfaKeyId,
   normalizeRecoveryCode,
   verifyTotpCode,
 } from "./totp";
@@ -187,107 +189,180 @@ describe("AES-256-GCM encryption key and envelope", () => {
     expect(isValidMfaEncryptionKey("not-base64!")).toBe(false);
   });
 
-  test("encrypts as v2 with random IVs and AAD bound to adminUserId", () => {
+  test("encrypts as v3 with the current key id, random IVs and AAD bound to adminUserId", () => {
     const secret = generateTotpSecret();
     const first = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
     const second = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
-    expect(first).toMatch(/^v2:/);
+    expect(mfaKeyId(TEST_KEY)).toMatch(/^[0-9a-f]{16}$/);
+    expect(first.startsWith(`v3:${mfaKeyId(TEST_KEY)}:`)).toBe(true);
+    expect(first.split(":")).toHaveLength(5);
     expect(first).not.toBe(second);
     expect(first).not.toContain(secret);
-    expect(decryptMfaSecret(first, TEST_KEY, ADMIN_A)).toBe(secret);
-    expect(decryptMfaSecret(second, TEST_KEY, ADMIN_A.toUpperCase())).toBe(
-      secret,
-    );
+    expect(decryptMfaSecret(first, { current: TEST_KEY }, ADMIN_A)).toEqual({
+      secretBase32: secret,
+      needsReencrypt: false,
+    });
+    expect(
+      decryptMfaSecret(second, { current: TEST_KEY }, ADMIN_A.toUpperCase())
+        .secretBase32,
+    ).toBe(secret);
     // Cross-account ciphertext transplantation must fail authentication.
-    expect(() => decryptMfaSecret(first, TEST_KEY, ADMIN_B)).toThrow(
-      MfaCryptoError,
-    );
+    expect(() =>
+      decryptMfaSecret(first, { current: TEST_KEY }, ADMIN_B),
+    ).toThrow(MfaCryptoError);
   });
 
-  test("POST-004: rejects legacy v1 by default and allows only when explicitly enabled; v2 cannot downgrade", async () => {
-    const { createCipheriv, randomBytes } = await import("node:crypto");
-    const secret = generateTotpSecret();
-    const iv = randomBytes(12);
-    const cipher = createCipheriv(
-      "aes-256-gcm",
-      Buffer.from(TEST_KEY, "base64"),
-      iv,
-    );
-    const ct = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    const legacy = [
-      "v1",
-      iv.toString("base64"),
-      tag.toString("base64"),
-      ct.toString("base64"),
-    ].join(":");
+  test("key ids differ per key and reveal nothing usable as the key", () => {
+    expect(mfaKeyId(TEST_KEY)).not.toBe(mfaKeyId(OTHER_KEY));
+    expect(mfaKeyId(TEST_KEY)).toBe(mfaKeyId(TEST_KEY));
+    expect(TEST_KEY).not.toContain(mfaKeyId(TEST_KEY));
+    expect(() => mfaKeyId("not-a-key")).toThrow(MfaCryptoError);
+  });
 
-    expect(isLegacyMfaEnvelope(legacy)).toBe(true);
-    // Default is fail-closed.
-    expect(() => decryptMfaSecret(legacy, TEST_KEY, ADMIN_A)).toThrow(
+  test("decrypts envelopes from the previous key only when it is configured, and flags them for re-encryption", () => {
+    const secret = generateTotpSecret();
+    const old = encryptMfaSecret(secret, OTHER_KEY, ADMIN_A);
+    expect(() => decryptMfaSecret(old, { current: TEST_KEY }, ADMIN_A)).toThrow(
       MfaCryptoError,
     );
-    // Explicit server-only migration flag enables decrypt with full GCM check.
     expect(
-      decryptMfaSecret(legacy, TEST_KEY, ADMIN_A, { allowLegacyV1: true }),
-    ).toBe(secret);
-    // Wrong key or tampered tag still fails on v1.
-    expect(() =>
-      decryptMfaSecret(legacy, OTHER_KEY, ADMIN_A, { allowLegacyV1: true }),
-    ).toThrow(MfaCryptoError);
+      decryptMfaSecret(
+        old,
+        { current: TEST_KEY, previous: OTHER_KEY },
+        ADMIN_A,
+      ),
+    ).toEqual({ secretBase32: secret, needsReencrypt: true });
+    // Current-key envelopes never ask for re-encryption, even mid-rotation.
+    const fresh = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
+    expect(
+      decryptMfaSecret(
+        fresh,
+        { current: TEST_KEY, previous: OTHER_KEY },
+        ADMIN_A,
+      ),
+    ).toEqual({ secretBase32: secret, needsReencrypt: false });
+  });
 
-    // v2 ciphertext cannot be downgraded to v1 even when allowLegacyV1 is true.
-    const v2 = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
-    expect(isLegacyMfaEnvelope(v2)).toBe(false);
-    const downgraded = `v1:${v2.slice(3)}`;
+  test("the key id is authenticated: relabelling an envelope with another key id fails", () => {
+    const secret = generateTotpSecret();
+    const old = encryptMfaSecret(secret, OTHER_KEY, ADMIN_A);
+    const parts = old.split(":");
+    parts[1] = mfaKeyId(TEST_KEY);
     expect(() =>
-      decryptMfaSecret(downgraded, TEST_KEY, ADMIN_A, { allowLegacyV1: true }),
+      decryptMfaSecret(
+        parts.join(":"),
+        { current: TEST_KEY, previous: OTHER_KEY },
+        ADMIN_A,
+      ),
     ).toThrow(MfaCryptoError);
+  });
+
+  test("rejects the retired v1 and v2 envelope formats", () => {
+    const secret = generateTotpSecret();
+    const key = Buffer.from(TEST_KEY, "base64");
+    for (const [version, aad] of [
+      ["v1", null],
+      ["v2", `mm:mfa-totp:v2:${ADMIN_A}`],
+    ] as const) {
+      const iv = randomBytes(12);
+      const cipher = createCipheriv("aes-256-gcm", key, iv);
+      if (aad) cipher.setAAD(Buffer.from(aad, "utf8"));
+      const ct = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
+      const envelope = [
+        version,
+        iv.toString("base64"),
+        cipher.getAuthTag().toString("base64"),
+        ct.toString("base64"),
+      ].join(":");
+      expect(() =>
+        decryptMfaSecret(envelope, { current: TEST_KEY }, ADMIN_A),
+      ).toThrow(MfaCryptoError);
+    }
   });
 
   test("fails closed on wrong key, tampered ciphertext, non-canonical base64, or unknown version", () => {
     const secret = generateTotpSecret();
     const encrypted = encryptMfaSecret(secret, TEST_KEY, ADMIN_A);
-    expect(() => decryptMfaSecret(encrypted, OTHER_KEY, ADMIN_A)).toThrow(
-      MfaCryptoError,
-    );
-    const parts = encrypted.split(":");
-    parts[3] = Buffer.from("tampered").toString("base64");
-    expect(() => decryptMfaSecret(parts.join(":"), TEST_KEY, ADMIN_A)).toThrow(
-      MfaCryptoError,
-    );
     expect(() =>
-      decryptMfaSecret("v3:AAAA:BBBB:CCCC", TEST_KEY, ADMIN_A),
+      decryptMfaSecret(encrypted, { current: OTHER_KEY }, ADMIN_A),
     ).toThrow(MfaCryptoError);
-    const padded = encrypted.replace(parts[1] ?? "", ` ${parts[1] ?? ""} `);
-    expect(() => decryptMfaSecret(padded, TEST_KEY, ADMIN_A)).toThrow(
-      MfaCryptoError,
-    );
+    const parts = encrypted.split(":");
+    const tampered = [...parts];
+    tampered[4] = Buffer.from("tampered").toString("base64");
+    expect(() =>
+      decryptMfaSecret(tampered.join(":"), { current: TEST_KEY }, ADMIN_A),
+    ).toThrow(MfaCryptoError);
+    expect(() =>
+      decryptMfaSecret(
+        `v4:${parts.slice(1).join(":")}`,
+        { current: TEST_KEY },
+        ADMIN_A,
+      ),
+    ).toThrow(MfaCryptoError);
+    const padded = [...parts];
+    padded[2] = ` ${parts[2] ?? ""} `;
+    expect(() =>
+      decryptMfaSecret(padded.join(":"), { current: TEST_KEY }, ADMIN_A),
+    ).toThrow(MfaCryptoError);
+  });
+});
+
+describe("MFA keyring with an empty previous key", () => {
+  const ADMIN_A = "00000000-0000-4000-8000-0000000000a1";
+
+  test("an empty previous key is ignored instead of throwing", () => {
+    const envelope = encryptMfaSecret(generateTotpSecret(), TEST_KEY, ADMIN_A);
+    expect(
+      decryptMfaSecret(envelope, { current: TEST_KEY, previous: "" }, ADMIN_A)
+        .needsReencrypt,
+    ).toBe(false);
+    const foreign = encryptMfaSecret(generateTotpSecret(), OTHER_KEY, ADMIN_A);
+    expect(() =>
+      decryptMfaSecret(foreign, { current: TEST_KEY, previous: "" }, ADMIN_A),
+    ).toThrow("Could not decrypt MFA secret.");
   });
 });
 
 describe("Recovery codes", () => {
-  test("generates distinct formatted codes and hashes deterministically with key", () => {
+  const ADMIN_A = "00000000-0000-4000-8000-0000000000a1";
+  const ADMIN_B = "00000000-0000-4000-8000-0000000000b2";
+
+  test("generates distinct formatted codes", () => {
     const codes = generateRecoveryCodes(10);
     expect(codes).toHaveLength(10);
     expect(new Set(codes).size).toBe(10);
-    const first = codes[0];
-    expect(first).toBeDefined();
+    for (const code of codes) {
+      expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    }
+  });
+
+  test("hashes with scrypt salted per admin and no encryption key, so key rotation cannot invalidate codes", async () => {
+    const [first] = generateRecoveryCodes(1);
     if (!first) throw new Error("expected generated recovery code");
-    expect(first).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
-    const h1 = hashRecoveryCode(first, TEST_KEY);
-    const h2 = hashRecoveryCode(
+    const h1 = await hashRecoveryCode(first, ADMIN_A);
+    const h2 = await hashRecoveryCode(
       ` ${first.toLowerCase().replaceAll("-", " ")} `,
-      TEST_KEY,
+      ADMIN_A.toUpperCase(),
     );
     expect(h1).toMatch(/^[0-9a-f]{64}$/);
     expect(h1).toBe(h2);
-    expect(hashRecoveryCode(first, OTHER_KEY)).not.toBe(h1);
+    // Independent reference: the documented scrypt parameters and salt.
+    const reference = scryptSync(
+      first.replaceAll("-", ""),
+      `mm:mfa-recovery:v2:${ADMIN_A}`,
+      32,
+      { N: 16384, r: 8, p: 1 },
+    ).toString("hex");
+    expect(h1).toBe(reference);
+    // The same code for another admin hashes differently.
+    expect(await hashRecoveryCode(first, ADMIN_B)).not.toBe(h1);
   });
 
-  test("rejects malformed recovery codes", () => {
+  test("rejects malformed recovery codes", async () => {
     expect(normalizeRecoveryCode("short")).toBeNull();
     expect(normalizeRecoveryCode("0000-1111-OOOO-IIII")).toBeNull();
-    expect(() => hashRecoveryCode("invalid", TEST_KEY)).toThrow(MfaCryptoError);
+    await expect(hashRecoveryCode("invalid", ADMIN_A)).rejects.toThrow(
+      MfaCryptoError,
+    );
   });
 });

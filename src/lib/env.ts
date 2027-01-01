@@ -18,22 +18,15 @@ const twoFactorEncryptionKey = z.string().refine((value) => {
   const decoded = Buffer.from(value, "base64");
   return decoded.length === 32 && decoded.toString("base64") === value;
 });
-// Server-only staged rollout flag. Defaults to enforced (true) when unset or
-// empty; only explicit "false" disables enforcement during Phase A rollout.
-const adminMfaEnforced = z.enum(["", "true", "false"]).optional();
+// Optional previous MFA encryption key, kept only during a key rotation so old
+// envelopes can be decrypted and rewritten. Validated below because it must
+// also differ from the current key.
+// An empty value (a cleared Vercel variable) means "no previous key".
+const twoFactorEncryptionKeyPrevious = z
+  .string()
+  .optional()
+  .transform((value) => (value === "" ? undefined : value));
 
-// Server-only legacy v1 AES-GCM MFA envelope compatibility switch.
-// Defaults to false (strict v2 AAD-bound only). Set to "true" ONLY during a
-// controlled migration window for pre-existing v1 rows (POST-004).
-const twoFactorAllowLegacyV1 = z.enum(["", "true", "false"]).optional();
-
-export function isAdminMfaEnforced(value: string | undefined): boolean {
-  return value !== "false";
-}
-
-export function isLegacyMfaV1Allowed(value: string | undefined): boolean {
-  return value === "true";
-}
 const httpUrl = z.url({ protocol: /^https?$/ });
 const emailAddress = z.email();
 // A bare address or "Name <address>". Line breaks are refused outright so the
@@ -64,8 +57,7 @@ export const serverEnvSchema = z.object({
   AUTH_GOOGLE_SECRET: required,
   EMAIL_FROM: emailSender,
   TWO_FACTOR_ENCRYPTION_KEY: twoFactorEncryptionKey,
-  ADMIN_MFA_ENFORCED: adminMfaEnforced,
-  TWO_FACTOR_ALLOW_LEGACY_V1: twoFactorAllowLegacyV1,
+  TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: twoFactorEncryptionKeyPrevious,
 });
 
 // Production serves customers over HTTPS only: APP_URL pins Auth.js callback
@@ -77,6 +69,50 @@ function isPlainHttpInProduction(input: Record<string, unknown>): boolean {
   return (
     URL.canParse(input.APP_URL) && new URL(input.APP_URL).protocol === "http:"
   );
+}
+
+// Real production is a production deployment: NODE_ENV=production on a host
+// that does not run Vercel, or Vercel with VERCEL_ENV=production. Previews and
+// local builds are not, because they never serve customers.
+function isRealProduction(input: Record<string, unknown>): boolean {
+  if (input.NODE_ENV !== "production") return false;
+  const vercelEnv = input.VERCEL_ENV;
+  return (
+    vercelEnv === undefined || vercelEnv === "" || vercelEnv === "production"
+  );
+}
+
+// ADMIN_MFA_ENFORCED and TWO_FACTOR_ALLOW_LEGACY_V1 are retired. Their
+// weakening values once disabled admin MFA enforcement or allowed legacy v1
+// envelopes. They are stripped from the validated environment everywhere, and
+// a weakening value fails startup in real production so a stale deployment
+// cannot silently turn admin MFA off.
+function retiredMfaSwitchViolations(input: Record<string, unknown>): string[] {
+  if (!isRealProduction(input)) return [];
+  const violations: string[] = [];
+  const enforced = input.ADMIN_MFA_ENFORCED;
+  if (enforced !== undefined && enforced !== "" && enforced !== "true") {
+    violations.push("ADMIN_MFA_ENFORCED");
+  }
+  const legacy = input.TWO_FACTOR_ALLOW_LEGACY_V1;
+  if (legacy !== undefined && legacy !== "" && legacy !== "false") {
+    violations.push("TWO_FACTOR_ALLOW_LEGACY_V1");
+  }
+  return violations;
+}
+
+// The previous key decrypts only; it must be a valid key distinct from the
+// current one, otherwise rotation would be a no-op or unreadable.
+function previousKeyViolation(input: Record<string, unknown>): string | null {
+  const previous = input.TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS;
+  if (previous === undefined || previous === "") return null;
+  if (!twoFactorEncryptionKey.safeParse(previous).success) {
+    return "TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS";
+  }
+  if (previous === input.TWO_FACTOR_ENCRYPTION_KEY) {
+    return "TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS";
+  }
+  return null;
 }
 
 export function validateServerEnv(input: Record<string, unknown>) {
@@ -94,6 +130,9 @@ export function validateServerEnv(input: Record<string, unknown>) {
       : result.error.issues.map((issue) => String(issue.path[0])),
   );
   if (isPlainHttpInProduction(input)) names.add("APP_URL");
+  for (const name of retiredMfaSwitchViolations(input)) names.add(name);
+  const previous = previousKeyViolation(input);
+  if (previous) names.add(previous);
   if (!result.success || names.size > 0) {
     throw new Error(
       `Invalid server environment variables: ${[...names].join(", ")}`,

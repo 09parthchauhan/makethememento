@@ -157,6 +157,24 @@ describe("requireTestDatabaseUrl", () => {
     expect(() => requireTestDatabaseUrl()).toThrow(/host/i);
   });
 
+  test.each([
+    ["IPv6 loopback", "postgresql://u@[::1]:5432/app_test"],
+    [
+      "localhost with a trailing dot",
+      "postgresql://u@localhost.:5432/app_test",
+    ],
+    [
+      "userinfo that looks like localhost",
+      "postgresql://localhost@evil.example/x_test",
+    ],
+  ])("refuses a hostile TEST_DATABASE_URL: %s", (_label, url) => {
+    vi.stubEnv("TEST_DATABASE_URL", url);
+    for (const ci of ["", "true"]) {
+      vi.stubEnv("CI", ci);
+      expect(() => requireTestDatabaseUrl()).toThrow(/host/i);
+    }
+  });
+
   test("refuses a remote TEST_DATABASE_URL", () => {
     vi.stubEnv(
       "TEST_DATABASE_URL",

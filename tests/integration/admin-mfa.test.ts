@@ -12,6 +12,7 @@ import {
   confirmMfaEnrollmentDb,
   consumeRecoveryCodeDb,
   getMfaCredentials,
+  reencryptMfaSecret,
   recordTotpVerificationDb,
   selfResetMfaAccountDb,
   setPendingMfaSecret,
@@ -66,11 +67,14 @@ const MFA_FUNCTIONS = [
   "mfa_confirm_enrollment",
   "mfa_record_totp_verification",
   "mfa_consume_recovery_code",
+  "mfa_reencrypt_secret",
   "mfa_self_reset_account",
 ] as const;
 
-function tenHashes(): string[] {
-  return generateRecoveryCodes(10).map((c) => hashRecoveryCode(c, TEST_KEY));
+async function tenHashes(adminId: string): Promise<string[]> {
+  return Promise.all(
+    generateRecoveryCodes(10).map((c) => hashRecoveryCode(c, adminId)),
+  );
 }
 
 async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
@@ -347,7 +351,7 @@ async function enrollAndConfirm(
   step = 100,
 ): Promise<{ hashes: string[]; encrypted: string }> {
   const encrypted = encryptMfaSecret(generateTotpSecret(), TEST_KEY, adminId);
-  const hashes = tenHashes();
+  const hashes = await tenHashes(adminId);
   expect(
     await asCommittedApp({ kind: "system" }, (tx) =>
       setPendingMfaSecret(tx, {
@@ -670,7 +674,7 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
         // Remove only the objects created by migration 0008 inside this
         // rolled-back transaction so we replay 0008 against live default grants.
         await tx.execute(
-          sql`drop function "public"."mfa_get_credentials"(uuid)`,
+          sql`drop function "public"."mfa_get_credentials"(uuid, text)`,
         );
         await tx.execute(
           sql`drop function "public"."mfa_set_pending_secret"(uuid, text, timestamp with time zone)`,
@@ -820,7 +824,7 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
       "mfa-actor@example.test",
     );
     const encrypted = encryptMfaSecret(generateTotpSecret(), TEST_KEY, adminId);
-    const hashes = tenHashes();
+    const hashes = await tenHashes(adminId);
     const before = await captureSnapshot(adminId, customerId, tokenHash);
     const unauthorizedActors: (DbActor | null)[] = [
       null,
@@ -832,7 +836,18 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
 
     for (const actor of unauthorizedActors) {
       await expectPgError(
-        asApp(db, actor, (tx) => getMfaCredentials(tx, adminId)),
+        asApp(db, actor, (tx) => getMfaCredentials(tx, adminId, tokenHash)),
+        SQLSTATE.insufficientPrivilege,
+      );
+      await expectPgError(
+        asApp(db, actor, (tx) =>
+          reencryptMfaSecret(tx, {
+            adminUserId: adminId,
+            sessionTokenHash: tokenHash,
+            expectedSecretEncrypted: encrypted,
+            replacementSecretEncrypted: encrypted,
+          }),
+        ),
         SQLSTATE.insufficientPrivilege,
       );
       await expectPgError(
@@ -899,7 +914,7 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
       "mfa-atomic@example.test",
     );
     const encrypted = encryptMfaSecret(generateTotpSecret(), TEST_KEY, adminId);
-    const hashes = tenHashes();
+    const hashes = await tenHashes(adminId);
     const firstHash = hashes[0];
     if (!firstHash) throw new Error("missing recovery hash");
 
@@ -1024,9 +1039,12 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
     );
 
     const beforeInvalid = await captureSnapshot(adminId, customerId, tokenHash);
-    const valid = tenHashes();
+    const valid = await tenHashes(adminId);
     const first = valid[0] ?? "a".repeat(64);
-    const extra = hashRecoveryCode(generateRecoveryCodes(1)[0] ?? "", TEST_KEY);
+    const extra = await hashRecoveryCode(
+      generateRecoveryCodes(1)[0] ?? "",
+      adminId,
+    );
     const badLiterals: string[] = [
       "{}",
       `{${first}}`,
@@ -1428,6 +1446,201 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
     expect(after.auditActions).toEqual([
       "mfa.enroll_confirmed",
       "mfa.recovery_used",
+    ]);
+  });
+});
+
+describe("0009_admin_mfa_hardening", () => {
+  test("the access-change trigger is SECURITY DEFINER, owned by a privileged role, and not executable by app roles", async () => {
+    const triggers = await rows<{
+      tgname: string;
+      prosecdef: boolean;
+      privileged: boolean;
+      searchPaths: string[] | null;
+      definition: string;
+      appCanExecute: boolean;
+      publicCanExecute: boolean;
+    }>(sql`
+      select t.tgname, p.prosecdef,
+        (r.rolsuper or r.rolbypassrls) as privileged,
+        p.proconfig as "searchPaths",
+        pg_get_triggerdef(t.oid) as definition,
+        has_function_privilege('mm_app', p.oid, 'EXECUTE') as "appCanExecute",
+        has_function_privilege('public', p.oid, 'EXECUTE') as "publicCanExecute"
+      from pg_trigger t
+      join pg_proc p on p.oid = t.tgfoid
+      join pg_roles r on r.oid = p.proowner
+      where t.tgrelid = 'public.admin_users'::regclass
+        and not t.tgisinternal
+        and t.tgname like '%clears_mfa'
+    `);
+    expect(triggers).toHaveLength(1);
+    const trg = triggers[0];
+    if (!trg) throw new Error("missing trigger row");
+    expect(trg.prosecdef).toBe(true);
+    expect(trg.privileged).toBe(true);
+    expect(trg.searchPaths ?? []).toContain('search_path=""');
+    expect(trg.tgname).toBe("admin_users_access_change_clears_mfa");
+    expect(trg.definition).toContain(
+      "AFTER DELETE OR UPDATE ON public.admin_users FOR EACH ROW",
+    );
+    expect(trg.appCanExecute).toBe(false);
+    expect(trg.publicCanExecute).toBe(false);
+  });
+
+  test("changing an admin's role clears their sessions' MFA verification; a same-role update does not", async () => {
+    const admin = await createAccountWithSession("mfa-role@example.test");
+    await enrollAndConfirm(admin.adminId, admin.tokenHash, 100);
+    const verified = await captureSnapshot(
+      admin.adminId,
+      admin.customerId,
+      admin.tokenHash,
+    );
+    expect(verified.sessionVerifiedAt).not.toBeNull();
+
+    await db.execute(
+      sql`update public.admin_users set role = 'staff' where id = ${admin.adminId}::uuid`,
+    );
+    expect(
+      (await captureSnapshot(admin.adminId, admin.customerId, admin.tokenHash))
+        .sessionVerifiedAt,
+    ).toBeNull();
+
+    // Re-verify, then an update that leaves the role unchanged keeps it.
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        recordTotpVerificationDb(tx, {
+          adminUserId: admin.adminId,
+          sessionTokenHash: admin.tokenHash,
+          step: 101,
+        }),
+      ),
+    ).toBe(true);
+    await db.execute(
+      sql`update public.admin_users set role = 'staff', updated_at = updated_at where id = ${admin.adminId}::uuid`,
+    );
+    expect(
+      (await captureSnapshot(admin.adminId, admin.customerId, admin.tokenHash))
+        .sessionVerifiedAt,
+    ).not.toBeNull();
+  });
+
+  test("mfa_get_credentials answers only for a live session of the target admin's own customer", async () => {
+    const admin = await createAccountWithSession("mfa-narrow-a@example.test");
+    const other = await createAccountWithSession("mfa-narrow-b@example.test");
+    const encrypted = encryptMfaSecret(
+      generateTotpSecret(),
+      TEST_KEY,
+      admin.adminId,
+    );
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        setPendingMfaSecret(tx, {
+          adminUserId: admin.adminId,
+          secretEncrypted: encrypted,
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        }),
+      ),
+    ).toBe(true);
+
+    // The admin's own session reads the pending envelope.
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        getMfaCredentials(tx, admin.adminId, admin.tokenHash),
+      ),
+    ).toMatchObject({ twoFactorPendingSecretEncrypted: encrypted });
+
+    // A system actor cannot read another admin's ciphertext with its own
+    // session hash, nor this admin's row with someone else's hash.
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        getMfaCredentials(tx, other.adminId, admin.tokenHash),
+      ),
+    ).toBeNull();
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        getMfaCredentials(tx, admin.adminId, other.tokenHash),
+      ),
+    ).toBeNull();
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        getMfaCredentials(tx, admin.adminId, hashToken(generateToken())),
+      ),
+    ).toBeNull();
+  });
+
+  test("mfa_reencrypt_secret swaps the envelope only through a verified session of the same admin", async () => {
+    const admin = await createAccountWithSession("mfa-reenc@example.test");
+    const { encrypted } = await enrollAndConfirm(
+      admin.adminId,
+      admin.tokenHash,
+      100,
+    );
+    const replacement = encryptMfaSecret(
+      generateTotpSecret(),
+      TEST_KEY,
+      admin.adminId,
+    );
+
+    const before = await captureSnapshot(
+      admin.adminId,
+      admin.customerId,
+      admin.tokenHash,
+    );
+    // A wrong expected envelope changes nothing and writes no audit row.
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        reencryptMfaSecret(tx, {
+          adminUserId: admin.adminId,
+          sessionTokenHash: admin.tokenHash,
+          expectedSecretEncrypted: "v3:0000000000000000:AAAA:BBBB:CCCC",
+          replacementSecretEncrypted: replacement,
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      await captureSnapshot(admin.adminId, admin.customerId, admin.tokenHash),
+    ).toEqual(before);
+
+    // An unverified second session of the same admin cannot re-encrypt.
+    const secondHash = hashToken(generateToken());
+    await db.insert(sessions).values({
+      sessionTokenHash: secondHash,
+      userId: admin.customerId,
+      createdAt: sql`clock_timestamp()`,
+      expires: sql`clock_timestamp() + interval '1 hour'`,
+    });
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        reencryptMfaSecret(tx, {
+          adminUserId: admin.adminId,
+          sessionTokenHash: secondHash,
+          expectedSecretEncrypted: encrypted,
+          replacementSecretEncrypted: replacement,
+        }),
+      ),
+    ).toBe(false);
+
+    // The verified session re-encrypts and the audit is written atomically.
+    expect(
+      await asCommittedApp({ kind: "system" }, (tx) =>
+        reencryptMfaSecret(tx, {
+          adminUserId: admin.adminId,
+          sessionTokenHash: admin.tokenHash,
+          expectedSecretEncrypted: encrypted,
+          replacementSecretEncrypted: replacement,
+        }),
+      ),
+    ).toBe(true);
+    const [row] = await rows<{ secret: string | null }>(sql`
+      select two_factor_secret_encrypted as secret
+      from public.admin_users
+      where id = ${admin.adminId}::uuid
+    `);
+    expect(row?.secret).toBe(replacement);
+    expect(await auditActionsFor(admin.adminId)).toEqual([
+      "mfa.enroll_confirmed",
+      "mfa.secret_reencrypted",
     ]);
   });
 });

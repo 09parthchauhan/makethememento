@@ -116,11 +116,12 @@ const ADMIN_COLUMNS = `id, email, role, customer_id as "customerId",
   two_factor_secret_encrypted as "secret", two_factor_enabled_at as "enabledAt",
   disabled_at as "disabledAt", created_at as "createdAt", updated_at as "updatedAt"`;
 const MFA_FUNCTIONS = [
-  "mfa_get_credentials(uuid)",
+  "mfa_get_credentials(uuid, text)",
   "mfa_set_pending_secret(uuid, text, timestamp with time zone)",
   "mfa_confirm_enrollment(uuid, text, bigint, text[])",
   "mfa_record_totp_verification(uuid, text, bigint)",
   "mfa_consume_recovery_code(uuid, text, text)",
+  "mfa_reencrypt_secret(uuid, text, text, text)",
   "mfa_self_reset_account(uuid, text, text, bigint, text)",
 ];
 
@@ -196,8 +197,8 @@ afterAll(async () => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("upgrading a populated 0007 database to 0008_admin_mfa", () => {
-  test("applies every migration through 0008", async () => {
+describe("upgrading a populated 0007 database through 0009_admin_mfa_hardening", () => {
+  test("applies every migration through the latest journal entry", async () => {
     expect(mfaIndex).toBeGreaterThan(0);
     const [row] = await inspect(
       (sql) => sql<{ count: number }[]>`
@@ -392,7 +393,7 @@ describe("upgrading a populated 0007 database to 0008_admin_mfa", () => {
         select two_factor_enabled_at as "enabledAt", two_factor_secret_encrypted as secret,
           two_factor_pending_secret_encrypted as pending, two_factor_last_step as "lastStep",
           updated_at as "updatedAt"
-        from public.mfa_get_credentials(${ADMIN_ID})
+        from public.mfa_get_credentials(${ADMIN_ID}, ${"a".repeat(64)})
       `,
     );
     const legacyAdmin = before.admins.find((a) => a.id === ADMIN_ID);
@@ -405,18 +406,50 @@ describe("upgrading a populated 0007 database to 0008_admin_mfa", () => {
         updatedAt: legacyAdmin?.updatedAt,
       },
     ]);
+    // A session hash that is not the admin's own live session yields nothing,
+    // so a system actor cannot read another admin's ciphertext.
     expect(
       await asApp(
         "system",
-        (tx) => tx`select * from public.mfa_get_credentials(${DISABLED_ID})`,
+        (tx) =>
+          tx`select * from public.mfa_get_credentials(${ADMIN_ID}, ${"c".repeat(64)})`,
+      ),
+    ).toEqual([]);
+    expect(
+      await asApp(
+        "system",
+        (tx) =>
+          tx`select * from public.mfa_get_credentials(${DISABLED_ID}, ${"a".repeat(64)})`,
       ),
     ).toEqual([]);
     await expectPgError(
       asApp(
         "admin",
-        (tx) => tx`select * from public.mfa_get_credentials(${ADMIN_ID})`,
+        (tx) =>
+          tx`select * from public.mfa_get_credentials(${ADMIN_ID}, ${"a".repeat(64)})`,
       ),
       SQLSTATE.insufficientPrivilege,
     );
+  });
+  test("0009 clears MFA verification when the role changes after the upgrade", async () => {
+    const [before] = await inspect(
+      (sql) =>
+        sql<{ verifiedAt: string | null }[]>`
+        select two_factor_verified_at as "verifiedAt"
+        from sessions where session_token_hash = ${"a".repeat(64)}
+      `,
+    );
+    expect(before?.verifiedAt).not.toBeNull();
+    await inspect(async (sql) => {
+      await sql`update public.admin_users set role = 'staff' where id = ${ADMIN_ID}`;
+    });
+    const [after] = await inspect(
+      (sql) =>
+        sql<{ verifiedAt: string | null }[]>`
+        select two_factor_verified_at as "verifiedAt"
+        from sessions where session_token_hash = ${"a".repeat(64)}
+      `,
+    );
+    expect(after?.verifiedAt).toBeNull();
   });
 });

@@ -29,7 +29,14 @@ export type MfaCredentials = {
 export async function getMfaCredentials(
   tx: DbTransaction,
   adminUserId: string,
+  sessionTokenHash: string,
 ): Promise<MfaCredentials | null> {
+  // The database function only answers when the session hash belongs to the
+  // target admin's own live customer session; a caller that merely sets
+  // app.actor='system' cannot read another admin's ciphertext.
+  if (typeof sessionTokenHash !== "string" || sessionTokenHash.length === 0) {
+    return null;
+  }
   const rows = z
     .array(credentialsRowSchema)
     .max(1)
@@ -42,7 +49,7 @@ export async function getMfaCredentials(
           two_factor_pending_expires_at,
           two_factor_last_step,
           updated_at
-        from public.mfa_get_credentials(${adminUserId}::uuid)
+        from public.mfa_get_credentials(${adminUserId}::uuid, ${sessionTokenHash})
       `),
     );
   const [row] = rows;
@@ -102,6 +109,35 @@ export async function confirmMfaEnrollmentDb(
   return row?.result === true;
 }
 
+/**
+ * Rewrites the stored envelope under a rotated encryption key. Requires the
+ * same system actor, the same admin, and that admin's own MFA-verified
+ * session; PostgreSQL writes the mfa.secret_reencrypted audit row atomically.
+ */
+export async function reencryptMfaSecret(
+  tx: DbTransaction,
+  input: {
+    adminUserId: string;
+    sessionTokenHash: string;
+    expectedSecretEncrypted: string;
+    replacementSecretEncrypted: string;
+  },
+): Promise<boolean> {
+  const [row] = z
+    .array(boolRowSchema)
+    .length(1)
+    .parse(
+      await tx.execute(sql`
+        select public.mfa_reencrypt_secret(
+          ${input.adminUserId}::uuid,
+          ${input.sessionTokenHash},
+          ${input.expectedSecretEncrypted},
+          ${input.replacementSecretEncrypted}
+        ) as result
+      `),
+    );
+  return row?.result === true;
+}
 /** Always records mfa.verify_succeeded atomically inside PostgreSQL. */
 export async function recordTotpVerificationDb(
   tx: DbTransaction,
