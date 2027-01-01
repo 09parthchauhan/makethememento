@@ -70,11 +70,14 @@ SECURITY` and zero direct `mm_app` privileges; tightens `INSERT` and
     session (the same 12-hour windows the guards use); it preserves
     `updated_at` so the verifying session stays live, and writes its
     `mfa.secret_reencrypted` audit row in the same transaction.
-  - Trigger `admin_users_role_change_clears_mfa` (`AFTER UPDATE OF role` on
-    `admin_users`, SECURITY DEFINER): whenever an admin's role actually
-    changes — through owner SQL or through `mm_app` — every session of that
-    admin loses `two_factor_verified_at` and must re-verify at `/admin/mfa`.
-    Same-role updates clear nothing.
+  - Trigger `admin_users_access_change_clears_mfa` (`AFTER UPDATE OR DELETE`
+    on `admin_users`, SECURITY DEFINER): whenever an admin's role or
+    `disabled_at` actually changes (disabled or re-enabled), or the admin row
+    is deleted, through owner SQL or through `mm_app`, and whether or not
+    `updated_at` changes, every session of that admin loses
+    `two_factor_verified_at` and must re-verify at `/admin/mfa`. Other
+    updates clear nothing. EXECUTE on the trigger function is revoked from
+    PUBLIC, `anon`, `authenticated` and `mm_app`.
 - All MFA credential reads/writes execute through narrow `SECURITY DEFINER`
   functions (`SET search_path = ''`, `REVOKE ALL FROM PUBLIC`, explicit
   `REVOKE ALL` from `anon`/`authenticated` when present, `GRANT EXECUTE TO
@@ -134,18 +137,23 @@ All other `/api/admin/**` routes call `requireStaffOrAdmin()` or
 5. `admin.twoFactorEnabledAt !== null`.
 6. `session.twoFactorVerifiedAt !== null`, `<= now`, `>= session.createdAt`,
    `> admin.updatedAt`, and within the 12-hour verification window. A role
-   change clears this timestamp through the 0009 trigger.
+   change, disable, re-enable or delete clears this timestamp through the 0009
+   trigger.
 
 ## Pages and layout (defence in depth)
 
 - `/admin/mfa` and the four `/api/admin/mfa/*` endpoints run behind
   `requirePrivilegedIdentity()`, the narrowly scoped pre-MFA guard.
 - Every other admin page lives under `src/app/admin/(verified)/`, whose
-  layout itself calls `resolveAdminAccess()` and redirects `mfa_required`
-  sessions to `/admin/mfa`. A page added without its own guard therefore
-  still cannot render admin content to an unverified session.
-- Each `(verified)` page ALSO keeps its own `resolveAdminAccess()` guard and
-  redirect (asserted by tests), so protection does not depend on one layer.
+  layout also calls `resolveAdminAccess()` and redirects `mfa_required`
+  sessions to `/admin/mfa`. The layout is defence in depth, **not a
+  standalone guard**: Next.js does not re-run a shared layout on client-side
+  navigation between sibling pages, so a session whose verification is
+  cleared mid-visit is not re-checked by the layout.
+- The per-page `resolveAdminAccess()` guard and redirect in each
+  `(verified)` page (asserted by tests), together with the `/api/admin/**`
+  guards, remain the primary protection. Every new admin page must keep its
+  own guard.
   The root `src/app/admin/layout.tsx` still renders `/admin/mfa` for
   `mfa_required` sessions with admin navigation hidden.
 
@@ -172,13 +180,25 @@ All other `/api/admin/**` routes call `requireStaffOrAdmin()` or
    admin's next successful TOTP verify, the envelope is rewritten under the
    new key and a `mfa.secret_reencrypted` audit row is written. Recovery
    codes keep working throughout; their hashes do not depend on the keys.
-4. Compute the new key id:
-   `node -e 'const c=require("node:crypto");console.log(c.createHash("sha256").update(Buffer.from(process.argv[1],"base64")).digest("hex").slice(0,16))' '<new key base64>'`
-   Then, as the database owner on the confirmed target database, count the
-   admins still on the old key:
-   `select id, email from public.admin_users where two_factor_enabled_at is not null and split_part(two_factor_secret_encrypted, ':', 2) <> '<newKeyId>';`
+4. Compute the new key id without putting the key on a command line (shell
+   history, process lists). Paste the key at the silent prompt; it is read
+   from stdin:
+
+   ```sh
+   read -rs MFA_KEY && printf '%s' "$MFA_KEY" | node -e '
+     let d = ""; process.stdin.on("data", (c) => (d += c)).on("end", () => {
+       const h = require("node:crypto").createHash("sha256");
+       console.log(h.update(Buffer.from(d, "base64")).digest("hex").slice(0, 16));
+     })'; unset MFA_KEY
+   ```
+
+   Then, as the database owner (a role with `BYPASSRLS`, see below) on the
+   confirmed target database, list the admin ids still on the old key (ids
+   only, never email addresses):
+   `select id from public.admin_users where two_factor_enabled_at is not null and split_part(two_factor_secret_encrypted, ':', 2) <> '<newKeyId>';`
    Also confirm no retired v1/v2 envelopes remain:
    `select id from public.admin_users where two_factor_secret_encrypted like 'v1:%' or two_factor_secret_encrypted like 'v2:%';`
+
 5. When both queries return no rows, unset `TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS`
    and redeploy. Keep the previous key configured until then: an envelope
    still under the old key fails TOTP verification (fail-closed) once the
@@ -191,8 +211,12 @@ All other `/api/admin/**` routes call `requireStaffOrAdmin()` or
 If the current key (and any previous key still needed) is lost, or a previous
 key was removed while envelopes remain under it, recovery is per admin:
 
-1. Run the owner-level reset procedure below for each affected admin, on the
-   **confirmed target database**.
+1. List the affected admin ids (ids only, never email addresses), as the
+   database owner with `BYPASSRLS`:
+   `select id from public.admin_users where two_factor_enabled_at is not null;`
+   (or, when only an old key was lost, the step 4 rotation query). Then run
+   the owner-level reset procedure below for each id, on the **confirmed
+   target database**.
 2. The admin signs in again (Google), enrols at `/admin/mfa`, verifies, and
    saves the new recovery codes.
 3. Audit trail: the reset itself is owner SQL and is not recorded by the
@@ -207,7 +231,13 @@ repository, logs, screenshots, or support tickets.
 ## Emergency owner-level reset procedure
 
 If an admin loses both authenticator device and recovery codes, a database
-owner (never the app runtime role) runs on the **confirmed target database**:
+owner (never the app runtime role) runs on the **confirmed target database**.
+Identify the admin by `admin_users.id` only; do not print or paste email
+addresses into queries, tickets or logs.
+
+The role must hold `BYPASSRLS` (or be a superuser; on Supabase, the
+`postgres` role). These tables use `FORCE ROW LEVEL SECURITY`, so a role
+without it silently matches zero rows and the reset does nothing.
 
 ```sql
 BEGIN;
@@ -223,6 +253,8 @@ SET
   two_factor_last_step = NULL,
   updated_at = clock_timestamp()
 WHERE id = '<admin_user_uuid>';
+-- Expect exactly "UPDATE 1". On "UPDATE 0" (wrong id, or a role without
+-- BYPASSRLS), run ROLLBACK and stop.
 
 DELETE FROM public.sessions s
 USING public.customers c, public.admin_users a
@@ -232,6 +264,7 @@ WHERE a.id = '<admin_user_uuid>'
     (a.customer_id IS NOT NULL AND c.id = a.customer_id)
     OR lower(c.email) = lower(a.email)
   );
+-- Only after confirming UPDATE 1 above:
 COMMIT;
 ```
 

@@ -7,9 +7,9 @@
 --   2. mfa_reencrypt_secret rewrites a stored envelope under a rotated
 --      TWO_FACTOR_ENCRYPTION_KEY, for that admin's own MFA-verified session,
 --      writing its mfa.secret_reencrypted audit row in the same transaction.
---   3. An AFTER UPDATE OF role trigger clears sessions.two_factor_verified_at
---      whenever an admin's role actually changes, so privilege changes always
---      force MFA re-verification.
+--   3. An AFTER UPDATE OR DELETE trigger clears sessions.two_factor_verified_at
+--      whenever an admin's role or disabled_at actually changes, or the admin
+--      row is deleted, so access changes always force MFA re-verification.
 --
 -- Migration owner requirement (MFA-003): these SECURITY DEFINER functions
 -- (and the trigger function) must be created by a role holding SUPERUSER or
@@ -166,37 +166,55 @@ END
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION "public"."mfa_reencrypt_secret"(uuid, text, text, text) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION "public"."mfa_reencrypt_secret"(uuid, text, text, text) TO mm_app;--> statement-breakpoint
--- A role change must invalidate existing MFA verifications: every live
--- session of the changed admin loses two_factor_verified_at and must
--- re-verify at /admin/mfa. SECURITY DEFINER (owner holds BYPASSRLS per
--- MFA-003) so the clear also happens when mm_app itself performs the role
+-- Any change to who an admin is or whether they may act invalidates existing
+-- MFA verifications: a role change, disabling or re-enabling (disabled_at
+-- changing either way), or deleting the admin row clears
+-- two_factor_verified_at on every session of that person, old and new
+-- identity alike. No column list on the trigger: UPDATE OF fires only when the
+-- column is named in SET, and the comparison below is what matters. It does
+-- not depend on updated_at being bumped. SECURITY DEFINER (owner holds
+-- BYPASSRLS per MFA-003) so the clear also happens when mm_app performs the
 -- UPDATE, which RLS would otherwise block on sessions.
-CREATE FUNCTION "public"."admin_role_change_clears_mfa"()
+CREATE FUNCTION "public"."admin_access_change_clears_mfa"()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  old_customer uuid := OLD."customer_id";
+  old_email text := lower(OLD."email");
+  new_customer uuid;
+  new_email text;
 BEGIN
-  IF OLD."role" IS DISTINCT FROM NEW."role" THEN
-    UPDATE "public"."sessions" s
-    SET "two_factor_verified_at" = NULL
-    FROM "public"."customers" c
-    WHERE s."user_id" = c."id"
-      AND c."deleted_at" IS NULL
-      AND (
-        (NEW."customer_id" IS NOT NULL AND c."id" = NEW."customer_id")
-        OR lower(c."email") = lower(NEW."email")
-      );
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD."role" IS NOT DISTINCT FROM NEW."role"
+      AND OLD."disabled_at" IS NOT DISTINCT FROM NEW."disabled_at"
+    THEN
+      RETURN NULL;
+    END IF;
+    new_customer := NEW."customer_id";
+    new_email := lower(NEW."email");
   END IF;
-  RETURN NEW;
+  UPDATE "public"."sessions" s
+  SET "two_factor_verified_at" = NULL
+  FROM "public"."customers" c
+  WHERE s."user_id" = c."id"
+    AND s."two_factor_verified_at" IS NOT NULL
+    AND (
+      c."id" = old_customer
+      OR lower(c."email") = old_email
+      OR c."id" = new_customer
+      OR lower(c."email") = new_email
+    );
+  RETURN NULL;
 END
 $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION "public"."admin_role_change_clears_mfa"() FROM PUBLIC;--> statement-breakpoint
-CREATE TRIGGER "admin_users_role_change_clears_mfa"
-AFTER UPDATE OF "role" ON "public"."admin_users"
-FOR EACH ROW EXECUTE FUNCTION "public"."admin_role_change_clears_mfa"();--> statement-breakpoint
--- Supabase Data API roles must not reach the new functions either (MFA-005).
+REVOKE ALL ON FUNCTION "public"."admin_access_change_clears_mfa"() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION "public"."admin_access_change_clears_mfa"() FROM mm_app;--> statement-breakpoint
+CREATE TRIGGER "admin_users_access_change_clears_mfa"
+AFTER UPDATE OR DELETE ON "public"."admin_users"
+FOR EACH ROW EXECUTE FUNCTION "public"."admin_access_change_clears_mfa"();--> statement-breakpoint-- Supabase Data API roles must not reach the new functions either (MFA-005).
 DO $$
 DECLARE
   r text;
@@ -205,7 +223,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
       EXECUTE format('REVOKE ALL ON FUNCTION "public"."mfa_get_credentials"(uuid, text) FROM %I', r);
       EXECUTE format('REVOKE ALL ON FUNCTION "public"."mfa_reencrypt_secret"(uuid, text, text, text) FROM %I', r);
-      EXECUTE format('REVOKE ALL ON FUNCTION "public"."admin_role_change_clears_mfa"() FROM %I', r);
+      EXECUTE format('REVOKE ALL ON FUNCTION "public"."admin_access_change_clears_mfa"() FROM %I', r);
     END IF;
   END LOOP;
 END

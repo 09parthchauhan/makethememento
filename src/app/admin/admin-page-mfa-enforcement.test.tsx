@@ -57,8 +57,11 @@ const guardedPages = allPages.filter((file) => file !== PRE_MFA_PAGE);
 
 type PageModule = { default: (props: unknown) => Promise<unknown> };
 
+const pageModules = new Map<string, PageModule>();
+
 async function renderPage(file: string): Promise<unknown> {
-  const mod = (await import(join(root, "src/app/admin", file))) as PageModule;
+  const mod = pageModules.get(file);
+  if (!mod) throw new Error(`page module not preloaded: ${file}`);
   const params = Object.fromEntries(
     [...file.matchAll(/\[([^\]]+)\]/g)].map((match) => [
       match[1] ?? "",
@@ -142,12 +145,18 @@ const unverifiedSessions = [
 
 type LayoutComponent = (props: { children: ReactNode }) => Promise<ReactNode>;
 
-// Both layouts are imported once up front: their module graph is heavy and
-// paying that cost inside each timed test made the suite flaky under load.
+// Layouts and pages are imported once up front: their module graphs are heavy
+// and paying that cost inside each timed test made the suite flaky under load.
 let verifiedLayout: LayoutComponent;
 let rootLayout: LayoutComponent;
 
 beforeAll(async () => {
+  for (const file of allPages) {
+    pageModules.set(
+      file,
+      (await import(join(root, "src/app/admin", file))) as PageModule,
+    );
+  }
   [verifiedLayout, rootLayout] = await Promise.all([
     import("./(verified)/layout").then((m) => m.default),
     import("./layout").then((m) => m.default),

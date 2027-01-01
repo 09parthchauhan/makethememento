@@ -264,6 +264,14 @@ describe("server environment boundary", () => {
       },
     );
 
+    test("treats an empty previous key as unset", () => {
+      const parsed = validateServerEnv({
+        ...fixture,
+        TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: "",
+      });
+      expect(parsed.TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS).toBeUndefined();
+    });
+
     test("accepts a different valid previous key", () => {
       expect(
         validateServerEnv({

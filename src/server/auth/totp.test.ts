@@ -307,6 +307,22 @@ describe("AES-256-GCM encryption key and envelope", () => {
   });
 });
 
+describe("MFA keyring with an empty previous key", () => {
+  const ADMIN_A = "00000000-0000-4000-8000-0000000000a1";
+
+  test("an empty previous key is ignored instead of throwing", () => {
+    const envelope = encryptMfaSecret(generateTotpSecret(), TEST_KEY, ADMIN_A);
+    expect(
+      decryptMfaSecret(envelope, { current: TEST_KEY, previous: "" }, ADMIN_A)
+        .needsReencrypt,
+    ).toBe(false);
+    const foreign = encryptMfaSecret(generateTotpSecret(), OTHER_KEY, ADMIN_A);
+    expect(() =>
+      decryptMfaSecret(foreign, { current: TEST_KEY, previous: "" }, ADMIN_A),
+    ).toThrow("Could not decrypt MFA secret.");
+  });
+});
+
 describe("Recovery codes", () => {
   const ADMIN_A = "00000000-0000-4000-8000-0000000000a1";
   const ADMIN_B = "00000000-0000-4000-8000-0000000000b2";

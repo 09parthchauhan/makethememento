@@ -133,17 +133,25 @@ describe("0009_admin_mfa_hardening.sql static security invariants", () => {
     expect(hardeningSql).not.toContain("p_write_audit");
   });
 
-  test("a role change clears session MFA verification through a SECURITY DEFINER trigger", () => {
+  test("role, disable, re-enable and delete clear session MFA verification through a SECURITY DEFINER trigger", () => {
     expect(hardeningSql).toContain(
-      'CREATE TRIGGER "admin_users_role_change_clears_mfa"',
+      'CREATE TRIGGER "admin_users_access_change_clears_mfa"',
     );
+    // No column list: UPDATE OF would skip statements that leave a column out.
     expect(hardeningSql).toContain(
-      'AFTER UPDATE OF "role" ON "public"."admin_users"',
+      'AFTER UPDATE OR DELETE ON "public"."admin_users"',
+    );
+    expect(hardeningSql).not.toContain("AFTER UPDATE OF");
+    expect(hardeningSql).toContain(
+      'OLD."disabled_at" IS NOT DISTINCT FROM NEW."disabled_at"',
     );
     expect(hardeningSql).toContain('"two_factor_verified_at" = NULL');
-    expect(hardeningSql).toContain(
-      'REVOKE ALL ON FUNCTION "public"."admin_role_change_clears_mfa"() FROM PUBLIC',
-    );
+    for (const role of ["PUBLIC", "mm_app"]) {
+      expect(hardeningSql).toContain(
+        `REVOKE ALL ON FUNCTION "public"."admin_access_change_clears_mfa"() FROM ${role}`,
+      );
+    }
+    expect(hardeningSql).not.toContain("admin_role_change_clears_mfa");
   });
 
   test("revokes PUBLIC and the Supabase API roles from the new functions", () => {

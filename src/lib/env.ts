@@ -21,7 +21,11 @@ const twoFactorEncryptionKey = z.string().refine((value) => {
 // Optional previous MFA encryption key, kept only during a key rotation so old
 // envelopes can be decrypted and rewritten. Validated below because it must
 // also differ from the current key.
-const twoFactorEncryptionKeyPrevious = z.string().optional();
+// An empty value (a cleared Vercel variable) means "no previous key".
+const twoFactorEncryptionKeyPrevious = z
+  .string()
+  .optional()
+  .transform((value) => (value === "" ? undefined : value));
 
 const httpUrl = z.url({ protocol: /^https?$/ });
 const emailAddress = z.email();

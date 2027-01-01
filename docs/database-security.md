@@ -270,10 +270,13 @@ caller where `current_setting('app.actor', true)` is not `system`:
   `TWO_FACTOR_ENCRYPTION_KEY` rotation, only for that admin's own
   MFA-verified session, preserves `updated_at`, and audits
   `mfa.secret_reencrypted` atomically.
-- Trigger `admin_users_role_change_clears_mfa` (0009, SECURITY DEFINER) clears
-  `sessions.two_factor_verified_at` for every session of an admin whose role
-  actually changed, including when `mm_app` performs the role UPDATE.
-  Same-role updates clear nothing.
+- Trigger `admin_users_access_change_clears_mfa` (0009, `AFTER UPDATE OR
+DELETE`, SECURITY DEFINER) clears `sessions.two_factor_verified_at` for every
+  session of an admin whose role or `disabled_at` actually changed, or whose
+  row was deleted, including when `mm_app` performs the UPDATE and when
+  `updated_at` is not touched. Other updates clear nothing. EXECUTE on the
+  trigger function is revoked from PUBLIC, `anon`, `authenticated` and
+  `mm_app`.
 
 The migration owner must hold SUPERUSER or BYPASSRLS (MFA-003) so these
 functions and the trigger work under forced RLS; with a lesser owner they

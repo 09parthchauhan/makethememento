@@ -19,7 +19,7 @@ import { actorSettingsQuery, type DbActor } from "@/server/db/actor";
 import { withDbActor } from "@/server/db/client";
 import { accounts, adminUsers, customers, sessions } from "@/server/db/schema";
 
-import { connectAsOwner, type TestTx } from "./db";
+import { connectAsOwner, expectPgError, SQLSTATE, type TestTx } from "./db";
 import { resetData } from "./fixtures";
 
 // Next.js enforces this marker at bundle time; Vitest runs outside that bundler.
@@ -438,5 +438,154 @@ describe("role changes clear MFA verification", () => {
 
     expect(await sessionVerifiedAt(changedCustomer)).toBeNull();
     expect(await sessionVerifiedAt(otherCustomer)).not.toBeNull();
+  });
+});
+
+describe("access changes clear MFA verification on every session", () => {
+  type Connection = "owner" | "mm_app";
+
+  async function verifiedSessionCount(customerId: string): Promise<number> {
+    const [row] = (await db.execute(sql`
+      select count(*)::int as count from public.sessions
+      where user_id = ${customerId}::uuid and two_factor_verified_at is not null
+    `)) as unknown as { count: number }[];
+    return row?.count ?? 0;
+  }
+
+  /** Runs one admin_users statement over the chosen connection, committed. */
+  async function runAs(
+    connection: Connection,
+    statement: ReturnType<typeof sql>,
+  ): Promise<void> {
+    if (connection === "owner") {
+      await db.execute(statement);
+      return;
+    }
+    const actorId = await grantRole("boss@example.test", "admin");
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`set local role mm_app`);
+      await tx.execute(
+        actorSettingsQuery({ kind: "admin", adminUserId: actorId }),
+      );
+      await tx.execute(statement);
+    });
+  }
+
+  /** An admin row linked by email only, with two verified sessions. */
+  async function verifiedAdmin(options: { disabled?: boolean } = {}) {
+    const customerId = await newCustomer("Target@Example.test");
+    const adminUserId = await grantRole("target@example.test", "staff", {
+      disabled: options.disabled ?? false,
+    });
+    await signIn(customerId, { twoFactor: true });
+    await signIn(customerId, { twoFactor: true });
+    const [row] = (await db.execute(sql`
+      select updated_at::text as "updatedAt" from public.admin_users
+      where id = ${adminUserId}::uuid
+    `)) as unknown as { updatedAt: string }[];
+    expect(await verifiedSessionCount(customerId)).toBe(2);
+    return { customerId, adminUserId, updatedAt: row?.updatedAt };
+  }
+
+  async function updatedAtOf(adminUserId: string): Promise<string | undefined> {
+    const [row] = (await db.execute(sql`
+      select updated_at::text as "updatedAt" from public.admin_users
+      where id = ${adminUserId}::uuid
+    `)) as unknown as { updatedAt: string }[];
+    return row?.updatedAt;
+  }
+
+  const connections: Connection[] = ["owner", "mm_app"];
+
+  test.each(connections)(
+    "disabling an admin over %s clears every session without touching updated_at",
+    async (connection) => {
+      const target = await verifiedAdmin();
+      await runAs(
+        connection,
+        sql`update public.admin_users set disabled_at = now() where id = ${target.adminUserId}::uuid`,
+      );
+      expect(await updatedAtOf(target.adminUserId)).toBe(target.updatedAt);
+      expect(await verifiedSessionCount(target.customerId)).toBe(0);
+    },
+  );
+
+  test.each(connections)(
+    "re-enabling a disabled admin over %s clears every session without touching updated_at",
+    async (connection) => {
+      const target = await verifiedAdmin({ disabled: true });
+      await runAs(
+        connection,
+        sql`update public.admin_users set disabled_at = null where id = ${target.adminUserId}::uuid`,
+      );
+      expect(await updatedAtOf(target.adminUserId)).toBe(target.updatedAt);
+      expect(await verifiedSessionCount(target.customerId)).toBe(0);
+    },
+  );
+
+  test.each(connections)(
+    "changing the role over %s clears every session without touching updated_at",
+    async (connection) => {
+      const target = await verifiedAdmin();
+      await runAs(
+        connection,
+        sql`update public.admin_users set role = 'admin' where id = ${target.adminUserId}::uuid`,
+      );
+      expect(await updatedAtOf(target.adminUserId)).toBe(target.updatedAt);
+      expect(await verifiedSessionCount(target.customerId)).toBe(0);
+    },
+  );
+
+  test("deleting an admin row by owner SQL clears every session", async () => {
+    const target = await verifiedAdmin();
+    await runAs(
+      "owner",
+      sql`delete from public.admin_users where id = ${target.adminUserId}::uuid`,
+    );
+    expect(await verifiedSessionCount(target.customerId)).toBe(0);
+  });
+
+  test("mm_app cannot delete admin rows at all, so verification is untouched", async () => {
+    const target = await verifiedAdmin();
+    await expectPgError(
+      runAs(
+        "mm_app",
+        sql`delete from public.admin_users where id = ${target.adminUserId}::uuid`,
+      ),
+      SQLSTATE.insufficientPrivilege,
+    );
+    expect(await verifiedSessionCount(target.customerId)).toBe(2);
+  });
+
+  test.each<[Connection, string]>([
+    ["owner", "two_factor_last_step = 7"],
+    ["owner", "email = email, role = role, disabled_at = disabled_at"],
+    ["mm_app", "customer_id = customer_id"],
+    ["mm_app", "email = email, role = role, disabled_at = disabled_at"],
+  ])(
+    "an unrelated update over %s (%s) keeps verification",
+    async (connection, assignments) => {
+      const target = await verifiedAdmin();
+      await runAs(
+        connection,
+        sql.raw(
+          `update public.admin_users set ${assignments} where id = '${target.adminUserId}'`,
+        ),
+      );
+      expect(await verifiedSessionCount(target.customerId)).toBe(2);
+    },
+  );
+
+  test("disabling one admin leaves other admins' sessions verified", async () => {
+    const target = await verifiedAdmin();
+    const otherCustomer = await newCustomer("other@example.test");
+    await grantRole("other@example.test", "staff");
+    await signIn(otherCustomer, { twoFactor: true });
+    await runAs(
+      "owner",
+      sql`update public.admin_users set disabled_at = now() where id = ${target.adminUserId}::uuid`,
+    );
+    expect(await verifiedSessionCount(target.customerId)).toBe(0);
+    expect(await verifiedSessionCount(otherCustomer)).toBe(1);
   });
 });

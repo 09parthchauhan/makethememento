@@ -1451,21 +1451,28 @@ describe("admin MFA PostgreSQL 17 security and lifecycle", () => {
 });
 
 describe("0009_admin_mfa_hardening", () => {
-  test("the role-change trigger is SECURITY DEFINER and owned by a privileged role", async () => {
+  test("the access-change trigger is SECURITY DEFINER, owned by a privileged role, and not executable by app roles", async () => {
     const triggers = await rows<{
       tgname: string;
       prosecdef: boolean;
       privileged: boolean;
       searchPaths: string[] | null;
+      definition: string;
+      appCanExecute: boolean;
+      publicCanExecute: boolean;
     }>(sql`
       select t.tgname, p.prosecdef,
         (r.rolsuper or r.rolbypassrls) as privileged,
-        p.proconfig as "searchPaths"
+        p.proconfig as "searchPaths",
+        pg_get_triggerdef(t.oid) as definition,
+        has_function_privilege('mm_app', p.oid, 'EXECUTE') as "appCanExecute",
+        has_function_privilege('public', p.oid, 'EXECUTE') as "publicCanExecute"
       from pg_trigger t
       join pg_proc p on p.oid = t.tgfoid
       join pg_roles r on r.oid = p.proowner
       where t.tgrelid = 'public.admin_users'::regclass
-        and t.tgname = 'admin_users_role_change_clears_mfa'
+        and not t.tgisinternal
+        and t.tgname like '%clears_mfa'
     `);
     expect(triggers).toHaveLength(1);
     const trg = triggers[0];
@@ -1473,6 +1480,12 @@ describe("0009_admin_mfa_hardening", () => {
     expect(trg.prosecdef).toBe(true);
     expect(trg.privileged).toBe(true);
     expect(trg.searchPaths ?? []).toContain('search_path=""');
+    expect(trg.tgname).toBe("admin_users_access_change_clears_mfa");
+    expect(trg.definition).toContain(
+      "AFTER DELETE OR UPDATE ON public.admin_users FOR EACH ROW",
+    );
+    expect(trg.appCanExecute).toBe(false);
+    expect(trg.publicCanExecute).toBe(false);
   });
 
   test("changing an admin's role clears their sessions' MFA verification; a same-role update does not", async () => {

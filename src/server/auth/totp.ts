@@ -355,6 +355,7 @@ export function decryptMfaSecret(
     keyBase64 = keyring.current;
   } else if (
     typeof keyring.previous === "string" &&
+    keyring.previous !== "" &&
     keyId === mfaKeyId(keyring.previous)
   ) {
     keyBase64 = keyring.previous;
