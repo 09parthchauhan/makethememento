@@ -229,14 +229,21 @@ describe("mapImageUploadError", () => {
       }),
     ).toBe("Image width must be at least 1200 px.");
 
-    // 400 falls back to clear shorter-side guidance when only generic message exists.
+    // Generic or empty HTTP 400 must NOT claim the image is under 1200 px.
     expect(
       mapImageUploadError({
         code: "invalid_input",
         status: 400,
         message: "Please review the entered fields and try again.",
       }),
-    ).toBe("The shorter side must be at least 1200 px");
+    ).toBe("Please review the entered fields and try again.");
+    expect(
+      mapImageUploadError({
+        code: "invalid_input",
+        status: 400,
+        message: "   ",
+      }),
+    ).toBe("Please review the entered fields and try again.");
 
     expect(
       mapImageUploadError({

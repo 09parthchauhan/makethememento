@@ -23,6 +23,7 @@ import {
   updateAdminTemplate,
   uploadTemplateImage,
 } from "./admin-api-client";
+import { parseRequiredInteger, type FieldConflict } from "./admin-format";
 import {
   mapImageUploadError,
   MAX_TEMPLATE_CANVAS_PX,
@@ -98,6 +99,97 @@ export function templateToDraft(template: AdminTemplate): TemplateEditDraft {
     baseSnapshot: templateToSnapshot(template),
     values: templateToForm(template),
   };
+}
+
+export function detectTemplateConflicts(
+  draft: TemplateEditDraft,
+  server: AdminTemplate,
+): FieldConflict[] {
+  const prev = draft.baseSnapshot;
+  if (!prev) return [];
+  const conflicts: FieldConflict[] = [];
+  const check = (
+    field: string,
+    localStr: string,
+    prevStr: string,
+    serverStr: string,
+  ) => {
+    if (
+      localStr !== prevStr &&
+      serverStr !== prevStr &&
+      localStr !== serverStr
+    ) {
+      conflicts.push({ field, localValue: localStr, serverValue: serverStr });
+    }
+  };
+  check(
+    "Size scope",
+    draft.values.sizeId,
+    prev.sizeId ?? "",
+    server.sizeId ?? "",
+  );
+  check(
+    "Variant label",
+    draft.values.variantLabel,
+    prev.variantLabel,
+    server.variantLabel,
+  );
+  check(
+    "Template image key",
+    draft.values.templateImageKey.trim(),
+    prev.templateImageKey,
+    server.templateImageKey,
+  );
+  check(
+    "Print area X",
+    draft.values.x.trim(),
+    String(prev.printArea.x),
+    String(server.printArea.x),
+  );
+  check(
+    "Print area Y",
+    draft.values.y.trim(),
+    String(prev.printArea.y),
+    String(server.printArea.y),
+  );
+  check(
+    "Print area width",
+    draft.values.width.trim(),
+    String(prev.printArea.width),
+    String(server.printArea.width),
+  );
+  check(
+    "Print area height",
+    draft.values.height.trim(),
+    String(prev.printArea.height),
+    String(server.printArea.height),
+  );
+  check(
+    "Bleed",
+    draft.values.bleedPx.trim(),
+    String(prev.bleedPx),
+    String(server.bleedPx),
+  );
+  check("Edge mode", draft.values.edgeMode, prev.edgeMode, server.edgeMode);
+  check(
+    "Thickness",
+    draft.values.thicknessMm.trim(),
+    prev.thicknessMm !== null ? String(prev.thicknessMm) : "",
+    server.thicknessMm !== null ? String(server.thicknessMm) : "",
+  );
+  check(
+    "Material",
+    draft.values.material.trim(),
+    prev.material ?? "",
+    server.material ?? "",
+  );
+  check(
+    "Sort order",
+    draft.values.sortOrder.trim(),
+    String(prev.sortOrder),
+    String(server.sortOrder),
+  );
+  return conflicts;
 }
 
 /**
@@ -269,33 +361,6 @@ function templateToForm(template: AdminTemplate): TemplateFormValues {
 }
 
 const THICKNESS_DECIMAL_PATTERN = /^\d+(?:\.\d{1,2})?$/;
-const INTEGER_PATTERN = /^\d+$/;
-
-function parseRequiredInteger(
-  raw: string,
-  label: string,
-  min: number,
-  max: number,
-): { ok: true; value: number } | { ok: false; message: string } {
-  const trimmed = raw.trim();
-  if (trimmed === "") {
-    return { ok: false, message: `${label} is required.` };
-  }
-  if (!INTEGER_PATTERN.test(trimmed)) {
-    return {
-      ok: false,
-      message: `${label} must be a whole number from ${min} to ${max}.`,
-    };
-  }
-  const value = Number(trimmed);
-  if (!Number.isSafeInteger(value) || value < min || value > max) {
-    return {
-      ok: false,
-      message: `${label} must be a whole number from ${min} to ${max}.`,
-    };
-  }
-  return { ok: true, value };
-}
 
 export function parseThicknessMm(
   raw: string,
@@ -504,17 +569,36 @@ export function AdminTemplatesEditor({
   const [staleWriteErrors, setStaleWriteErrors] = useState<
     Record<string, string>
   >({});
+  const [fieldConflicts, setFieldConflicts] = useState<
+    Record<string, FieldConflict[]>
+  >({});
   const [rowStaleWrite, setRowStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Reconcile ONLY the template explicitly reloaded via "Reload latest" so
   // unrelated product reloads never silently rebase open template drafts.
+  let effectiveDrafts = drafts;
+  let effectiveConflicts = fieldConflicts;
   if (templates !== prevTemplates) {
     setPrevTemplates(templates);
     if (reconcileKey) {
       const server = templates.find((item) => item.id === reconcileKey);
       if (server) {
-        setDrafts((prev) => applyTemplateReload(prev, [server]));
+        const currentDraft = drafts[reconcileKey];
+        if (currentDraft) {
+          const found = detectTemplateConflicts(currentDraft, server);
+          if (found.length > 0) {
+            const nextConflicts = {
+              ...fieldConflicts,
+              [reconcileKey]: found,
+            };
+            effectiveConflicts = nextConflicts;
+            setFieldConflicts(nextConflicts);
+          }
+        }
+        const nextDrafts = applyTemplateReload(drafts, [server]);
+        effectiveDrafts = nextDrafts;
+        setDrafts(nextDrafts);
       }
       setReconcileKey(null);
     }
@@ -525,6 +609,15 @@ export function AdminTemplatesEditor({
     setRowStaleWrite(false);
     setSuccessMessage(null);
   };
+
+  const clearConflictsFor = useCallback((key: string) => {
+    setFieldConflicts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
 
   const clearStaleFor = useCallback((key: string) => {
     setStaleWriteErrors((prev) => {
@@ -615,9 +708,10 @@ export function AdminTemplatesEditor({
       },
     }));
     clearStaleFor("new");
+    clearConflictsFor("new");
     setSelectedFile(null);
     clearFeedback();
-  }, [clearStaleFor]);
+  }, [clearStaleFor, clearConflictsFor]);
 
   const handleStartEdit = useCallback(
     (template: AdminTemplate) => {
@@ -627,10 +721,11 @@ export function AdminTemplatesEditor({
         [template.id]: prev[template.id] ?? templateToDraft(template),
       }));
       clearStaleFor(template.id);
+      clearConflictsFor(template.id);
       setSelectedFile(null);
       clearFeedback();
     },
-    [clearStaleFor],
+    [clearStaleFor, clearConflictsFor],
   );
 
   const handleCancel = useCallback(() => {
@@ -643,11 +738,12 @@ export function AdminTemplatesEditor({
       });
       clearPreviewFor(editingKey);
       clearStaleFor(editingKey);
+      clearConflictsFor(editingKey);
     }
     setEditingKey(null);
     setSelectedFile(null);
     setErrorMessage(null);
-  }, [editingKey, clearPreviewFor, clearStaleFor]);
+  }, [editingKey, clearPreviewFor, clearStaleFor, clearConflictsFor]);
 
   const handleFieldChange = useCallback(
     <K extends keyof TemplateFormValues>(
@@ -686,26 +782,89 @@ export function AdminTemplatesEditor({
     setErrorMessage(null);
   }, [uploadedPreview, editingKey]);
 
-  const handleSubmit = useCallback(async () => {
-    const activeDraft = editingKey ? drafts[editingKey] : undefined;
-    if (role !== "admin" || !activeDraft) return;
-    const formValues = activeDraft.values;
+  const executeTemplateSave = useCallback(
+    async (allowOverwrite: boolean) => {
+      const activeDraft = editingKey ? effectiveDrafts[editingKey] : undefined;
+      if (role !== "admin" || !activeDraft) return;
+      const activeConflicts = effectiveConflicts[activeDraft.key] ?? [];
+      if (activeConflicts.length > 0 && !allowOverwrite) {
+        setErrorMessage(
+          "Resolve concurrent field conflicts and confirm overwrite before saving.",
+        );
+        return;
+      }
+      const formValues = activeDraft.values;
 
-    const numeric = validateTemplateNumericFields(formValues, uploadedPreview);
-    if (!numeric.ok) {
-      setErrorMessage(numeric.message);
-      clearStaleFor(activeDraft.key);
-      return;
-    }
+      const numeric = validateTemplateNumericFields(
+        formValues,
+        uploadedPreview,
+      );
+      if (!numeric.ok) {
+        setErrorMessage(numeric.message);
+        clearStaleFor(activeDraft.key);
+        return;
+      }
 
-    const { printArea, bleedPx, sortOrder, thicknessMm } = numeric.data;
-    const material =
-      formValues.material.trim() === "" ? null : formValues.material.trim();
-    const sizeId = formValues.sizeId === "" ? null : formValues.sizeId;
-    const templateImageKey = formValues.templateImageKey.trim();
+      const { printArea, bleedPx, sortOrder, thicknessMm } = numeric.data;
+      const material =
+        formValues.material.trim() === "" ? null : formValues.material.trim();
+      const sizeId = formValues.sizeId === "" ? null : formValues.sizeId;
+      const templateImageKey = formValues.templateImageKey.trim();
 
-    if (activeDraft.key === "new") {
-      const parsed = adminTemplateCreateSchema(productId).safeParse({
+      if (activeDraft.key === "new") {
+        const parsed = adminTemplateCreateSchema(productId).safeParse({
+          sizeId,
+          variantLabel: formValues.variantLabel,
+          templateImageKey,
+          printArea,
+          bleedPx,
+          edgeMode: formValues.edgeMode,
+          thicknessMm,
+          material,
+          sortOrder,
+        });
+        if (!parsed.success) {
+          setErrorMessage(
+            "Please upload a template PNG and verify variant label, print area (within 2400 × 2400), bleed (0–300), and edge mode.",
+          );
+          clearStaleFor("new");
+          return;
+        }
+
+        setSaving(true);
+        clearFeedback();
+        clearStaleFor("new");
+        const res = await createAdminTemplate(productId, parsed.data);
+        setSaving(false);
+
+        if (!res.ok) {
+          if (res.aborted) return;
+          if (res.error.code === "stale_write") {
+            setStaleWriteErrors((prev) => ({
+              ...prev,
+              new: res.error.message,
+            }));
+          } else {
+            setErrorMessage(res.error.message);
+          }
+          return;
+        }
+
+        onTemplateCreated(res.data);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next.new;
+          return next;
+        });
+        clearPreviewFor("new");
+        clearStaleFor("new");
+        clearConflictsFor("new");
+        setEditingKey(null);
+        setSuccessMessage(`Created template "${res.data.variantLabel}".`);
+        return;
+      }
+
+      const changes = buildTemplatePatchChanges(activeDraft, {
         sizeId,
         variantLabel: formValues.variantLabel,
         templateImageKey,
@@ -716,18 +875,29 @@ export function AdminTemplatesEditor({
         material,
         sortOrder,
       });
+
+      if (Object.keys(changes).length === 1) {
+        clearConflictsFor(activeDraft.key);
+        setSuccessMessage("No changes to save.");
+        setErrorMessage(null);
+        return;
+      }
+
+      const parsed = adminTemplatePatchSchema(productId).safeParse(changes);
       if (!parsed.success) {
-        setErrorMessage(
-          "Please upload a template PNG and verify variant label, print area (within 2400 × 2400), bleed (0–300), and edge mode.",
-        );
-        clearStaleFor("new");
+        setErrorMessage("Please review the template fields and try again.");
+        clearStaleFor(activeDraft.key);
         return;
       }
 
       setSaving(true);
       clearFeedback();
-      clearStaleFor("new");
-      const res = await createAdminTemplate(productId, parsed.data);
+      clearStaleFor(activeDraft.key);
+      const res = await updateAdminTemplate(
+        productId,
+        activeDraft.key,
+        parsed.data,
+      );
       setSaving(false);
 
       if (!res.ok) {
@@ -735,7 +905,7 @@ export function AdminTemplatesEditor({
         if (res.error.code === "stale_write") {
           setStaleWriteErrors((prev) => ({
             ...prev,
-            new: res.error.message,
+            [activeDraft.key]: res.error.message,
           }));
         } else {
           setErrorMessage(res.error.message);
@@ -743,88 +913,40 @@ export function AdminTemplatesEditor({
         return;
       }
 
-      onTemplateCreated(res.data);
+      onTemplateUpdated(res.data);
       setDrafts((prev) => {
         const next = { ...prev };
-        delete next.new;
+        delete next[activeDraft.key];
         return next;
       });
-      clearPreviewFor("new");
-      clearStaleFor("new");
-      setEditingKey(null);
-      setSuccessMessage(`Created template "${res.data.variantLabel}".`);
-      return;
-    }
-
-    const changes = buildTemplatePatchChanges(activeDraft, {
-      sizeId,
-      variantLabel: formValues.variantLabel,
-      templateImageKey,
-      printArea,
-      bleedPx,
-      edgeMode: formValues.edgeMode,
-      thicknessMm,
-      material,
-      sortOrder,
-    });
-
-    if (Object.keys(changes).length === 1) {
-      setSuccessMessage("No changes to save.");
-      setErrorMessage(null);
-      return;
-    }
-
-    const parsed = adminTemplatePatchSchema(productId).safeParse(changes);
-    if (!parsed.success) {
-      setErrorMessage("Please review the template fields and try again.");
+      clearPreviewFor(activeDraft.key);
       clearStaleFor(activeDraft.key);
-      return;
-    }
-
-    setSaving(true);
-    clearFeedback();
-    clearStaleFor(activeDraft.key);
-    const res = await updateAdminTemplate(
+      clearConflictsFor(activeDraft.key);
+      setEditingKey(null);
+      setSuccessMessage(`Saved template "${res.data.variantLabel}".`);
+    },
+    [
+      role,
+      editingKey,
+      effectiveDrafts,
+      effectiveConflicts,
+      uploadedPreview,
       productId,
-      activeDraft.key,
-      parsed.data,
-    );
-    setSaving(false);
+      onTemplateCreated,
+      onTemplateUpdated,
+      clearPreviewFor,
+      clearStaleFor,
+      clearConflictsFor,
+    ],
+  );
 
-    if (!res.ok) {
-      if (res.aborted) return;
-      if (res.error.code === "stale_write") {
-        setStaleWriteErrors((prev) => ({
-          ...prev,
-          [activeDraft.key]: res.error.message,
-        }));
-      } else {
-        setErrorMessage(res.error.message);
-      }
-      return;
-    }
+  const handleSubmit = useCallback(() => {
+    void executeTemplateSave(false);
+  }, [executeTemplateSave]);
 
-    onTemplateUpdated(res.data);
-    setDrafts((prev) => {
-      const next = { ...prev };
-      delete next[activeDraft.key];
-      return next;
-    });
-    clearPreviewFor(activeDraft.key);
-    clearStaleFor(activeDraft.key);
-    setEditingKey(null);
-    setSuccessMessage(`Saved template "${res.data.variantLabel}".`);
-  }, [
-    role,
-    editingKey,
-    drafts,
-    uploadedPreview,
-    productId,
-    onTemplateCreated,
-    onTemplateUpdated,
-    clearPreviewFor,
-    clearStaleFor,
-  ]);
+  const handleConfirmOverwrite = useCallback(() => {
+    void executeTemplateSave(true);
+  }, [executeTemplateSave]);
 
   const handleToggleArchive = useCallback(
     async (template: AdminTemplate) => {
@@ -886,6 +1008,10 @@ export function AdminTemplatesEditor({
       const server = templates.find((item) => item.id === editingKey);
       const draft = drafts[editingKey];
       if (server && draft && server.updatedAt !== draft.baseUpdatedAt) {
+        const found = detectTemplateConflicts(draft, server);
+        if (found.length > 0) {
+          setFieldConflicts((prev) => ({ ...prev, [editingKey]: found }));
+        }
         setDrafts((prev) => applyTemplateReload(prev, [server]));
         setReconcileKey(null);
       } else {
@@ -898,11 +1024,14 @@ export function AdminTemplatesEditor({
   }, [editingKey, templates, drafts, clearStaleFor, onReload]);
 
   const activeFormValues = editingKey
-    ? (drafts[editingKey]?.values ?? null)
+    ? (effectiveDrafts[editingKey]?.values ?? null)
     : null;
   const activeStaleMessage = editingKey
     ? (staleWriteErrors[editingKey] ?? null)
     : null;
+  const activeConflicts = editingKey
+    ? (effectiveConflicts[editingKey] ?? [])
+    : [];
 
   return (
     <AdminTemplatesEditorContent
@@ -912,6 +1041,7 @@ export function AdminTemplatesEditor({
       templates={templates}
       editingKey={editingKey}
       formValues={activeFormValues}
+      fieldConflicts={activeConflicts}
       uploadedPreview={uploadedPreview}
       selectedFileName={selectedFile?.name ?? null}
       uploading={uploading}
@@ -928,6 +1058,7 @@ export function AdminTemplatesEditor({
       onFieldChange={handleFieldChange}
       onResetDimensions={handleResetDimensions}
       onSubmit={handleSubmit}
+      onConfirmOverwrite={handleConfirmOverwrite}
       onToggleArchive={handleToggleArchive}
       onReload={handleReloadTemplate}
     />
@@ -941,6 +1072,7 @@ export function AdminTemplatesEditorContent({
   templates,
   editingKey,
   formValues,
+  fieldConflicts = [],
   uploadedPreview,
   selectedFileName,
   uploading,
@@ -957,6 +1089,7 @@ export function AdminTemplatesEditorContent({
   onFieldChange,
   onResetDimensions,
   onSubmit,
+  onConfirmOverwrite,
   onToggleArchive,
   onReload,
 }: {
@@ -966,6 +1099,7 @@ export function AdminTemplatesEditorContent({
   templates: readonly AdminTemplate[];
   editingKey: string | null;
   formValues: TemplateFormValues | null;
+  fieldConflicts?: FieldConflict[];
   uploadedPreview: AdminTemplateImageUpload | null;
   selectedFileName: string | null;
   uploading: boolean;
@@ -985,6 +1119,7 @@ export function AdminTemplatesEditorContent({
   ) => void;
   onResetDimensions?: () => void;
   onSubmit: () => void;
+  onConfirmOverwrite?: () => void;
   onToggleArchive: (template: AdminTemplate) => void;
   onReload: () => void;
 }) {
@@ -1046,6 +1181,36 @@ export function AdminTemplatesEditorContent({
           <h3 className="font-display text-xl text-brand-chocolate">
             {editingKey === "new" ? "New template" : "Edit template"}
           </h3>
+
+          {fieldConflicts.length > 0 ? (
+            <div
+              role="alert"
+              className="space-y-2 rounded-soft border border-red-900/35 bg-red-50 p-3 text-xs leading-5 text-red-950"
+            >
+              <p className="font-semibold">
+                Concurrent edits conflict on these fields. Save is blocked until
+                you confirm overwriting the server values:
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {fieldConflicts.map((c) => (
+                  <li key={c.field}>
+                    <span className="font-medium">{c.field}:</span> yours &quot;
+                    {c.localValue}&quot; vs server &quot;{c.serverValue}&quot;
+                  </li>
+                ))}
+              </ul>
+              {onConfirmOverwrite ? (
+                <button
+                  type="button"
+                  disabled={saving || uploading}
+                  onClick={onConfirmOverwrite}
+                  className="min-h-9 rounded-soft border border-red-900/60 bg-white px-3 text-xs font-semibold text-red-950 hover:bg-red-100/60 disabled:opacity-60"
+                >
+                  Confirm overwrite
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="space-y-3 rounded-soft border border-brand-camel/35 bg-brand-white p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-brand-chocolate/70">

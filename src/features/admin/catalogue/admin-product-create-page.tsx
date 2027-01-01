@@ -12,7 +12,11 @@ import {
 
 import { AdminErrorBanner, AdminLoadingState } from "../admin-feedback";
 import { createAdminProduct, listAdminCategories } from "./admin-api-client";
-import { normalizeDescription, slugifyProductName } from "./admin-format";
+import {
+  normalizeDescription,
+  parseRequiredInteger,
+  slugifyProductName,
+} from "./admin-format";
 
 export type ProductCreateFormValues = {
   categoryId: string;
@@ -98,11 +102,17 @@ export function AdminProductCreatePage({ role }: { role: "admin" | "staff" }) {
 
   const handleSubmit = useCallback(async () => {
     if (role !== "admin") return;
-    const sortOrderNum = Number(values.sortOrder);
-    if (values.sortOrder.trim() === "" || !Number.isInteger(sortOrderNum)) {
-      setErrorMessage("Sort order must be a whole number from 0 to 10000.");
+    const sortOrderResult = parseRequiredInteger(
+      values.sortOrder,
+      "Sort order",
+      0,
+      10000,
+    );
+    if (!sortOrderResult.ok) {
+      setErrorMessage(sortOrderResult.message);
       return;
     }
+    const sortOrderNum = sortOrderResult.value;
 
     const parsed = adminProductCreateSchema.safeParse({
       categoryId: values.categoryId,

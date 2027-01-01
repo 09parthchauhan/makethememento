@@ -13,7 +13,6 @@ import type {
 
 import type { AdminApiResult } from "./admin-api-client";
 import type { AdminGalleryManagerContent } from "./admin-gallery-manager";
-import type { AdminTemplatesEditorContent } from "./admin-templates-editor";
 import {
   flushMicrotasks,
   getActiveHarness,
@@ -56,6 +55,13 @@ vi.mock("react", async (importOriginal) => {
 
 const apiMocks = vi.hoisted(() => ({
   listAdminCategories: vi.fn<() => Promise<AdminApiResult<AdminCategory[]>>>(),
+  updateAdminCategory:
+    vi.fn<
+      (
+        id: string,
+        patch: Record<string, unknown>,
+      ) => Promise<AdminApiResult<AdminCategory>>
+    >(),
   getAdminProduct:
     vi.fn<(id: string) => Promise<AdminApiResult<AdminProductDetail>>>(),
   createAdminProduct:
@@ -126,7 +132,10 @@ const { AdminProductDetailPage, AdminProductDetailContent } =
 const { AdminProductCreatePage, AdminProductCreateContent } =
   await import("./admin-product-create-page");
 const { AdminGalleryManager } = await import("./admin-gallery-manager");
-const { AdminTemplatesEditor } = await import("./admin-templates-editor");
+const { AdminTemplatesEditor, AdminTemplatesEditorContent } =
+  await import("./admin-templates-editor");
+const { AdminCategoriesPage, AdminCategoriesContent } =
+  await import("./admin-categories-page");
 
 const TS_1 = "2026-06-15T14:30:00.000Z";
 const TS_2 = "2026-06-15T15:00:00.000Z";
@@ -1340,5 +1349,545 @@ describe("PR #63 AdminTemplatesEditor draft isolation and preview retention", ()
     expect(el.props.formValues?.bleedPx).toBe("55");
     expect(el.props.formValues?.material).toBe("linen");
     expect(el.props.staleWrite).toBe(false);
+  });
+});
+
+describe("Parth review cleanup regressions (5 fixes)", () => {
+  test("Issue 1 (product): Reload latest preserves dirty values on same-field conflict and blocks save until explicit overwrite confirmation", async () => {
+    const initial = makeProduct({ name: "Original Name", updatedAt: TS_1 });
+    const serverLatest = makeProduct({ name: "Remote Name", updatedAt: TS_2 });
+    apiMocks.getAdminProduct
+      .mockResolvedValueOnce({ ok: true, data: initial })
+      .mockResolvedValueOnce({ ok: true, data: serverLatest });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onFieldChange("name", "Local Name");
+    el = render();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    // Reload latest sees that `name` changed both locally and on the server.
+    el.props.onRetry();
+    el = render();
+    await flushMicrotasks();
+    el = render();
+
+    expect(el.props.formValues?.name).toBe("Local Name");
+    const conflictHtml = renderContent(el, AdminProductDetailContent);
+    expect(conflictHtml).toContain("Remote Name");
+    expect(conflictHtml).toContain("Confirm overwrite");
+
+    // Save must be blocked until overwrite is explicitly confirmed.
+    apiMocks.updateAdminProduct.mockClear();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).not.toHaveBeenCalled();
+
+    // Confirming overwrite explicitly sends the PATCH with refreshed expectedUpdatedAt.
+    apiMocks.updateAdminProduct.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...serverLatest,
+        name: "Local Name",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    const confirmProp = (el.props as { onConfirmOverwrite?: () => void })
+      .onConfirmOverwrite;
+    expect(confirmProp).toBeTypeOf("function");
+    confirmProp?.();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminProduct).toHaveBeenCalledWith(PRODUCT_A_ID, {
+      expectedUpdatedAt: TS_2,
+      name: "Local Name",
+    });
+  });
+
+  test("Issue 1 (categories): Reload latest preserves dirty values on same-field conflict and blocks save until explicit overwrite confirmation", async () => {
+    const serverLatest: AdminCategory = {
+      ...category,
+      name: "Remote Category Name",
+      updatedAt: TS_2,
+    };
+    apiMocks.listAdminCategories
+      .mockResolvedValueOnce({ ok: true, data: [category] })
+      .mockResolvedValueOnce({ ok: true, data: [serverLatest] });
+    apiMocks.updateAdminCategory.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminCategoriesPage({ role: "admin" }),
+      ) as ReactElement<Parameters<typeof AdminCategoriesContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+    el.props.onStartEdit(category);
+    el = render();
+    el.props.onFieldChange(category.id, "name", "Local Category Name");
+    el = render();
+    el.props.onSubmit(category);
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onReloadCategory?.(category.id);
+    el = render();
+    await flushMicrotasks();
+    el = render();
+
+    const html = renderContent(el, AdminCategoriesContent);
+    expect(html).toContain("Local Category Name");
+    expect(html).toContain("Remote Category Name");
+    expect(html).toContain("Confirm overwrite");
+
+    apiMocks.updateAdminCategory.mockClear();
+    el.props.onSubmit(serverLatest);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminCategory).not.toHaveBeenCalled();
+
+    apiMocks.updateAdminCategory.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...serverLatest,
+        name: "Local Category Name",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    const confirmCat = (
+      el.props as { onConfirmOverwrite?: (c: AdminCategory) => void }
+    ).onConfirmOverwrite;
+    expect(confirmCat).toBeTypeOf("function");
+    confirmCat?.(serverLatest);
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminCategory).toHaveBeenCalledWith(category.id, {
+      expectedUpdatedAt: TS_2,
+      name: "Local Category Name",
+    });
+  });
+
+  test("Issue 1 (sizes): Reload latest preserves dirty values on same-field conflict and blocks save until explicit overwrite confirmation", async () => {
+    let sizes = [sizeA];
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: () => undefined,
+          onReload: () => {
+            sizes = [{ ...sizeA, label: "Remote Size Label", updatedAt: TS_2 }];
+          },
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(sizeA);
+    el = render();
+    el.props.onFieldChange("label", "Local Size Label");
+    el = render();
+
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onReload();
+    el = render();
+
+    expect(el.props.formValues?.label).toBe("Local Size Label");
+    const html = renderContent(el, AdminSizesEditorContent);
+    expect(html).toContain("Remote Size Label");
+    expect(html).toContain("Confirm overwrite");
+
+    apiMocks.updateAdminSize.mockClear();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminSize).not.toHaveBeenCalled();
+
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...sizeA,
+        label: "Local Size Label",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    const confirmSize = (el.props as { onConfirmOverwrite?: () => void })
+      .onConfirmOverwrite;
+    expect(confirmSize).toBeTypeOf("function");
+    confirmSize?.();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminSize).toHaveBeenCalledWith(
+      PRODUCT_A_ID,
+      sizeA.id,
+      { expectedUpdatedAt: TS_2, label: "Local Size Label" },
+    );
+  });
+
+  test("Issue 1 (templates): Reload latest preserves dirty values on same-field conflict and blocks save until explicit overwrite confirmation", async () => {
+    const templateA: AdminTemplate = {
+      id: "00000000-0000-4000-8000-000000000021",
+      sizeId: null,
+      variantLabel: "Original Template",
+      templateImageKey: `templates/${PRODUCT_A_ID}/00000000-0000-4000-8000-000000000031.png`,
+      templateImageUrl: "https://storage.invalid/a.png",
+      printArea: { x: 0, y: 0, width: 1200, height: 800 },
+      bleedPx: 20,
+      edgeMode: "wrap",
+      thicknessMm: 38,
+      material: "canvas",
+      sortOrder: 0,
+      active: true,
+      createdAt: TS_1,
+      updatedAt: TS_1,
+    };
+    let templates = [templateA];
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminTemplatesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          sizes: [sizeA],
+          templates,
+          onTemplateCreated: () => undefined,
+          onTemplateUpdated: () => undefined,
+          onReload: () => {
+            templates = [
+              {
+                ...templateA,
+                variantLabel: "Remote Template",
+                updatedAt: TS_2,
+              },
+            ];
+          },
+        }),
+      ) as ReactElement<Parameters<typeof AdminTemplatesEditorContent>[0]>;
+
+    let el = render();
+    el.props.onStartEdit(templateA);
+    el = render();
+    el.props.onFieldChange("variantLabel", "Local Template");
+    el = render();
+
+    apiMocks.updateAdminTemplate.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: STALE_MSG },
+    });
+    el.props.onSubmit();
+    await flushMicrotasks();
+    el = render();
+
+    el.props.onReload();
+    el = render();
+
+    expect(el.props.formValues?.variantLabel).toBe("Local Template");
+    const html = renderContent(el, AdminTemplatesEditorContent);
+    expect(html).toContain("Remote Template");
+    expect(html).toContain("Confirm overwrite");
+
+    apiMocks.updateAdminTemplate.mockClear();
+    el.props.onSubmit();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminTemplate).not.toHaveBeenCalled();
+
+    apiMocks.updateAdminTemplate.mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...templateA,
+        variantLabel: "Local Template",
+        updatedAt: "2026-06-15T15:10:00.000Z",
+      },
+    });
+    const confirmTpl = (el.props as { onConfirmOverwrite?: () => void })
+      .onConfirmOverwrite;
+    expect(confirmTpl).toBeTypeOf("function");
+    confirmTpl?.();
+    await flushMicrotasks();
+    expect(apiMocks.updateAdminTemplate).toHaveBeenCalledWith(
+      PRODUCT_A_ID,
+      templateA.id,
+      { expectedUpdatedAt: TS_2, variantLabel: "Local Template" },
+    );
+  });
+
+  test("Issue 3: size row A keeps its 409 message independently when row B also hits 409", async () => {
+    const msgA = "Size A was updated elsewhere.";
+    const msgB = "Size B was updated elsewhere.";
+    let sizes = [sizeA, sizeB];
+    const harness = new HookHarness();
+    const render = () =>
+      harness.render(() =>
+        AdminSizesEditor({
+          role: "admin",
+          productId: PRODUCT_A_ID,
+          purchaseMode: "buy",
+          compareAtEnabled: false,
+          sizes,
+          onSizeCreated: () => undefined,
+          onSizeUpdated: () => undefined,
+          onReload: () => {
+            sizes = [{ ...sizeA, updatedAt: TS_2 }, sizeB];
+          },
+        }),
+      ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+
+    let el = render();
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: msgA },
+    });
+    el.props.onToggleArchive(sizeA);
+    await flushMicrotasks();
+
+    el = render();
+    apiMocks.updateAdminSize.mockResolvedValueOnce({
+      ok: false,
+      aborted: false,
+      error: { code: "stale_write", status: 409, message: msgB },
+    });
+    el.props.onToggleArchive(sizeB);
+    await flushMicrotasks();
+
+    el = render();
+    const htmlBoth = renderContent(el, AdminSizesEditorContent);
+    expect(htmlBoth).toContain(msgA);
+    expect(htmlBoth).toContain(msgB);
+
+    // Reloading row A clears only row A's error and preserves row B's error.
+    el.props.onReload();
+    el = render();
+    const htmlAfterA = renderContent(el, AdminSizesEditorContent);
+    expect(htmlAfterA).not.toContain(msgA);
+    expect(htmlAfterA).toContain(msgB);
+  });
+
+  test("Issue 4: rejects non-strict sortOrder values (1e2, 0x10) across create, product detail, size, and category forms", async () => {
+    // Product create
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+    for (const badSort of ["1e2", "0x10"]) {
+      const createHarness = new HookHarness();
+      const renderCreate = () => {
+        const el = createHarness.render(() =>
+          AdminProductCreatePage({ role: "admin" }),
+        ) as ReactElement<Parameters<typeof AdminProductCreateContent>[0]>;
+        createHarness.flushEffects();
+        return el;
+      };
+      let cEl = renderCreate();
+      await flushMicrotasks();
+      cEl = renderCreate();
+      cEl.props.onFieldChange("name", "Strict Product");
+      cEl = renderCreate();
+      cEl.props.onFieldChange("productType", "canvas");
+      cEl = renderCreate();
+      cEl.props.onFieldChange("sortOrder", badSort);
+      cEl = renderCreate();
+      cEl.props.onSubmit();
+      await flushMicrotasks();
+      cEl = renderCreate();
+      expect(
+        apiMocks.createAdminProduct,
+        `create ${badSort}`,
+      ).not.toHaveBeenCalled();
+      expect(cEl.props.errorMessage, `create ${badSort}`).toContain(
+        "whole number",
+      );
+
+      // Product detail
+      apiMocks.getAdminProduct.mockResolvedValueOnce({
+        ok: true,
+        data: makeProduct(),
+      });
+      const detailHarness = new HookHarness();
+      const renderDetail = () => {
+        const el = detailHarness.render(() =>
+          AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+        ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+        detailHarness.flushEffects();
+        return el;
+      };
+      let dEl = renderDetail();
+      await flushMicrotasks();
+      dEl = renderDetail();
+      dEl.props.onFieldChange("sortOrder", badSort);
+      dEl = renderDetail();
+      dEl.props.onSubmit();
+      await flushMicrotasks();
+      dEl = renderDetail();
+      expect(
+        apiMocks.updateAdminProduct,
+        `detail ${badSort}`,
+      ).not.toHaveBeenCalled();
+      expect(dEl.props.errorMessage, `detail ${badSort}`).toContain(
+        "whole number",
+      );
+
+      // Size editor
+      const sizeHarness = new HookHarness();
+      const renderSize = () =>
+        sizeHarness.render(() =>
+          AdminSizesEditor({
+            role: "admin",
+            productId: PRODUCT_A_ID,
+            purchaseMode: "buy",
+            compareAtEnabled: false,
+            sizes: [sizeA],
+            onSizeCreated: () => undefined,
+            onSizeUpdated: () => undefined,
+            onReload: () => undefined,
+          }),
+        ) as ReactElement<Parameters<typeof AdminSizesEditorContent>[0]>;
+      let sEl = renderSize();
+      sEl.props.onStartEdit(sizeA);
+      sEl = renderSize();
+      sEl.props.onFieldChange("sortOrder", badSort);
+      sEl = renderSize();
+      sEl.props.onSubmit();
+      await flushMicrotasks();
+      sEl = renderSize();
+      expect(
+        apiMocks.updateAdminSize,
+        `size ${badSort}`,
+      ).not.toHaveBeenCalled();
+      expect(sEl.props.errorMessage, `size ${badSort}`).toContain(
+        "whole number",
+      );
+
+      // Categories page
+      const catHarness = new HookHarness();
+      const renderCat = () => {
+        const el = catHarness.render(() =>
+          AdminCategoriesPage({ role: "admin" }),
+        ) as ReactElement<Parameters<typeof AdminCategoriesContent>[0]>;
+        catHarness.flushEffects();
+        return el;
+      };
+      let catEl = renderCat();
+      await flushMicrotasks();
+      catEl = renderCat();
+      catEl.props.onStartEdit(category);
+      catEl = renderCat();
+      catEl.props.onFieldChange(category.id, "sortOrder", badSort);
+      catEl = renderCat();
+      catEl.props.onSubmit(category);
+      await flushMicrotasks();
+      catEl = renderCat();
+      expect(
+        apiMocks.updateAdminCategory,
+        `category ${badSort}`,
+      ).not.toHaveBeenCalled();
+      expect(catEl.props.errorMessage, `category ${badSort}`).toContain(
+        "whole number",
+      );
+    }
+  });
+
+  test("Issue 5: captured handleProductUpdated reads the latest draft instead of a stale closure", async () => {
+    const initial = makeProduct({
+      description: "Initial desc",
+      updatedAt: TS_1,
+    });
+    const afterReload = makeProduct({
+      description: "Reloaded remote desc",
+      updatedAt: TS_2,
+    });
+    const afterGalleryUpload = makeProduct({
+      ...afterReload,
+      imageKeys: [`products/${PRODUCT_A_ID}/new.webp`],
+      images: [
+        {
+          key: `products/${PRODUCT_A_ID}/new.webp`,
+          url: "https://storage.invalid/new.webp",
+        },
+      ],
+      updatedAt: "2026-06-15T15:05:00.000Z",
+    });
+    apiMocks.getAdminProduct
+      .mockResolvedValueOnce({ ok: true, data: initial })
+      .mockResolvedValueOnce({ ok: true, data: afterReload });
+    apiMocks.listAdminCategories.mockResolvedValue({
+      ok: true,
+      data: [category],
+    });
+
+    const harness = new HookHarness();
+    const render = () => {
+      const el = harness.render(() =>
+        AdminProductDetailPage({ role: "admin", productId: PRODUCT_A_ID }),
+      ) as ReactElement<Parameters<typeof AdminProductDetailContent>[0]>;
+      harness.flushEffects();
+      return el;
+    };
+
+    let el = render();
+    await flushMicrotasks();
+    el = render();
+
+    // Capture callback BEFORE draft reloads to TS_2 ("Reloaded remote desc").
+    const capturedOnProductUpdated = el.props.onProductUpdated;
+    if (!capturedOnProductUpdated) {
+      throw new Error("onProductUpdated callback missing.");
+    }
+
+    // Reload product so the latest draft now has "Reloaded remote desc" and TS_2.
+    el.props.onRetry();
+    el = render();
+    await flushMicrotasks();
+    el = render();
+    expect(el.props.formValues?.description).toBe("Reloaded remote desc");
+
+    // Fire the previously captured callback with only gallery fields added on top of afterReload.
+    capturedOnProductUpdated(afterGalleryUpload);
+    el = render();
+
+    // Because latest draft already matches afterReload's non-gallery fields,
+    // there must be NO false stale-write notice!
+    expect(el.props.staleWrite).toBe(false);
+    expect(el.props.errorMessage).toBeNull();
   });
 });

@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -30,7 +31,12 @@ import {
   listAdminCategories,
   updateAdminProduct,
 } from "./admin-api-client";
-import { buildActivationChecklist, normalizeDescription } from "./admin-format";
+import {
+  buildActivationChecklist,
+  normalizeDescription,
+  parseRequiredInteger,
+  type FieldConflict,
+} from "./admin-format";
 import { AdminGalleryManager } from "./admin-gallery-manager";
 import { AdminSizesEditor } from "./admin-sizes-editor";
 import { AdminTemplatesEditor } from "./admin-templates-editor";
@@ -124,6 +130,73 @@ export function productToDraft(
     baseSnapshot: toSnapshot(product),
     values: toFormValues(product),
   };
+}
+
+export function detectProductConflicts(
+  draft: ProductDetailDraft,
+  latest: AdminProductDetail,
+): FieldConflict[] {
+  const conflicts: FieldConflict[] = [];
+  const prev = draft.baseSnapshot;
+  const check = (
+    field: string,
+    localStr: string,
+    prevStr: string,
+    serverStr: string,
+  ) => {
+    if (
+      localStr !== prevStr &&
+      serverStr !== prevStr &&
+      localStr !== serverStr
+    ) {
+      conflicts.push({ field, localValue: localStr, serverValue: serverStr });
+    }
+  };
+  check(
+    "Category",
+    draft.values.categoryId,
+    prev.categoryId,
+    latest.category.id,
+  );
+  check("Name", draft.values.name, prev.name, latest.name);
+  check("Slug", draft.values.slug.trim(), prev.slug, latest.slug);
+  check(
+    "Description",
+    normalizeDescription(draft.values.description),
+    prev.description,
+    latest.description,
+  );
+  check(
+    "Product type",
+    draft.values.productType.trim(),
+    prev.productType,
+    latest.productType,
+  );
+  check(
+    "Purchase mode",
+    draft.values.purchaseMode,
+    prev.purchaseMode,
+    latest.purchaseMode,
+  );
+  check(
+    "Sort order",
+    draft.values.sortOrder.trim(),
+    String(prev.sortOrder),
+    String(latest.sortOrder),
+  );
+  check(
+    "Active",
+    draft.values.active ? "Active" : "Inactive",
+    prev.active ? "Active" : "Inactive",
+    latest.active ? "Active" : "Inactive",
+  );
+  check(
+    "Compare-at prices",
+    draft.values.compareAtEnabled ? "Enabled" : "Disabled",
+    prev.compareAtEnabled ? "Enabled" : "Disabled",
+    latest.compareAtEnabled ? "Enabled" : "Disabled",
+  );
+  return conflicts;
 }
 
 /**
@@ -285,6 +358,22 @@ export function AdminProductDetailPage({
   } | null>(null);
   const draft =
     draftState && draftState.productId === productId ? draftState.draft : null;
+  const draftRef = useRef<{
+    productId: string;
+    draft: ProductDetailDraft;
+  } | null>(null);
+  useEffect(() => {
+    draftRef.current = draftState;
+  }, [draftState]);
+  const [conflictState, setConflictState] = useState<{
+    productId: string;
+    conflicts: FieldConflict[];
+  }>({ productId, conflicts: [] });
+  const fieldConflicts = useMemo(
+    () =>
+      conflictState.productId === productId ? conflictState.conflicts : [],
+    [conflictState, productId],
+  );
   const [confirmSlugState, setConfirmSlugState] = useState<{
     productId: string;
     open: boolean;
@@ -321,8 +410,17 @@ export function AdminProductDetailPage({
         const current =
           prev && prev.productId === productId ? prev.draft : null;
         const next = typeof updater === "function" ? updater(current) : updater;
-        return next ? { productId, draft: next } : null;
+        const wrapped = next ? { productId, draft: next } : null;
+        draftRef.current = wrapped;
+        return wrapped;
       });
+    },
+    [productId],
+  );
+
+  const setFieldConflicts = useCallback(
+    (conflicts: FieldConflict[]) => {
+      setConflictState({ productId, conflicts });
     },
     [productId],
   );
@@ -458,15 +556,28 @@ export function AdminProductDetailPage({
           categories: catRes.data,
         },
       });
-      setDraft((prev) =>
-        prev && reloadCount > 0
-          ? applyProductReload(prev, prodRes.data)
-          : productToDraft(prodRes.data),
-      );
+      setDraft((prev) => {
+        if (prev && reloadCount > 0) {
+          const found = detectProductConflicts(prev, prodRes.data);
+          if (found.length > 0) {
+            setFieldConflicts(found);
+          }
+          return applyProductReload(prev, prodRes.data);
+        }
+        setFieldConflicts([]);
+        return productToDraft(prodRes.data);
+      });
     });
 
     return () => controller.abort();
-  }, [productId, reloadCount, reloadTarget, setDraft, setErrorMessage]);
+  }, [
+    productId,
+    reloadCount,
+    reloadTarget,
+    setDraft,
+    setErrorMessage,
+    setFieldConflicts,
+  ]);
 
   const handleRetry = useCallback(() => {
     setFeedback({
@@ -503,92 +614,113 @@ export function AdminProductDetailPage({
     [setConfirmSlugChange, setDraft],
   );
 
-  const executeSave = useCallback(async () => {
-    if (
-      !canMutateProduct(role) ||
-      galleryBusy ||
-      saving ||
-      !result ||
-      result.productId !== productId ||
-      result.state.kind !== "loaded" ||
-      !draft
-    ) {
-      return;
-    }
+  const executeSave = useCallback(
+    async (allowOverwrite = false) => {
+      if (
+        !canMutateProduct(role) ||
+        galleryBusy ||
+        saving ||
+        !result ||
+        result.productId !== productId ||
+        result.state.kind !== "loaded" ||
+        !draft
+      ) {
+        return;
+      }
 
-    const current = result.state.product;
-    const sortOrderNum = Number(draft.values.sortOrder);
-    if (
-      draft.values.sortOrder.trim() === "" ||
-      !Number.isInteger(sortOrderNum)
-    ) {
-      setErrorMessage("Sort order must be a whole number from 0 to 10000.");
-      setStaleWrite(false);
-      return;
-    }
+      if (fieldConflicts.length > 0 && !allowOverwrite) {
+        setErrorMessage(
+          "Resolve concurrent field conflicts and confirm overwrite before saving.",
+        );
+        return;
+      }
 
-    const changes = buildProductPatchChanges(
-      draft.baseSnapshot,
-      draft.values,
-      sortOrderNum,
-      draft.baseUpdatedAt,
-    );
-
-    if (Object.keys(changes).length === 1) {
-      setConfirmSlugChange(false);
-      setSuccessMessage("No changes to save.");
-      setErrorMessage(null);
-      return;
-    }
-
-    const parsed = adminProductPatchSchema.safeParse(changes);
-    if (!parsed.success) {
-      setErrorMessage(
-        "Please check all fields (valid slug, product type, description, and sort order 0–10000).",
+      const current = result.state.product;
+      const sortOrderResult = parseRequiredInteger(
+        draft.values.sortOrder,
+        "Sort order",
+        0,
+        10000,
       );
+      if (!sortOrderResult.ok) {
+        setErrorMessage(sortOrderResult.message);
+        setStaleWrite(false);
+        return;
+      }
+      const sortOrderNum = sortOrderResult.value;
+
+      const changes = buildProductPatchChanges(
+        draft.baseSnapshot,
+        draft.values,
+        sortOrderNum,
+        draft.baseUpdatedAt,
+      );
+
+      if (Object.keys(changes).length === 1) {
+        setConfirmSlugChange(false);
+        setFieldConflicts([]);
+        setSuccessMessage("No changes to save.");
+        setErrorMessage(null);
+        return;
+      }
+
+      const parsed = adminProductPatchSchema.safeParse(changes);
+      if (!parsed.success) {
+        setErrorMessage(
+          "Please check all fields (valid slug, product type, description, and sort order 0–10000).",
+        );
+        setStaleWrite(false);
+        return;
+      }
+
+      setSaving(true);
+      setConfirmSlugChange(false);
+      setErrorMessage(null);
       setStaleWrite(false);
-      return;
-    }
+      setSuccessMessage(null);
 
-    setSaving(true);
-    setConfirmSlugChange(false);
-    setErrorMessage(null);
-    setStaleWrite(false);
-    setSuccessMessage(null);
+      const res = await updateAdminProduct(current.id, parsed.data);
+      setSaving(false);
 
-    const res = await updateAdminProduct(current.id, parsed.data);
-    setSaving(false);
+      if (!res.ok) {
+        if (res.aborted) return;
+        setErrorMessage(res.error.message);
+        setStaleWrite(res.error.code === "stale_write");
+        return;
+      }
 
-    if (!res.ok) {
-      if (res.aborted) return;
-      setErrorMessage(res.error.message);
-      setStaleWrite(res.error.code === "stale_write");
-      return;
-    }
-
-    setResult({
+      setResult({
+        productId,
+        state: {
+          kind: "loaded",
+          product: res.data,
+          categories: result.state.categories,
+        },
+      });
+      setFieldConflicts([]);
+      setDraft(productToDraft(res.data));
+      setSuccessMessage(`Saved "${res.data.name}".`);
+    },
+    [
+      role,
+      galleryBusy,
+      saving,
+      result,
       productId,
-      state: {
-        kind: "loaded",
-        product: res.data,
-        categories: result.state.categories,
-      },
-    });
-    setDraft(productToDraft(res.data));
-    setSuccessMessage(`Saved "${res.data.name}".`);
-  }, [
-    role,
-    galleryBusy,
-    saving,
-    result,
-    productId,
-    draft,
-    setConfirmSlugChange,
-    setDraft,
-    setErrorMessage,
-    setStaleWrite,
-    setSuccessMessage,
-  ]);
+      draft,
+      fieldConflicts,
+      setConfirmSlugChange,
+      setDraft,
+      setErrorMessage,
+      setFieldConflicts,
+      setStaleWrite,
+      setSuccessMessage,
+    ],
+  );
+
+  const handleConfirmOverwrite = useCallback(() => {
+    void executeSave(true);
+  }, [executeSave]);
 
   const handleSubmit = useCallback(() => {
     if (
@@ -626,8 +758,12 @@ export function AdminProductDetailPage({
 
   const handleProductUpdated = useCallback(
     (updated: AdminProductDetail) => {
-      const nonGalleryChanged = draft
-        ? hasNonGalleryProductChanges(draft.baseSnapshot, updated)
+      const latestDraft =
+        draftRef.current && draftRef.current.productId === productId
+          ? draftRef.current.draft
+          : null;
+      const nonGalleryChanged = latestDraft
+        ? hasNonGalleryProductChanges(latestDraft.baseSnapshot, updated)
         : false;
       setResult((current) => {
         if (
@@ -651,9 +787,14 @@ export function AdminProductDetailPage({
         };
       });
       if (nonGalleryChanged) {
-        setDraft((prev) =>
-          prev ? applyProductReload(prev, updated) : productToDraft(updated),
-        );
+        setDraft((prev) => {
+          if (prev) {
+            const found = detectProductConflicts(prev, updated);
+            if (found.length > 0) setFieldConflicts(found);
+            return applyProductReload(prev, updated);
+          }
+          return productToDraft(updated);
+        });
         setErrorMessage(STALE_PRODUCT_NOTICE);
         setStaleWrite(true);
         return;
@@ -671,7 +812,7 @@ export function AdminProductDetailPage({
           : prev,
       );
     },
-    [productId, draft, setDraft, setErrorMessage, setStaleWrite],
+    [productId, setDraft, setErrorMessage, setFieldConflicts, setStaleWrite],
   );
 
   const handleSizeCreated = useCallback(
@@ -792,6 +933,7 @@ export function AdminProductDetailPage({
       role={role}
       state={viewState}
       formValues={draft?.values ?? null}
+      fieldConflicts={fieldConflicts}
       confirmSlugChange={confirmSlugChange}
       saving={saving}
       galleryBusy={galleryBusy}
@@ -802,7 +944,8 @@ export function AdminProductDetailPage({
       onReloadSizes={handleReloadPreserveBanners}
       onFieldChange={handleFieldChange}
       onSubmit={handleSubmit}
-      onConfirmSlugChange={executeSave}
+      onConfirmOverwrite={handleConfirmOverwrite}
+      onConfirmSlugChange={() => void executeSave(false)}
       onCancelSlugChange={handleCancelSlugChange}
       onProductUpdated={handleProductUpdated}
       onGalleryBusyChange={setGalleryBusy}
@@ -818,6 +961,7 @@ export function AdminProductDetailContent({
   role,
   state,
   formValues,
+  fieldConflicts = [],
   confirmSlugChange = false,
   saving,
   galleryBusy = false,
@@ -828,6 +972,7 @@ export function AdminProductDetailContent({
   onReloadSizes,
   onFieldChange,
   onSubmit,
+  onConfirmOverwrite,
   onConfirmSlugChange,
   onCancelSlugChange,
   onProductUpdated,
@@ -840,6 +985,7 @@ export function AdminProductDetailContent({
   role: "admin" | "staff";
   state: AdminProductDetailState;
   formValues: ProductDetailFormValues | null;
+  fieldConflicts?: FieldConflict[];
   confirmSlugChange?: boolean;
   saving: boolean;
   galleryBusy?: boolean;
@@ -853,6 +999,7 @@ export function AdminProductDetailContent({
     value: ProductDetailFormValues[K],
   ) => void;
   onSubmit: () => void;
+  onConfirmOverwrite?: () => void;
   onConfirmSlugChange?: () => void;
   onCancelSlugChange?: () => void;
   onProductUpdated?: (product: AdminProductDetail) => void;
@@ -1123,6 +1270,37 @@ export function AdminProductDetailContent({
                   </span>
                 </label>
               </div>
+
+              {fieldConflicts.length > 0 ? (
+                <div
+                  role="alert"
+                  className="space-y-2 rounded-soft border border-red-900/35 bg-red-50 p-4 text-xs leading-5 text-red-950"
+                >
+                  <p className="font-semibold">
+                    Concurrent edits conflict on these fields. Save is blocked
+                    until you confirm overwriting the server values:
+                  </p>
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {fieldConflicts.map((c) => (
+                      <li key={c.field}>
+                        <span className="font-medium">{c.field}:</span> yours
+                        &quot;{c.localValue}&quot; vs server &quot;
+                        {c.serverValue}&quot;
+                      </li>
+                    ))}
+                  </ul>
+                  {onConfirmOverwrite ? (
+                    <button
+                      type="button"
+                      disabled={saving || galleryBusy}
+                      onClick={onConfirmOverwrite}
+                      className="min-h-9 rounded-soft border border-red-900/60 bg-white px-3 text-xs font-semibold text-red-950 hover:bg-red-100/60 disabled:opacity-60"
+                    >
+                      Confirm overwrite
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
 
               {confirmSlugChange ? (
                 <div
