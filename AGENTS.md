@@ -99,7 +99,9 @@ Drizzle commands read exported `DATABASE_URL`; they do not load Next.js env file
     `db.insert(adminAuditLog)` as the app role: drizzle lists every column on
     insert and the column-level grants reject it. Always use `insertOrder()`,
     `insertContactMessage()` and `insertAdminAuditEntry()` from
-    `src/server/db/insert.ts`.
+    `src/server/db/insert.ts`. `admin_users` also has column-level INSERT
+    grants for `mm_app` (`email`, `role`, `customer_id`, `disabled_at`), so
+    inserts there must list only those columns.
 
 ## Catalogue import
 
