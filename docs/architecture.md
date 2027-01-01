@@ -276,6 +276,8 @@ Three environments run side by side, each with its own database, buckets and key
 
 Each environment needs these variables: `DATABASE_URL`, `STORAGE_URL`, `STORAGE_KEY`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `EMAIL_API_KEY`, `AUTH_SECRET` and `APP_URL`.
 
+Sign-in also needs `AUTH_GOOGLE_ID` and `AUTH_GOOGLE_SECRET` (the Google OAuth client ID and secret used for Google sign-in, which staff and admins must use) and `EMAIL_FROM` (the sender of sign-in emails, either a bare address or `Name <address>`, with no line breaks).
+
 Admin two-factor login also needs `TWO_FACTOR_ENCRYPTION_KEY` (required, server-only: the current 32-byte key, base64-encoded, that encrypts TOTP secrets) and optionally `TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS` (the prior 32-byte base64 key, decrypt-only, set only during a key rotation and never equal to the current key). `ADMIN_MFA_ENFORCED` and `TWO_FACTOR_ALLOW_LEGACY_V1` are retired and not supported: MFA is always enforced, and real production startup fails if either is set to a weakening value.
 
 Also add `SENTRY_DSN`, `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`.
