@@ -22,7 +22,11 @@ import {
 } from "../admin-feedback";
 import { AdminTimestamp } from "../admin-timestamp";
 import { listAdminCategories, updateAdminCategory } from "./admin-api-client";
-import { normalizeDescription } from "./admin-format";
+import {
+  normalizeDescription,
+  parseRequiredInteger,
+  type FieldConflict,
+} from "./admin-format";
 
 export type CategoryFormValues = {
   name: string;
@@ -85,6 +89,51 @@ export function buildCategoryPatchChanges(
     changes.sortOrder = sortOrderNum;
   }
   return changes;
+}
+
+export function detectCategoryConflicts(
+  draft: CategoryEditDraft,
+  server: AdminCategory,
+): FieldConflict[] {
+  const conflicts: FieldConflict[] = [];
+  const prev = draft.baseSnapshot;
+  const dirty =
+    draft.dirtyFields ?? computeCategoryDirtyFields(draft.values, prev);
+  if (
+    dirty.name &&
+    prev.name !== server.name &&
+    draft.values.name !== server.name
+  ) {
+    conflicts.push({
+      field: "Name",
+      localValue: draft.values.name,
+      serverValue: server.name,
+    });
+  }
+  const normalizedLocalDesc = normalizeDescription(draft.values.description);
+  if (
+    dirty.description &&
+    prev.description !== server.description &&
+    normalizedLocalDesc !== server.description
+  ) {
+    conflicts.push({
+      field: "Description",
+      localValue: normalizedLocalDesc || "(empty)",
+      serverValue: server.description || "(empty)",
+    });
+  }
+  if (
+    dirty.sortOrder &&
+    prev.sortOrder !== server.sortOrder &&
+    draft.values.sortOrder.trim() !== String(server.sortOrder)
+  ) {
+    conflicts.push({
+      field: "Sort order",
+      localValue: draft.values.sortOrder,
+      serverValue: String(server.sortOrder),
+    });
+  }
+  return conflicts;
 }
 
 export type CategoryFieldChange = {
@@ -217,8 +266,9 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
   const [editState, setEditState] = useState<{
     drafts: Record<string, CategoryEditDraft>;
     serverChanges: Record<string, CategoryFieldChange[]>;
-  }>({ drafts: {}, serverChanges: {} });
-  const { drafts, serverChanges } = editState;
+    conflicts: Record<string, FieldConflict[]>;
+  }>({ drafts: {}, serverChanges: {}, conflicts: {} });
+  const { drafts, serverChanges, conflicts } = editState;
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [staleWriteErrors, setStaleWriteErrors] = useState<
     Record<string, string>
@@ -267,15 +317,21 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       }
       setEditState((current) => {
         const nextChanges = { ...current.serverChanges };
+        const nextConflicts = { ...current.conflicts };
         for (const cat of res.data) {
           const draft = current.drafts[cat.id];
           if (!draft) continue;
           const changed = computeCategoryFieldDiff(draft.baseSnapshot, cat);
           if (changed.length > 0) nextChanges[cat.id] = changed;
+          const foundConflicts = detectCategoryConflicts(draft, cat);
+          if (foundConflicts.length > 0) {
+            nextConflicts[cat.id] = foundConflicts;
+          }
         }
         return {
           drafts: applyCategoryReload(current.drafts, res.data),
           serverChanges: nextChanges,
+          conflicts: nextConflicts,
         };
       });
       setResult({
@@ -334,6 +390,8 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       setEditState((prev) => {
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[category.id];
+        const nextConflicts = { ...prev.conflicts };
+        delete nextConflicts[category.id];
         return {
           drafts: {
             ...prev.drafts,
@@ -359,6 +417,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
             },
           },
           serverChanges: nextChanges,
+          conflicts: nextConflicts,
         };
       });
       clearStaleError(category.id);
@@ -376,7 +435,13 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
         delete nextDrafts[categoryId];
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[categoryId];
-        return { drafts: nextDrafts, serverChanges: nextChanges };
+        const nextConflicts = { ...prev.conflicts };
+        delete nextConflicts[categoryId];
+        return {
+          drafts: nextDrafts,
+          serverChanges: nextChanges,
+          conflicts: nextConflicts,
+        };
       });
       clearStaleError(categoryId);
       setErrorMessage(null);
@@ -409,19 +474,29 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
     [],
   );
 
-  const handleSubmit = useCallback(
-    async (category: AdminCategory) => {
+  const executeCategorySave = useCallback(
+    async (category: AdminCategory, allowOverwrite: boolean) => {
       const draft = drafts[category.id];
       if (role !== "admin" || !draft) return;
-      const formValues = draft.values;
-      const sortOrderNum = Number(formValues.sortOrder);
-      if (
-        formValues.sortOrder.trim() === "" ||
-        !Number.isInteger(sortOrderNum)
-      ) {
-        setErrorMessage("Sort order must be a whole number from 0 to 10000.");
+      const categoryConflicts = conflicts[category.id] ?? [];
+      if (categoryConflicts.length > 0 && !allowOverwrite) {
+        setErrorMessage(
+          "Resolve concurrent field conflicts and confirm overwrite before saving.",
+        );
         return;
       }
+      const formValues = draft.values;
+      const sortOrderResult = parseRequiredInteger(
+        formValues.sortOrder,
+        "Sort order",
+        0,
+        10000,
+      );
+      if (!sortOrderResult.ok) {
+        setErrorMessage(sortOrderResult.message);
+        return;
+      }
+      const sortOrderNum = sortOrderResult.value;
 
       const changes = buildCategoryPatchChanges(draft, sortOrderNum);
 
@@ -466,14 +541,31 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       setEditState((prev) => {
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[category.id];
+        const nextConflicts = { ...prev.conflicts };
+        delete nextConflicts[category.id];
         return {
           drafts: resolveAfterCategoryArchive(prev.drafts, category.id, true),
           serverChanges: nextChanges,
+          conflicts: nextConflicts,
         };
       });
       setSuccessMessage(`Saved "${res.data.name}".`);
     },
-    [role, drafts, replaceCategory, clearStaleError],
+    [role, drafts, conflicts, replaceCategory, clearStaleError],
+  );
+
+  const handleSubmit = useCallback(
+    (category: AdminCategory) => {
+      void executeCategorySave(category, false);
+    },
+    [executeCategorySave],
+  );
+
+  const handleConfirmOverwrite = useCallback(
+    (category: AdminCategory) => {
+      void executeCategorySave(category, true);
+    },
+    [executeCategorySave],
   );
 
   const executeToggleArchive = useCallback(
@@ -526,9 +618,12 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       setEditState((prev) => {
         const nextChanges = { ...prev.serverChanges };
         delete nextChanges[category.id];
+        const nextConflicts = { ...prev.conflicts };
+        delete nextConflicts[category.id];
         return {
           drafts: resolveAfterCategoryArchive(prev.drafts, category.id, true),
           serverChanges: nextChanges,
+          conflicts: nextConflicts,
         };
       });
       setSuccessMessage(
@@ -602,6 +697,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       state={viewState}
       drafts={drafts}
       serverChanges={serverChanges}
+      fieldConflicts={conflicts}
       staleWriteErrors={staleWriteErrors}
       confirmArchiveId={confirmArchiveId}
       saving={saving}
@@ -614,6 +710,7 @@ export function AdminCategoriesPage({ role }: { role: "admin" | "staff" }) {
       onCancelEdit={handleCancelEdit}
       onFieldChange={handleFieldChange}
       onSubmit={handleSubmit}
+      onConfirmOverwrite={handleConfirmOverwrite}
       onToggleArchive={handleToggleArchive}
       onConfirmArchive={executeToggleArchive}
       onCancelArchive={handleCancelArchive}
@@ -632,6 +729,7 @@ export function AdminCategoriesContent({
   formValues = null,
   drafts,
   serverChanges = {},
+  fieldConflicts = {},
   staleWriteErrors = {},
   confirmArchiveId = null,
   saving,
@@ -644,6 +742,7 @@ export function AdminCategoriesContent({
   onCancelEdit,
   onFieldChange,
   onSubmit,
+  onConfirmOverwrite,
   onToggleArchive,
   onConfirmArchive,
   onCancelArchive,
@@ -658,6 +757,7 @@ export function AdminCategoriesContent({
   formValues?: CategoryFormValues | null;
   drafts?: Record<string, CategoryEditDraft>;
   serverChanges?: Record<string, CategoryFieldChange[]>;
+  fieldConflicts?: Record<string, FieldConflict[]>;
   staleWriteErrors?: Record<string, string>;
   confirmArchiveId?: string | null;
   saving: boolean;
@@ -674,6 +774,7 @@ export function AdminCategoriesContent({
     value: string,
   ) => void;
   onSubmit: (category: AdminCategory) => void;
+  onConfirmOverwrite?: (category: AdminCategory) => void;
   onToggleArchive: (category: AdminCategory) => void;
   onConfirmArchive?: (category: AdminCategory) => void;
   onCancelArchive?: (categoryId: string) => void;
@@ -733,6 +834,7 @@ export function AdminCategoriesContent({
               (editingId === category.id ? formValues : null);
             const isEditing = role === "admin" && activeDraftValues !== null;
             const changedFields = serverChanges[category.id] ?? [];
+            const categoryConflicts = fieldConflicts[category.id] ?? [];
             const cardStaleError = staleWriteErrors[category.id] ?? null;
             return (
               <li
@@ -858,6 +960,37 @@ export function AdminCategoriesContent({
                         }
                         retryLabel="Reload latest"
                       />
+                    ) : null}
+                    {categoryConflicts.length > 0 ? (
+                      <div
+                        role="alert"
+                        className="space-y-2 rounded-soft border border-red-900/35 bg-red-50 p-3 text-xs leading-5 text-red-950"
+                      >
+                        <p className="font-semibold">
+                          Concurrent edits conflict on these fields. Save is
+                          blocked until you confirm overwriting the server
+                          values:
+                        </p>
+                        <ul className="list-disc space-y-0.5 pl-4">
+                          {categoryConflicts.map((c) => (
+                            <li key={c.field}>
+                              <span className="font-medium">{c.field}:</span>{" "}
+                              yours &quot;{c.localValue}&quot; vs server &quot;
+                              {c.serverValue}&quot;
+                            </li>
+                          ))}
+                        </ul>
+                        {onConfirmOverwrite ? (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => onConfirmOverwrite(category)}
+                            className="min-h-9 rounded-soft border border-red-900/60 bg-white px-3 text-xs font-semibold text-red-950 hover:bg-red-100/60 disabled:opacity-60"
+                          >
+                            Confirm overwrite
+                          </button>
+                        ) : null}
+                      </div>
                     ) : null}
                     {changedFields.length > 0 ? (
                       <div

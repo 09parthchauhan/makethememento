@@ -41,6 +41,45 @@ export function slugifyProductName(value: string): string {
     .replace(/-+$/, "");
 }
 
+const STRICT_INTEGER_PATTERN = /^\d+$/;
+
+/**
+ * Strictly parses a non-negative decimal integer string within [min, max].
+ * Rejects scientific notation (1e2), hex/octal/binary (0x10), signs, decimals,
+ * and empty/non-numeric strings.
+ */
+export function parseRequiredInteger(
+  raw: string,
+  label: string,
+  min: number,
+  max: number,
+): { ok: true; value: number } | { ok: false; message: string } {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return { ok: false, message: `${label} is required.` };
+  }
+  if (!STRICT_INTEGER_PATTERN.test(trimmed)) {
+    return {
+      ok: false,
+      message: `${label} must be a whole number from ${min} to ${max}.`,
+    };
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    return {
+      ok: false,
+      message: `${label} must be a whole number from ${min} to ${max}.`,
+    };
+  }
+  return { ok: true, value };
+}
+
+export type FieldConflict = {
+  field: string;
+  localValue: string;
+  serverValue: string;
+};
+
 export type ActivationChecklistItem = {
   id: "category" | "image" | "size";
   label: string;

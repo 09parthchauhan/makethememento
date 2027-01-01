@@ -224,7 +224,7 @@ export function mapImageUploadError(error: {
     if (trimmed.length > 0 && trimmed !== GENERIC_INVALID_INPUT_MESSAGE) {
       return trimmed;
     }
-    return "The shorter side must be at least 1200 px";
+    return GENERIC_INVALID_INPUT_MESSAGE;
   }
   return error.message;
 }

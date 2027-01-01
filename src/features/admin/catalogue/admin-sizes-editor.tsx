@@ -16,7 +16,11 @@ import {
 } from "../admin-feedback";
 import { AdminTimestamp } from "../admin-timestamp";
 import { createAdminSize, updateAdminSize } from "./admin-api-client";
-import { formatUsdCents } from "./admin-format";
+import {
+  formatUsdCents,
+  parseRequiredInteger,
+  type FieldConflict,
+} from "./admin-format";
 import {
   attributesEqual,
   computePreviewDiscount,
@@ -127,6 +131,83 @@ export function sizeToDraft(size: AdminSize): SizeEditDraft {
     baseSnapshot: sizeToSnapshot(size),
     values: sizeToForm(size),
   };
+}
+
+export function detectSizeConflicts(
+  draft: SizeEditDraft,
+  server: AdminSize,
+): FieldConflict[] {
+  const prev = draft.baseSnapshot;
+  if (!prev) return [];
+  const conflicts: FieldConflict[] = [];
+  const check = (
+    field: string,
+    localStr: string,
+    prevStr: string,
+    serverStr: string,
+  ) => {
+    if (
+      localStr !== prevStr &&
+      serverStr !== prevStr &&
+      localStr !== serverStr
+    ) {
+      conflicts.push({ field, localValue: localStr, serverValue: serverStr });
+    }
+  };
+  check("Label", draft.values.label, prev.label, server.label);
+  check(
+    "Width",
+    draft.values.widthIn.trim(),
+    String(prev.widthIn),
+    String(server.widthIn),
+  );
+  check(
+    "Height",
+    draft.values.heightIn.trim(),
+    String(prev.heightIn),
+    String(server.heightIn),
+  );
+  check(
+    "Price",
+    draft.values.priceDollars.trim(),
+    formatCentsForInput(prev.priceUsdCents),
+    formatCentsForInput(server.priceUsdCents),
+  );
+  check(
+    "Compare-at price",
+    draft.values.compareAtDollars.trim(),
+    prev.compareAtPriceUsdCents !== null
+      ? formatCentsForInput(prev.compareAtPriceUsdCents)
+      : "",
+    server.compareAtPriceUsdCents !== null
+      ? formatCentsForInput(server.compareAtPriceUsdCents)
+      : "",
+  );
+  check(
+    "Sort order",
+    draft.values.sortOrder.trim(),
+    String(prev.sortOrder),
+    String(server.sortOrder),
+  );
+  check(
+    "Active",
+    draft.values.active ? "Active" : "Inactive",
+    prev.active ? "Active" : "Inactive",
+    server.active ? "Active" : "Inactive",
+  );
+  const localAttrs = attributeRowsToComparable(draft.values.attributes);
+  if (
+    !attributesEqual(localAttrs, prev.attributes) &&
+    !attributesEqual(server.attributes, prev.attributes) &&
+    !attributesEqual(localAttrs, server.attributes)
+  ) {
+    conflicts.push({
+      field: "Attributes",
+      localValue: JSON.stringify(localAttrs),
+      serverValue: JSON.stringify(server.attributes),
+    });
+  }
+  return conflicts;
 }
 
 /**
@@ -294,29 +375,90 @@ export function AdminSizesEditor({
   onReload: () => void;
 }) {
   const [rawDrafts, setDrafts] = useState<Record<string, SizeEditDraft>>({});
-  // Derive synced drafts directly during render so refreshed server sizes
-  // update untouched fields and updatedAt immediately without cascading effects.
-  const drafts = useMemo(
-    () => applySizeReload(rawDrafts, sizes),
-    [rawDrafts, sizes],
-  );
+  const [prevSizes, setPrevSizes] = useState(sizes);
+  const [reloadPending, setReloadPending] = useState(false);
+  const [reloadingSizeId, setReloadingSizeId] = useState<string | null>(null);
+  const [fieldConflicts, setFieldConflicts] = useState<
+    Record<string, FieldConflict[]>
+  >({});
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [staleWriteErrors, setStaleWriteErrors] = useState<
     Record<string, string>
   >({});
-  const [rowStaleWrite, setRowStaleWrite] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  let effectiveConflicts = fieldConflicts;
+  let effectiveStaleErrors = staleWriteErrors;
+  if (sizes !== prevSizes) {
+    const previousById = new Map(prevSizes.map((item) => [item.id, item]));
+    if (reloadPending) {
+      const nextConflicts: Record<string, FieldConflict[]> = {
+        ...fieldConflicts,
+      };
+      let conflictsChanged = false;
+      for (const server of sizes) {
+        const draft = rawDrafts[server.id];
+        if (!draft || draft.baseUpdatedAt === server.updatedAt) continue;
+        const found = detectSizeConflicts(draft, server);
+        if (found.length > 0) {
+          nextConflicts[server.id] = found;
+          conflictsChanged = true;
+        }
+      }
+      if (conflictsChanged) {
+        effectiveConflicts = nextConflicts;
+        setFieldConflicts(nextConflicts);
+      }
+      if (reloadingSizeId === null) {
+        const nextStale = { ...staleWriteErrors };
+        let staleChanged = false;
+        for (const server of sizes) {
+          const prev = previousById.get(server.id);
+          if (
+            prev &&
+            prev.updatedAt !== server.updatedAt &&
+            server.id in nextStale
+          ) {
+            delete nextStale[server.id];
+            staleChanged = true;
+          }
+        }
+        if (staleChanged) {
+          effectiveStaleErrors = nextStale;
+          setStaleWriteErrors(nextStale);
+        }
+      }
+      setReloadPending(false);
+      setReloadingSizeId(null);
+    }
+    setPrevSizes(sizes);
+  }
+
+  // Derive synced drafts directly during render so refreshed server sizes
+  // update untouched fields and updatedAt immediately without cascading effects.
+  const drafts = useMemo(
+    () => applySizeReload(rawDrafts, sizes),
+    [rawDrafts, sizes],
+  );
 
   const clearFeedback = () => {
     setErrorMessage(null);
-    setRowStaleWrite(false);
     setSuccessMessage(null);
   };
 
   const clearStaleFor = useCallback((key: string) => {
     setStaleWriteErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const clearConflictsFor = useCallback((key: string) => {
+    setFieldConflicts((prev) => {
       if (!(key in prev)) return prev;
       const next = { ...prev };
       delete next[key];
@@ -336,8 +478,9 @@ export function AdminSizesEditor({
       },
     }));
     clearStaleFor("new");
+    clearConflictsFor("new");
     clearFeedback();
-  }, [clearStaleFor]);
+  }, [clearStaleFor, clearConflictsFor]);
 
   const handleStartEdit = useCallback(
     (size: AdminSize) => {
@@ -347,9 +490,10 @@ export function AdminSizesEditor({
         [size.id]: prev[size.id] ?? sizeToDraft(size),
       }));
       clearStaleFor(size.id);
+      clearConflictsFor(size.id);
       clearFeedback();
     },
-    [clearStaleFor],
+    [clearStaleFor, clearConflictsFor],
   );
 
   const handleCancel = useCallback(() => {
@@ -361,10 +505,11 @@ export function AdminSizesEditor({
         return next;
       });
       clearStaleFor(activeKey);
+      clearConflictsFor(activeKey);
     }
     setActiveKey(null);
     setErrorMessage(null);
-  }, [activeKey, clearStaleFor]);
+  }, [activeKey, clearStaleFor, clearConflictsFor]);
 
   const handleFieldChange = useCallback(
     <K extends keyof SizeFormValues>(field: K, value: SizeFormValues[K]) => {
@@ -452,78 +597,151 @@ export function AdminSizesEditor({
     [activeKey, sizes],
   );
 
-  const handleSubmit = useCallback(async () => {
-    const activeDraft = activeKey ? drafts[activeKey] : undefined;
-    if (!canMutateSizes(role, purchaseMode) || !activeDraft) return;
-    const formValues = activeDraft.values;
+  const executeSizeSave = useCallback(
+    async (allowOverwrite: boolean) => {
+      const activeDraft = activeKey ? drafts[activeKey] : undefined;
+      if (!canMutateSizes(role, purchaseMode) || !activeDraft) return;
+      const activeConflicts = effectiveConflicts[activeDraft.key] ?? [];
+      if (activeConflicts.length > 0 && !allowOverwrite) {
+        setErrorMessage(
+          "Resolve concurrent field conflicts and confirm overwrite before saving.",
+        );
+        return;
+      }
+      const formValues = activeDraft.values;
 
-    const dims = validateSizeDimensions(
-      formValues.widthIn,
-      formValues.heightIn,
-    );
-    if (!dims.ok) {
-      setErrorMessage(dims.message);
-      return;
-    }
-    const { widthIn, heightIn } = dims;
-    const sortOrder = Number(formValues.sortOrder);
-    const priceUsdCents = parseDollarsToCents(formValues.priceDollars);
-    const compareAtTrimmed = formValues.compareAtDollars.trim();
-    const compareAtPriceUsdCents =
-      compareAtTrimmed === "" ? null : parseDollarsToCents(compareAtTrimmed);
-
-    if (priceUsdCents === null) {
-      setErrorMessage(
-        "Price must be a valid USD amount from 0.01 to 10000.00 (at most 2 decimals).",
+      const dims = validateSizeDimensions(
+        formValues.widthIn,
+        formValues.heightIn,
       );
-      return;
-    }
-    if (compareAtTrimmed !== "" && compareAtPriceUsdCents === null) {
-      setErrorMessage(
-        "Compare-at price must be a valid USD amount from 0.02 to 10000.00 (at most 2 decimals).",
+      if (!dims.ok) {
+        setErrorMessage(dims.message);
+        return;
+      }
+      const { widthIn, heightIn } = dims;
+      const sortOrderResult = parseRequiredInteger(
+        formValues.sortOrder,
+        "Sort order",
+        0,
+        10000,
       );
-      return;
-    }
-    if (
-      compareAtPriceUsdCents !== null &&
-      compareAtPriceUsdCents <= priceUsdCents
-    ) {
-      setErrorMessage("Compare-at price must be strictly above the price.");
-      return;
-    }
-    if (formValues.sortOrder.trim() === "" || !Number.isInteger(sortOrder)) {
-      setErrorMessage("Sort order must be a whole number from 0 to 10000.");
-      return;
-    }
+      const priceUsdCents = parseDollarsToCents(formValues.priceDollars);
+      const compareAtTrimmed = formValues.compareAtDollars.trim();
+      const compareAtPriceUsdCents =
+        compareAtTrimmed === "" ? null : parseDollarsToCents(compareAtTrimmed);
 
-    const attrsResult = parseAttributesMap(formValues.attributes);
-    if (!attrsResult.ok) {
-      setErrorMessage(attrsResult.message);
-      return;
-    }
+      if (priceUsdCents === null) {
+        setErrorMessage(
+          "Price must be a valid USD amount from 0.01 to 10000.00 (at most 2 decimals).",
+        );
+        return;
+      }
+      if (compareAtTrimmed !== "" && compareAtPriceUsdCents === null) {
+        setErrorMessage(
+          "Compare-at price must be a valid USD amount from 0.02 to 10000.00 (at most 2 decimals).",
+        );
+        return;
+      }
+      if (
+        compareAtPriceUsdCents !== null &&
+        compareAtPriceUsdCents <= priceUsdCents
+      ) {
+        setErrorMessage("Compare-at price must be strictly above the price.");
+        return;
+      }
+      if (!sortOrderResult.ok) {
+        setErrorMessage(sortOrderResult.message);
+        return;
+      }
+      const sortOrder = sortOrderResult.value;
 
-    if (activeDraft.key === "new") {
-      const parsed = adminSizeCreateSchema.safeParse({
-        label: formValues.label,
+      const attrsResult = parseAttributesMap(formValues.attributes);
+      if (!attrsResult.ok) {
+        setErrorMessage(attrsResult.message);
+        return;
+      }
+
+      if (activeDraft.key === "new") {
+        const parsed = adminSizeCreateSchema.safeParse({
+          label: formValues.label,
+          widthIn,
+          heightIn,
+          priceUsdCents,
+          compareAtPriceUsdCents,
+          sortOrder,
+          active: formValues.active,
+          attributes: attrsResult.attributes,
+        });
+        if (!parsed.success) {
+          setErrorMessage(
+            "Please check label (1–120 chars, no < or >), dimensions (max 2 decimals), price, and attributes.",
+          );
+          return;
+        }
+
+        setSaving(true);
+        clearFeedback();
+        clearStaleFor("new");
+        const res = await createAdminSize(productId, parsed.data);
+        setSaving(false);
+
+        if (!res.ok) {
+          if (res.aborted) return;
+          if (res.error.code === "stale_write") {
+            setStaleWriteErrors((prev) => ({
+              ...prev,
+              new: res.error.message,
+            }));
+          } else {
+            setErrorMessage(res.error.message);
+          }
+          return;
+        }
+
+        onSizeCreated(res.data);
+        setDrafts((prev) => {
+          const next = { ...prev };
+          delete next.new;
+          return next;
+        });
+        clearStaleFor("new");
+        clearConflictsFor("new");
+        setActiveKey(null);
+        setSuccessMessage(`Created size "${res.data.label}".`);
+        return;
+      }
+
+      const changes = buildSizePatchChanges(
+        activeDraft,
         widthIn,
         heightIn,
         priceUsdCents,
         compareAtPriceUsdCents,
         sortOrder,
-        active: formValues.active,
-        attributes: attrsResult.attributes,
-      });
+        attrsResult.attributes,
+      );
+
+      if (Object.keys(changes).length === 1) {
+        clearConflictsFor(activeDraft.key);
+        setSuccessMessage("No changes to save.");
+        setErrorMessage(null);
+        return;
+      }
+
+      const parsed = adminSizePatchSchema.safeParse(changes);
       if (!parsed.success) {
-        setErrorMessage(
-          "Please check label (1–120 chars, no < or >), dimensions (max 2 decimals), price, and attributes.",
-        );
+        setErrorMessage("Please review the size fields and try again.");
         return;
       }
 
       setSaving(true);
       clearFeedback();
-      clearStaleFor("new");
-      const res = await createAdminSize(productId, parsed.data);
+      clearStaleFor(activeDraft.key);
+      const res = await updateAdminSize(
+        productId,
+        activeDraft.key,
+        parsed.data,
+      );
       setSaving(false);
 
       if (!res.ok) {
@@ -531,7 +749,7 @@ export function AdminSizesEditor({
         if (res.error.code === "stale_write") {
           setStaleWriteErrors((prev) => ({
             ...prev,
-            new: res.error.message,
+            [activeDraft.key]: res.error.message,
           }));
         } else {
           setErrorMessage(res.error.message);
@@ -539,78 +757,38 @@ export function AdminSizesEditor({
         return;
       }
 
-      onSizeCreated(res.data);
+      onSizeUpdated(res.data);
       setDrafts((prev) => {
         const next = { ...prev };
-        delete next.new;
+        delete next[activeDraft.key];
         return next;
       });
-      clearStaleFor("new");
+      clearStaleFor(activeDraft.key);
+      clearConflictsFor(activeDraft.key);
       setActiveKey(null);
-      setSuccessMessage(`Created size "${res.data.label}".`);
-      return;
-    }
+      setSuccessMessage(`Saved size "${res.data.label}".`);
+    },
+    [
+      role,
+      purchaseMode,
+      activeKey,
+      drafts,
+      effectiveConflicts,
+      productId,
+      onSizeCreated,
+      onSizeUpdated,
+      clearStaleFor,
+      clearConflictsFor,
+    ],
+  );
 
-    const changes = buildSizePatchChanges(
-      activeDraft,
-      widthIn,
-      heightIn,
-      priceUsdCents,
-      compareAtPriceUsdCents,
-      sortOrder,
-      attrsResult.attributes,
-    );
+  const handleSubmit = useCallback(() => {
+    void executeSizeSave(false);
+  }, [executeSizeSave]);
 
-    if (Object.keys(changes).length === 1) {
-      setSuccessMessage("No changes to save.");
-      setErrorMessage(null);
-      return;
-    }
-
-    const parsed = adminSizePatchSchema.safeParse(changes);
-    if (!parsed.success) {
-      setErrorMessage("Please review the size fields and try again.");
-      return;
-    }
-
-    setSaving(true);
-    clearFeedback();
-    clearStaleFor(activeDraft.key);
-    const res = await updateAdminSize(productId, activeDraft.key, parsed.data);
-    setSaving(false);
-
-    if (!res.ok) {
-      if (res.aborted) return;
-      if (res.error.code === "stale_write") {
-        setStaleWriteErrors((prev) => ({
-          ...prev,
-          [activeDraft.key]: res.error.message,
-        }));
-      } else {
-        setErrorMessage(res.error.message);
-      }
-      return;
-    }
-
-    onSizeUpdated(res.data);
-    setDrafts((prev) => {
-      const next = { ...prev };
-      delete next[activeDraft.key];
-      return next;
-    });
-    clearStaleFor(activeDraft.key);
-    setActiveKey(null);
-    setSuccessMessage(`Saved size "${res.data.label}".`);
-  }, [
-    role,
-    purchaseMode,
-    activeKey,
-    drafts,
-    productId,
-    onSizeCreated,
-    onSizeUpdated,
-    clearStaleFor,
-  ]);
+  const handleConfirmOverwrite = useCallback(() => {
+    void executeSizeSave(true);
+  }, [executeSizeSave]);
 
   const handleToggleArchive = useCallback(
     async (size: AdminSize) => {
@@ -630,14 +808,13 @@ export function AdminSizesEditor({
 
       if (!res.ok) {
         if (res.aborted) return;
-        if (res.error.code === "stale_write" && activeKey === size.id) {
+        if (res.error.code === "stale_write") {
           setStaleWriteErrors((prev) => ({
             ...prev,
             [size.id]: res.error.message,
           }));
         } else {
           setErrorMessage(res.error.message);
-          setRowStaleWrite(res.error.code === "stale_write");
         }
         return;
       }
@@ -660,24 +837,31 @@ export function AdminSizesEditor({
       drafts,
       productId,
       onSizeUpdated,
-      activeKey,
       clearStaleFor,
     ],
   );
 
-  const handleReloadSize = useCallback(() => {
-    if (activeKey) clearStaleFor(activeKey);
-    setErrorMessage(null);
-    setRowStaleWrite(false);
-    onReload();
-  }, [activeKey, clearStaleFor, onReload]);
+  const handleReloadSize = useCallback(
+    (sizeId?: string) => {
+      const targetId = sizeId ?? activeKey;
+      if (targetId) clearStaleFor(targetId);
+      setReloadingSizeId(sizeId ?? null);
+      setReloadPending(true);
+      setErrorMessage(null);
+      onReload();
+    },
+    [activeKey, clearStaleFor, onReload],
+  );
 
   const activeFormValues = activeKey
     ? (drafts[activeKey]?.values ?? null)
     : null;
   const activeStaleMessage = activeKey
-    ? (staleWriteErrors[activeKey] ?? null)
+    ? (effectiveStaleErrors[activeKey] ?? null)
     : null;
+  const activeConflicts = activeKey
+    ? (effectiveConflicts[activeKey] ?? [])
+    : [];
 
   return (
     <AdminSizesEditorContent
@@ -687,9 +871,11 @@ export function AdminSizesEditor({
       sizes={sizes}
       editingKey={activeKey}
       formValues={activeFormValues}
+      fieldConflicts={activeConflicts}
+      staleWriteErrors={effectiveStaleErrors}
       saving={saving}
       errorMessage={activeStaleMessage ?? errorMessage}
-      staleWrite={activeStaleMessage !== null || rowStaleWrite}
+      staleWrite={activeStaleMessage !== null}
       successMessage={successMessage}
       onStartCreate={handleStartCreate}
       onStartEdit={handleStartEdit}
@@ -699,6 +885,7 @@ export function AdminSizesEditor({
       onAddAttribute={handleAddAttribute}
       onRemoveAttribute={handleRemoveAttribute}
       onSubmit={handleSubmit}
+      onConfirmOverwrite={handleConfirmOverwrite}
       onToggleArchive={handleToggleArchive}
       onReload={handleReloadSize}
     />
@@ -712,6 +899,8 @@ export function AdminSizesEditorContent({
   sizes,
   editingKey,
   formValues,
+  fieldConflicts = [],
+  staleWriteErrors = {},
   saving,
   errorMessage,
   staleWrite,
@@ -724,6 +913,7 @@ export function AdminSizesEditorContent({
   onAddAttribute,
   onRemoveAttribute,
   onSubmit,
+  onConfirmOverwrite,
   onToggleArchive,
   onReload,
 }: {
@@ -733,6 +923,8 @@ export function AdminSizesEditorContent({
   sizes: readonly AdminSize[];
   editingKey: string | null;
   formValues: SizeFormValues | null;
+  fieldConflicts?: FieldConflict[];
+  staleWriteErrors?: Record<string, string>;
   saving: boolean;
   errorMessage: string | null;
   staleWrite: boolean;
@@ -752,8 +944,9 @@ export function AdminSizesEditorContent({
   onAddAttribute: () => void;
   onRemoveAttribute: (index: number) => void;
   onSubmit: () => void;
+  onConfirmOverwrite?: () => void;
   onToggleArchive: (size: AdminSize) => void;
-  onReload: () => void;
+  onReload: (sizeId?: string) => void;
 }) {
   const previewPrice = formValues
     ? parseDollarsToCents(formValues.priceDollars)
@@ -818,7 +1011,7 @@ export function AdminSizesEditorContent({
       {errorMessage ? (
         <AdminErrorBanner
           message={errorMessage}
-          onRetry={staleWrite ? onReload : undefined}
+          onRetry={staleWrite ? () => onReload() : undefined}
           retryLabel={staleWrite ? "Reload latest" : "Try again"}
         />
       ) : null}
@@ -834,6 +1027,36 @@ export function AdminSizesEditorContent({
           <h3 className="font-display text-xl text-brand-chocolate">
             {editingKey === "new" ? "New size" : "Edit size"}
           </h3>
+
+          {fieldConflicts.length > 0 ? (
+            <div
+              role="alert"
+              className="space-y-2 rounded-soft border border-red-900/35 bg-red-50 p-3 text-xs leading-5 text-red-950"
+            >
+              <p className="font-semibold">
+                Concurrent edits conflict on these fields. Save is blocked until
+                you confirm overwriting the server values:
+              </p>
+              <ul className="list-disc space-y-0.5 pl-4">
+                {fieldConflicts.map((c) => (
+                  <li key={c.field}>
+                    <span className="font-medium">{c.field}:</span> yours &quot;
+                    {c.localValue}&quot; vs server &quot;{c.serverValue}&quot;
+                  </li>
+                ))}
+              </ul>
+              {onConfirmOverwrite ? (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={onConfirmOverwrite}
+                  className="min-h-9 rounded-soft border border-red-900/60 bg-white px-3 text-xs font-semibold text-red-950 hover:bg-red-100/60 disabled:opacity-60"
+                >
+                  Confirm overwrite
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label className="block text-sm font-medium text-brand-chocolate sm:col-span-2 lg:col-span-1">
@@ -1027,77 +1250,87 @@ export function AdminSizesEditorContent({
               size.compareAtPriceUsdCents,
             );
             const attrEntries = Object.entries(size.attributes);
+            const rowStaleError =
+              editingKey !== size.id
+                ? (staleWriteErrors[size.id] ?? null)
+                : null;
             return (
-              <li
-                key={size.id}
-                className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between"
-              >
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-brand-chocolate">
-                      {size.label}
-                    </span>
-                    <AdminBadge tone={size.active ? "active" : "archived"}>
-                      {size.active ? "Active" : "Inactive"}
-                    </AdminBadge>
-                  </div>
-                  <p className="text-sm text-brand-chocolate/80">
-                    {size.widthIn} × {size.heightIn} in ·{" "}
-                    <strong className="tabular-nums text-brand-chocolate">
-                      {formatUsdCents(size.priceUsdCents)} USD
-                    </strong>
-                    {size.compareAtPriceUsdCents !== null ? (
-                      <>
-                        {" "}
-                        ·{" "}
-                        <span className="tabular-nums line-through">
-                          {formatUsdCents(size.compareAtPriceUsdCents)}
-                        </span>
-                        {discount !== null ? (
-                          <span className="ml-1.5 text-xs font-semibold text-brand-chocolate">
-                            {discount}% off
+              <li key={size.id} className="space-y-3 py-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-brand-chocolate">
+                        {size.label}
+                      </span>
+                      <AdminBadge tone={size.active ? "active" : "archived"}>
+                        {size.active ? "Active" : "Inactive"}
+                      </AdminBadge>
+                    </div>
+                    <p className="text-sm text-brand-chocolate/80">
+                      {size.widthIn} × {size.heightIn} in ·{" "}
+                      <strong className="tabular-nums text-brand-chocolate">
+                        {formatUsdCents(size.priceUsdCents)} USD
+                      </strong>
+                      {size.compareAtPriceUsdCents !== null ? (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <span className="tabular-nums line-through">
+                            {formatUsdCents(size.compareAtPriceUsdCents)}
                           </span>
-                        ) : null}
-                      </>
+                          {discount !== null ? (
+                            <span className="ml-1.5 text-xs font-semibold text-brand-chocolate">
+                              {discount}% off
+                            </span>
+                          ) : null}
+                        </>
+                      ) : null}
+                    </p>
+                    {attrEntries.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {attrEntries.map(([k, v]) => (
+                          <span
+                            key={k}
+                            className="rounded-soft border border-brand-camel/40 bg-brand-papaya/25 px-2 py-0.5 text-xs text-brand-chocolate"
+                          >
+                            {k}: {v}
+                          </span>
+                        ))}
+                      </div>
                     ) : null}
-                  </p>
-                  {attrEntries.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {attrEntries.map(([k, v]) => (
-                        <span
-                          key={k}
-                          className="rounded-soft border border-brand-camel/40 bg-brand-papaya/25 px-2 py-0.5 text-xs text-brand-chocolate"
-                        >
-                          {k}: {v}
-                        </span>
-                      ))}
+                    <p className="text-xs text-brand-chocolate/60">
+                      Sort {size.sortOrder} · Updated{" "}
+                      <AdminTimestamp isoString={size.updatedAt} />
+                    </p>
+                  </div>
+
+                  {role === "admin" ? (
+                    <div className="flex shrink-0 flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => onStartEdit(size)}
+                        className="min-h-9 rounded-soft border border-brand-chocolate px-3 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/50 disabled:opacity-60"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => onToggleArchive(size)}
+                        className="min-h-9 rounded-soft border border-brand-camel/70 px-3 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
+                      >
+                        {size.active ? "Archive" : "Restore"}
+                      </button>
                     </div>
                   ) : null}
-                  <p className="text-xs text-brand-chocolate/60">
-                    Sort {size.sortOrder} · Updated{" "}
-                    <AdminTimestamp isoString={size.updatedAt} />
-                  </p>
                 </div>
-
-                {role === "admin" ? (
-                  <div className="flex shrink-0 flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => onStartEdit(size)}
-                      className="min-h-9 rounded-soft border border-brand-chocolate px-3 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/50 disabled:opacity-60"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => onToggleArchive(size)}
-                      className="min-h-9 rounded-soft border border-brand-camel/70 px-3 text-xs font-semibold text-brand-chocolate hover:bg-brand-papaya/40 disabled:opacity-60"
-                    >
-                      {size.active ? "Archive" : "Restore"}
-                    </button>
-                  </div>
+                {rowStaleError ? (
+                  <AdminErrorBanner
+                    message={rowStaleError}
+                    onRetry={() => onReload(size.id)}
+                    retryLabel="Reload latest"
+                  />
                 ) : null}
               </li>
             );
