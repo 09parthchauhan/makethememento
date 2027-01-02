@@ -2,7 +2,7 @@
 
 > **Status: UNEXECUTED.** PR #61 (`phase-2b-admin-shell-categories`, PR A) has been merged by Parth, **but its staging/integration QA has not yet been executed and must not be assumed complete.** Only offline automated checks (Vitest unit/markup tests, strict TypeScript, ESLint, Prettier, `git diff --check`, and offline `next build`) and earlier `MOCK_MODE=true` shell checks have been run. **No live or authenticated integration tests have been executed yet.**
 
-> **Security / access policy:** MFA is **not implemented yet** (Phase 6 ship blocker). `requireStaffOrAdmin()` reports `twoFactorVerified` without enforcing it, and the codebase has no developer-only email allowlist. **Until MFA ships, only developer accounts may receive an enabled `admin_users` row. Robin's account must remain unprovisioned (or `disabled_at IS NOT NULL`) until Phase 6.**
+> **Security / access policy:** Admin MFA is **implemented** (see `docs/admin-mfa.md`): `requireStaffOrAdmin()` now enforces fresh MFA verification. **This checklist has still not been executed against MFA**; every item below remains UNEXECUTED.
 
 All API paths, request rules, and expected status/error codes below are verified against `docs/api-contract.md` and the existing Phase 2a route handlers on `origin/main` (`c726a56`). No `DELETE` endpoints exist for admin catalogue resources, and `POST /api/admin/categories` is `deferred`.
 

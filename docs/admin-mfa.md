@@ -79,7 +79,12 @@ SECURITY` and zero direct `mm_app` privileges; tightens `INSERT` and
     updates clear nothing. EXECUTE on the trigger function is revoked from
     PUBLIC, `anon`, `authenticated` and `mm_app`.
 - All MFA credential reads/writes execute through narrow `SECURITY DEFINER`
-  functions (`SET search_path = ''`, `REVOKE ALL FROM PUBLIC`, explicit
+  functions, with one exception: `mm_app` can write
+  `sessions.two_factor_verified_at` directly as the system actor, because it
+  holds table-level privileges on `sessions`. The definer functions set it
+  during confirm, TOTP verify and recovery-code use, and the 0009 trigger
+  clears it, but nothing in the database stops `mm_app` from setting it itself
+  (see the threat model in `docs/database-security.md`). The functions (`SET search_path = ''`, `REVOKE ALL FROM PUBLIC`, explicit
   `REVOKE ALL` from `anon`/`authenticated` when present, `GRANT EXECUTE TO
 mm_app`), each rejecting any caller where `current_setting('app.actor',
 true)` is not `'system'`.

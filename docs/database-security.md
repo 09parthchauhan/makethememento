@@ -111,10 +111,15 @@ Actor summary:
 - `contact_messages`: INSERT without `order_id` (a message can never carry
   an order link), with status `new`; staff and admin may UPDATE only
   `status` and `updated_at`.
-- `admin_users`: SELECT excludes `two_factor_secret_encrypted`, which is
-  never readable through `mm_app`. (Column grants are per role, not per
-  actor, so this applies to the system actor too; enrolment and verification
-  run through the SECURITY DEFINER MFA functions described below.)
+- `admin_users`: SELECT excludes `two_factor_secret_encrypted`,
+  `two_factor_pending_secret_encrypted`, `two_factor_pending_expires_at` and
+  `two_factor_last_step`, so `mm_app` cannot select them directly. The
+  ciphertext is still reachable through the SECURITY DEFINER function
+  `mfa_get_credentials(uuid, text)` when the caller acts as the system actor
+  and presents a live session token hash of the target admin (see "Admin MFA
+  SECURITY DEFINER functions" below). INSERT and UPDATE are column-level
+  grants on non-MFA columns only (see "Inserts go through explicit-column
+  helpers").
 - `designs`: SELECT, INSERT and DELETE, but UPDATE only on `customer_id`,
   `guest_session_id`, `product_template_id`, `edit_settings` and
   `updated_at` (migration `0003_designs_update_columns.sql`). The original,
@@ -240,13 +245,19 @@ Actor summary:
 
 ## Admin MFA SECURITY DEFINER functions (0008–0009)
 
-`mm_app` can never read `admin_users.two_factor_secret_encrypted` or the
+`mm_app` cannot select `admin_users.two_factor_secret_encrypted` or the
 `admin_two_factor_recovery_codes` table directly: column grants exclude the
-secret, and the recovery-codes table has forced RLS with a deny-all policy and
-zero privileges. Every MFA credential read and write runs through
+MFA columns, and the recovery-codes table has forced RLS with a deny-all policy
+and zero privileges. The ciphertext is not unreachable, though:
+`mfa_get_credentials(uuid, text)` returns it to `mm_app` when the caller acts
+as the system actor and supplies a live session token hash of the target admin
+(details below). Every MFA credential read and write runs through
 `SECURITY DEFINER` functions in `public` (`SET search_path = ''`, no PUBLIC or
 `anon`/`authenticated` EXECUTE, granted to `mm_app` only), each refusing any
-caller where `current_setting('app.actor', true)` is not `system`:
+caller where `current_setting('app.actor', true)` is not `system`. The one MFA
+write that does not go through a function is `sessions.two_factor_verified_at`,
+which `mm_app` can write directly as the system actor (see the threat model
+below):
 
 - `mfa_get_credentials(admin_user_id, session_token_hash)` (0009) also
   requires the session hash to resolve to a live session of the target
@@ -261,11 +272,19 @@ caller where `current_setting('app.actor', true)` is not `system`:
   `sessions` and never sent to any client, so this requires reading the
   `sessions` table or compromising the server-side session lookup — either of
   which is already a full compromise.
-- `mfa_set_pending_secret`, `mfa_confirm_enrollment`,
-  `mfa_record_totp_verification`, `mfa_consume_recovery_code` and
-  `mfa_self_reset_account` (0008) mutate MFA state only for the admin whose
-  own live session token hash is supplied, and write their audit row inside
-  the same transaction; no suppression flag exists.
+- `mfa_set_pending_secret(admin_user_id, secret_encrypted, expires_at)`
+  (0008) requires the system actor but takes no session token hash. It writes
+  the pending secret and expiry for any admin who is not disabled and has
+  not finished enrolment (`two_factor_enabled_at IS NULL`) and returns
+  whether one row changed. The service calls `mfa_get_credentials` first in
+  the same transaction, which is what ties enrolment to the admin's own
+  session; the function itself does not, and it writes no audit row (the
+  service records `mfa.enroll_started` separately).
+- `mfa_confirm_enrollment`, `mfa_record_totp_verification`,
+  `mfa_consume_recovery_code` and `mfa_self_reset_account` (0008) mutate MFA
+  state only for the admin whose own live session token hash is supplied, and
+  write their audit row inside the same transaction; no suppression flag
+  exists.
 - `mfa_reencrypt_secret` (0009) rewrites the stored envelope during a
   `TWO_FACTOR_ENCRYPTION_KEY` rotation, only for that admin's own
   MFA-verified session, preserves `updated_at`, and audits
@@ -281,6 +300,17 @@ DELETE`, SECURITY DEFINER) clears `sessions.two_factor_verified_at` for every
 The migration owner must hold SUPERUSER or BYPASSRLS (MFA-003) so these
 functions and the trigger work under forced RLS; with a lesser owner they
 fail closed instead of widening `mm_app` privileges.
+
+**Threat model.** MFA protects against a stolen Google session; it does not
+protect against an attacker who controls the application's SQL connection,
+because `mm_app` can write `sessions.two_factor_verified_at` (it holds
+SELECT, INSERT, UPDATE and DELETE on `sessions`, and the `sessions_system_all`
+policy allows the system actor) and can read the ciphertext by acting as the
+system actor. Such an attacker can mark a session verified without a code, or
+call `mfa_get_credentials` with a session token hash read from `sessions`.
+The database functions narrow what the application code can do by accident or
+through a request-level bug; they are not a boundary against a compromised
+connection.
 
 ## What the database does not enforce
 
@@ -300,7 +330,10 @@ fail closed instead of widening `mm_app` privileges.
 Drizzle's insert builder always lists every column, using `default` for the
 omitted ones, and Postgres requires INSERT privilege on every listed column.
 That makes `db.insert(orders)`, `db.insert(contactMessages)` and
-`db.insert(adminAuditLog)` fail for `mm_app` by design. Always use
+`db.insert(adminAuditLog)` fail for `mm_app` by design. `admin_users` also
+has column-level INSERT grants for `mm_app` (`email`, `role`, `customer_id`,
+`disabled_at`, migration 0008), so a Drizzle insert that lists the MFA columns
+or `id`/timestamps fails the same way; list only the granted columns. Always use
 `insertOrder()`, `insertContactMessage()` and `insertAdminAuditEntry()` from
 `src/server/db/insert.ts`, which list exactly the granted columns.
 `insertOrder()` returns the generated `id`, `order_number`, `status` and
