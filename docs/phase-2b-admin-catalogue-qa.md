@@ -27,7 +27,7 @@ All API paths, request rules, and expected status/error codes below are verified
 
 ## 0. Local Environment Prerequisites — PR A+ _(UNEXECUTED)_
 
-- [ ] Migrations `0000_mm_app_role.sql` through `0007_sizes_compare_at_price.sql` applied to local/test Postgres DB (`DATABASE_URL`).
+- [ ] Migrations `0000_mm_app_role.sql` through `0009_admin_mfa_hardening.sql` (0000-0009, including `0008_admin_mfa.sql`) applied to local/test Postgres DB (`DATABASE_URL`).
 - [ ] Four fixed categories from `0004_catalogue_categories.sql` present and active: `canvas-wall-art`, `posters-framed-prints`, `home-lifestyle`, `personalized-gifts`.
 - [ ] Storage buckets provisioned via `node scripts/setup-storage.mjs --confirm` (`product-images` public; `customer-originals`, `customer-previews`, `print-files` private).
 - [ ] `APP_URL` matches the exact browser origin (no trailing slash, exact case, no explicit default port) so same-origin checks pass on `POST`/`PATCH`.
@@ -39,6 +39,7 @@ All API paths, request rules, and expected status/error codes below are verified
   - [ ] One enabled `admin_users` row with `role = 'staff'` (`disabled_at IS NULL`)
   - [ ] One regular customer Google account with no `admin_users` row
 - [ ] After inserting or updating any `admin_users` row, sign out and sign back in with Google so `session.createdAt > admin.updatedAt`.
+- [ ] Enrol the admin account in MFA before running the checklist: sign in with Google, complete enrolment and verification at `/admin/mfa`, and keep the session MFA-verified (see [admin MFA](admin-mfa.md)). Re-verify after any role change or re-sign-in. Staff accounts need the same step before their read-only checks.
 
 ---
 
@@ -50,7 +51,6 @@ All API paths, request rules, and expected status/error codes below are verified
 - [ ] **Regular customer denied (PR A):** Sign in as a customer with no `admin_users` row → `/admin/**` renders forbidden state; all `/api/admin/**` routes return `403` (`forbidden`).
 - [ ] **Developer admin sign-in (Google, PR A):** Sign in via Google with enabled `role = 'admin'` row → `/admin` loads with `Admin` badge. Email-link sign-in for that address is suppressed.
 - [ ] **Developer-only policy check (PR A):** Confirm Robin's account has **no** enabled row in `admin_users` (enforced operationally via provisioning, not by a code allowlist).
-- [ ] **MFA notice visible (PR A):** While `twoFactorVerifiedAt` is `null`, the amber `Developer / staging notice` banner appears at the top of `/admin/**`.
 - [ ] **Same-origin enforcement on writes (PR A):** Direct `POST`/`PATCH` with missing, `null`, or mismatched `Origin` header returns `403` (`forbidden`).
 - [ ] **Stale role grant / 12h expiry (PR A):** Session with `session.createdAt <= admin.updatedAt` or age `>= 12 hours` returns `401` (`unauthenticated`).
 

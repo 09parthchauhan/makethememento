@@ -221,6 +221,10 @@ The cart stays in the customer's browser until checkout, so it needs no endpoint
 | PATCH | /api/admin/products/\[id\]/sizes/\[sizeId\] | Edit or archive a size | Admin |
 | POST | /api/admin/products/\[id\]/templates | Create a product template | Admin |
 | PATCH | /api/admin/products/\[id\]/templates/\[templateId\] | Edit or archive a template | Admin |
+| POST | /api/admin/mfa/enroll | Start two-factor enrolment (pending encrypted secret) | Admin or staff, signed in (MFA not required) |
+| POST | /api/admin/mfa/confirm | Confirm enrolment with a code, enable MFA, verify the session | Admin or staff, signed in (MFA not required) |
+| POST | /api/admin/mfa/verify | Verify a TOTP or recovery code for the session | Admin or staff, signed in (MFA not required) |
+| POST | /api/admin/mfa/reset | Turn off the caller's own MFA (needs a fresh code) | Admin, MFA-verified |
 
 ## Key flows
 

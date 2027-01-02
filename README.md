@@ -23,7 +23,7 @@ pnpm test
 ```
 
 For local application startup, copy `.env.example` to `.env.local` and configure
-all 17 variables privately. Do not paste credentials into chat or commit them.
+all 18 required variables privately. Do not paste credentials into chat or commit them.
 `pnpm dev`, `pnpm build`, and `pnpm start` validate the server environment;
 configuration errors name the variables, never their values.
 
