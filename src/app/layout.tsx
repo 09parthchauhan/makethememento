@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 import "@/lib/styles.css";
+import "@/lib/storefront.css";
 
 // Per-request CSP nonces must never be cached in statically generated HTML.
 export const dynamic = "force-dynamic";
