@@ -7,15 +7,19 @@ import { AdminNavigation } from "./admin-navigation";
 export function AdminShell({
   role,
   twoFactorVerified,
+  hideNavigation = false,
   children,
 }: {
   role?: "admin" | "staff";
   twoFactorVerified?: boolean;
+  hideNavigation?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="admin-catalogue-shell min-h-screen bg-brand-white text-brand-chocolate">
-      {role && twoFactorVerified === false ? <AdminMfaNotice /> : null}
+      {role && !hideNavigation && twoFactorVerified === false ? (
+        <AdminMfaNotice />
+      ) : null}
       <header className="border-b border-brand-camel/40 bg-brand-papaya/30">
         <div className="mx-auto max-w-page px-shell pt-4">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
@@ -46,7 +50,7 @@ export function AdminShell({
             </div>
           </div>
 
-          {role ? <AdminNavigation /> : null}
+          {role && !hideNavigation ? <AdminNavigation /> : null}
         </div>
       </header>
       <main

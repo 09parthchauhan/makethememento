@@ -57,6 +57,20 @@
       "when": 1797944969273,
       "tag": "0007_sizes_compare_at_price",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798657637888,
+      "tag": "0008_admin_mfa",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798700042850,
+      "tag": "0009_admin_mfa_hardening",
+      "breakpoints": true
     }
   ]
 }

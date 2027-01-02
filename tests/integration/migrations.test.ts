@@ -29,7 +29,6 @@ const TABLE_PRIVILEGES = [
 ] as const;
 
 const READ_WRITE = ["SELECT", "INSERT", "UPDATE"] as const;
-const INSERT_UPDATE = ["INSERT", "UPDATE"] as const;
 const READ_WRITE_DELETE = ["SELECT", "INSERT", "UPDATE", "DELETE"] as const;
 const APPEND_ONLY = ["SELECT", "INSERT"] as const;
 
@@ -44,8 +43,10 @@ const MM_APP_TABLE_PRIVILEGES: Record<
   accounts: READ_WRITE_DELETE,
   sessions: READ_WRITE_DELETE,
   verification_tokens: READ_WRITE_DELETE,
-  // SELECT is column-level: the two-factor secret is never readable.
-  admin_users: INSERT_UPDATE,
+  // SELECT, INSERT and UPDATE are all column-level: MFA secrets/state are never directly accessible.
+  admin_users: [],
+  // Zero direct privileges; all access goes through SECURITY DEFINER system functions.
+  admin_two_factor_recovery_codes: [],
   addresses: READ_WRITE_DELETE,
   products: APPEND_ONLY,
   product_sizes: APPEND_ONLY,
@@ -212,6 +213,10 @@ describe("mm_app role", () => {
   });
 
   test.each([
+    [
+      "admin_users",
+      ["customer_id", "disabled_at", "email", "role", "updated_at"],
+    ],
     ["contact_messages", ["status", "updated_at"]],
     [
       "designs",
@@ -294,6 +299,7 @@ describe("mm_app role", () => {
       "INSERT",
       ["created_at", "email", "id", "message", "name", "status", "updated_at"],
     ],
+    ["admin_users", "INSERT", ["customer_id", "disabled_at", "email", "role"]],
     [
       "admin_users",
       "SELECT",

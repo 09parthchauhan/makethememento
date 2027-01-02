@@ -16,7 +16,12 @@ import { connectAsOwner, type TestTx } from "./db";
 import { FIXED_CATEGORIES, resetData } from "./fixtures";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/env", () => ({ env: { APP_URL: "https://store.invalid" } }));
+// The real env module, so the "by default" cases below exercise the
+// production configuration rather than a copy of it.
+vi.mock("@/lib/env", async (importOriginal) => {
+  const { loadRealEnvModule } = await import("../support/real-env");
+  return loadRealEnvModule(importOriginal);
+});
 vi.mock("@/server/storage/service", () => ({
   createStorageService: () => ({
     productImageUrl: (bucket: string, key: string) =>
@@ -27,6 +32,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
       jar.has(name) ? { name, value: jar.get(name) ?? "" } : undefined,
+    getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
   }),
 }));
 vi.mock("@/server/db/client", () => ({
@@ -53,7 +59,11 @@ afterAll(close);
 
 const canvas = FIXED_CATEGORIES[0];
 
-async function signIn(role: "admin" | "staff"): Promise<void> {
+/** Sessions start without MFA verification; a test must opt in explicitly. */
+async function signIn(
+  role: "admin" | "staff",
+  { mfaVerified = false }: { mfaVerified?: boolean } = {},
+): Promise<void> {
   const [customer] = await db
     .insert(customers)
     .values({ email: `${role}@example.test` })
@@ -62,6 +72,7 @@ async function signIn(role: "admin" | "staff"): Promise<void> {
     email: `${role}@example.test`,
     role,
     customerId: customer?.id ?? null,
+    twoFactorEnabledAt: sql`now() - interval '1 hour'`,
     createdAt: sql`now() - interval '1 hour'`,
     updatedAt: sql`now() - interval '1 hour'`,
   });
@@ -71,6 +82,7 @@ async function signIn(role: "admin" | "staff"): Promise<void> {
     userId: customer?.id ?? "",
     createdAt: sql`now() - interval '1 minute'`,
     expires: sql`now() + interval '1 hour'`,
+    twoFactorVerifiedAt: mfaVerified ? sql`now()` : null,
   });
   jar.set(SESSION_COOKIE, token);
 }
@@ -100,7 +112,7 @@ beforeEach(async () => {
 
 describe("admin writes with a real staff session", () => {
   test("POST /api/admin/products is 403 and creates no row and no audit row", async () => {
-    await signIn("staff");
+    await signIn("staff", { mfaVerified: true });
     const response = await productsRoute.POST(
       write("POST", "https://store.invalid/api/admin/products", newProduct),
     );
@@ -113,7 +125,7 @@ describe("admin writes with a real staff session", () => {
   });
 
   test("PATCH /api/admin/categories/[id] is 403 and changes nothing; POST categories does not exist", async () => {
-    await signIn("staff");
+    await signIn("staff", { mfaVerified: true });
     const [before] = await db
       .select()
       .from(categories)
@@ -140,11 +152,26 @@ describe("admin writes with a real staff session", () => {
   });
 
   test("the same POST succeeds for a real admin session (the 403 is the role, not the setup)", async () => {
-    await signIn("admin");
+    await signIn("admin", { mfaVerified: true });
     const response = await productsRoute.POST(
       write("POST", "https://store.invalid/api/admin/products", newProduct),
     );
     expect(response.status).toBe(201);
     expect(await db.select().from(adminAuditLog)).toHaveLength(1);
+  });
+});
+
+describe("admin writes with a real session that has not passed MFA", () => {
+  test("POST /api/admin/products is 403 mfa_required for an admin by default", async () => {
+    await signIn("admin");
+    const response = await productsRoute.POST(
+      write("POST", "https://store.invalid/api/admin/products", newProduct),
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      error: { code: "mfa_required" },
+    });
+    expect(await db.select().from(products)).toHaveLength(0);
+    expect(await db.select().from(adminAuditLog)).toHaveLength(0);
   });
 });

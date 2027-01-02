@@ -12,6 +12,14 @@ describe("src/lib/styles.css scope", () => {
     expect(css).toContain("--memento-chocolate: #99582a;");
     expect(css).toContain("--color-brand-chocolate");
     expect(css).toContain("@theme inline");
+    expect(css).toContain("--memento-font-body:");
+    expect(css).toMatch(
+      /\.admin-catalogue-shell\s*\{[^}]*font-family:\s*var\(--memento-font-body\);/,
+    );
+  });
+
+  test("does not override global @theme --font-sans", () => {
+    expect(css).not.toContain("--font-sans:");
   });
 
   test("excludes unrelated storefront rules and site-wide body/reduced-motion overrides", () => {

@@ -51,35 +51,39 @@ The fixed category slugs are:
 
 ## Endpoints
 
-| Method | Path                                            | Purpose                                                                | Who                  | Phase | Status   |
-| ------ | ----------------------------------------------- | ---------------------------------------------------------------------- | -------------------- | ----- | -------- |
-| GET    | /api/categories                                 | List categories and their active products                              | Public               | 2a    | live     |
-| GET    | `/api/products?category=<slug>`                 | List active products in a category                                     | Public               | 2a    | live     |
-| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates                     | Public               | 2a    | live     |
-| POST   | /api/uploads                                    | Issue a signed upload link for a photo                                 | Customer or guest    | 3a    | planned  |
-| POST   | /api/designs                                    | Save a design (settings and file keys)                                 | Customer or guest    | 3b    | planned  |
-| GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link                     | Owner                | 3b    | planned  |
-| POST   | /api/checkout                                   | Create a pending order and Razorpay order                              | Customer or guest    | 4a    | planned  |
-| POST   | /api/webhooks/razorpay                          | Confirm payment (server to server)                                     | Razorpay             | 4b    | planned  |
-| GET    | /api/orders                                     | Order history                                                          | Customer             | 5a    | planned  |
-| GET    | /api/orders/[id]                                | Order detail and status                                                | Owner or guest token | 5a    | planned  |
-| POST   | /api/contact                                    | Save a support message                                                 | Public, rate limited | 5a    | planned  |
-| POST   | /api/quote-requests                             | Submit a quote request (name, email, phone, productSlug, requirements) | Public, rate limited | 5a    | planned  |
-| GET    | /api/admin/orders                               | List orders by status                                                  | Staff, admin         | 5a    | planned  |
-| GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link                          | Staff, admin         | 5a    | planned  |
-| PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes                  | Staff, admin         | 5a    | planned  |
-| GET    | /api/admin/categories                           | List categories, including archived records                            | Staff, admin         | 2a    | live     |
-| POST   | /api/admin/categories                           | Create a category                                                      | Admin                | 2a    | deferred |
-| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                                             | Admin                | 2a    | live     |
-| GET    | /api/admin/products                             | List products, including archived records                              | Staff, admin         | 2a    | live     |
-| POST   | /api/admin/products                             | Create an inactive product                                             | Admin                | 2a    | live     |
-| GET    | /api/admin/products/[id]                        | Get one product, including archived records                            | Staff, admin         | 2a    | live     |
-| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                                              | Admin                | 2a    | live     |
-| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                                  | Admin                | 2a    | live     |
-| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                | 2a    | live     |
-| POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                | 2a    | live     |
-| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                | 2a    | live     |
-| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                | 2a    | live     |
+| Method | Path                                            | Purpose                                                                | Who                                        | Phase | Status   |
+| ------ | ----------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------ | ----- | -------- |
+| GET    | /api/categories                                 | List categories and their active products                              | Public                                     | 2a    | live     |
+| GET    | `/api/products?category=<slug>`                 | List active products in a category                                     | Public                                     | 2a    | live     |
+| GET    | /api/products/[slug]                            | One product: sizes, prices, variants and templates                     | Public                                     | 2a    | live     |
+| POST   | /api/uploads                                    | Issue a signed upload link for a photo                                 | Customer or guest                          | 3a    | planned  |
+| POST   | /api/designs                                    | Save a design (settings and file keys)                                 | Customer or guest                          | 3b    | planned  |
+| GET    | /api/designs/[id]                               | Load a saved design and a short-lived preview link                     | Owner                                      | 3b    | planned  |
+| POST   | /api/checkout                                   | Create a pending order and Razorpay order                              | Customer or guest                          | 4a    | planned  |
+| POST   | /api/webhooks/razorpay                          | Confirm payment (server to server)                                     | Razorpay                                   | 4b    | planned  |
+| GET    | /api/orders                                     | Order history                                                          | Customer                                   | 5a    | planned  |
+| GET    | /api/orders/[id]                                | Order detail and status                                                | Owner or guest token                       | 5a    | planned  |
+| POST   | /api/contact                                    | Save a support message                                                 | Public, rate limited                       | 5a    | planned  |
+| POST   | /api/quote-requests                             | Submit a quote request (name, email, phone, productSlug, requirements) | Public, rate limited                       | 5a    | planned  |
+| GET    | /api/admin/orders                               | List orders by status                                                  | Staff, admin                               | 5a    | planned  |
+| GET    | /api/admin/orders/[id]                          | Order detail with address and print-file link                          | Staff, admin                               | 5a    | planned  |
+| PATCH  | /api/admin/orders/[id]                          | Update status, CanvasChamp reference, tracking, notes                  | Staff, admin                               | 5a    | planned  |
+| GET    | /api/admin/categories                           | List categories, including archived records                            | Staff, admin                               | 2a    | live     |
+| POST   | /api/admin/categories                           | Create a category                                                      | Admin                                      | 2a    | deferred |
+| PATCH  | /api/admin/categories/[id]                      | Edit or archive a category                                             | Admin                                      | 2a    | live     |
+| GET    | /api/admin/products                             | List products, including archived records                              | Staff, admin                               | 2a    | live     |
+| POST   | /api/admin/products                             | Create an inactive product                                             | Admin                                      | 2a    | live     |
+| GET    | /api/admin/products/[id]                        | Get one product, including archived records                            | Staff, admin                               | 2a    | live     |
+| PATCH  | /api/admin/products/[id]                        | Edit or archive a product                                              | Admin                                      | 2a    | live     |
+| POST   | /api/admin/products/[id]/sizes                  | Create a product size                                                  | Admin                                      | 2a    | live     |
+| PATCH  | /api/admin/products/[id]/sizes/[sizeId]         | Edit or archive a product size                                         | Admin                                      | 2a    | live     |
+| POST   | /api/admin/products/[id]/templates              | Create a product template                                              | Admin                                      | 2a    | live     |
+| PATCH  | /api/admin/products/[id]/templates/[templateId] | Edit or archive a product template                                     | Admin                                      | 2a    | live     |
+| POST   | /api/admin/products/[id]/images                 | Upload a gallery or template image                                     | Admin                                      | 2a    | live     |
+| POST   | /api/admin/mfa/enroll                           | Start two-factor enrolment                                             | Staff, admin (pre-MFA or verified session) | 2a    | live     |
+| POST   | /api/admin/mfa/confirm                          | Confirm enrolment, enable MFA and verify the session                   | Staff, admin (pre-MFA or verified session) | 2a    | live     |
+| POST   | /api/admin/mfa/verify                           | Verify a TOTP or recovery code for the session                         | Staff, admin (pre-MFA or verified session) | 2a    | live     |
+| POST   | /api/admin/mfa/reset                            | Turn off the caller's own MFA                                          | Admin (MFA-verified)                       | 2a    | live     |
 
 ## Shapes
 
@@ -262,7 +266,7 @@ These endpoints serve the admin screens. They return records including archived 
 
 Every admin request is checked in this order. The first failing step answers:
 
-1. Guard: `unauthenticated` (401) or `forbidden` (403). The request body is never read before this step.
+1. Guard: `unauthenticated` (401), `forbidden` (403) or, for staff and admins without a fresh MFA verification, `mfa_required` (403). The request body is never read before this step.
 2. Writes only: same-origin check. The `Origin` header must equal the origin of `APP_URL` exactly, as a string (for
    example `https://store.example`). A missing, `null`, malformed or different `Origin` returns `forbidden`
    (403), and so does one that differs in case or carries a trailing slash, a path, userinfo or an explicit
@@ -559,7 +563,12 @@ All errors use the envelope in [Conventions](#conventions).
 | `invalid_input`          | 400         |
 | `unauthenticated`        | 401         |
 | `forbidden`              | 403         |
+| `mfa_required`           | 403         |
+| `mfa_invalid_code`       | 403         |
 | `not_found`              | 404         |
+| `mfa_already_enabled`    | 409         |
+| `mfa_not_enrolled`       | 409         |
+| `mfa_enrollment_expired` | 409         |
 | `slug_taken`             | 409         |
 | `label_taken`            | 409         |
 | `name_taken`             | 409         |
@@ -573,6 +582,102 @@ All errors use the envelope in [Conventions](#conventions).
 
 `internal_error` is the only code whose message this contract fixes: `"Something went wrong."`. It never
 carries database errors, causes or request data.
+
+### Admin MFA endpoints
+
+These four endpoints enrol, verify and reset two-factor authentication for the signed-in staff member or
+admin. They are not part of the catalogue model. All are `POST`, take and return JSON, and use the error
+envelope in [Conventions](#conventions). Every response, success or error, carries
+`Cache-Control: no-store` and `Pragma: no-cache`.
+
+Access:
+
+- `enroll`, `confirm` and `verify` use `requirePrivilegedIdentity`. It accepts a signed-in **staff or admin**
+  session in **either** MFA state: one that has not passed MFA, and one that already holds a fresh MFA
+  verification. The guard never checks MFA itself, and it does not grant access to any other admin endpoint.
+  The session must have been created after the admin row last changed and be under 12 hours old; otherwise
+  `unauthenticated` (401). A signed-in user with no enabled admin or staff row gets `forbidden` (403).
+  What the service then does depends on enrolment, not on the session state:
+  - `enroll` and `confirm` return `mfa_already_enabled` (409) once MFA is enabled for the account, so an
+    already-verified session gets that error.
+  - `verify` returns `mfa_not_enrolled` (409) before enrolment. Once enrolled it checks the code whether or
+    not the session was already verified.
+- `reset` accepts only an **admin** session that has already passed MFA (`requireVerifiedAdminIdentity`).
+  No session returns `unauthenticated` (401), staff or a non-admin returns `forbidden` (403), and an admin
+  session without a fresh MFA verification returns `mfa_required` (403).
+
+Request order, same as the other admin writes: guard, then the same-origin check (a missing or different
+`Origin` returns `forbidden` 403), then `Content-Type` must be `application/json` (`unsupported_media_type`
+415), then the 64 KB limit (`payload_too_large` 413), then JSON parse and strict schema (`invalid_input` 400;
+unknown keys are refused). Only then are the rate limits checked.
+
+Rate limits (per admin and per client IP, both must pass; `confirm` and `verify` share one budget):
+
+| Endpoint group         | Per admin  | Per IP      |
+| ---------------------- | ---------- | ----------- |
+| `enroll`               | 5 / 15 min | 15 / 15 min |
+| `confirm` and `verify` | 5 / 15 min | 20 / 15 min |
+| `reset`                | 3 / 1 hour | 10 / 1 hour |
+
+Over a limit returns `rate_limited` (429). If the limiter cannot answer, the endpoint returns
+`service_unavailable` (503) and does nothing. Any other unexpected failure returns `internal_error` (500).
+
+#### POST /api/admin/mfa/enroll
+
+Starts enrolment and stores a pending secret that expires after 15 minutes. Request body: `{}` (no keys).
+
+Response 200:
+
+```json
+{
+  "secret": "<base32 secret>",
+  "otpauthUri": "otpauth://totp/...",
+  "expiresAt": "2030-01-01T00:15:00.000Z"
+}
+```
+
+Errors: `mfa_already_enabled` (409, MFA is already on), `mfa_invalid_code` (403, the admin's credentials could
+not be loaded for this session), plus the common errors above.
+
+#### POST /api/admin/mfa/confirm
+
+Confirms enrolment with a code from the authenticator app, enables MFA, marks the current session verified and
+returns the recovery codes. The codes are shown only in this response. Request body:
+`{ "code": "123456" }` (exactly six digits).
+
+Response 200:
+
+```json
+{ "verified": true, "recoveryCodes": ["XXXX-XXXX-XXXX-XXXX", "..."] }
+```
+
+`recoveryCodes` holds 10 single-use codes.
+
+Errors: `mfa_invalid_code` (403, wrong or replayed code, or credentials not found), `mfa_enrollment_expired`
+(409, no pending enrolment or it expired; call `enroll` again), `mfa_already_enabled` (409), plus the common
+errors above.
+
+#### POST /api/admin/mfa/verify
+
+Step-up verification for an enrolled staff member or admin. Request body is exactly one of
+`{ "code": "123456" }` (six digits) or `{ "recoveryCode": "XXXX-XXXX-XXXX-XXXX" }` (16 to 32 characters after
+trimming; hyphens, spaces and case are ignored). A recovery code works once.
+
+Response 200: `{ "verified": true, "method": "totp" }` or `{ "verified": true, "method": "recovery" }`.
+
+Errors: `mfa_invalid_code` (403, wrong, replayed or already used code, or a malformed recovery code),
+`mfa_not_enrolled` (409, MFA is not enabled for this account), plus the common errors above.
+
+#### POST /api/admin/mfa/reset
+
+Turns off the signed-in admin's own MFA so they can enrol again. It needs a fresh code as proof. It invalidates
+the admin's existing sessions. Request body: same as `verify`.
+
+Response 200: `{ "reset": true }`.
+
+Errors: `forbidden` (403, not an admin), `mfa_required` (403, session not MFA-verified),
+`mfa_invalid_code` (403, wrong code, or the database refused the proof), `mfa_not_enrolled` (409), plus the
+common errors above.
 
 ### POST /api/checkout
 

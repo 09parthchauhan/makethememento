@@ -49,6 +49,7 @@ export type SessionContext = {
     id: string;
     role: (typeof adminUsers.role.enumValues)[number];
     updatedAt: Date;
+    twoFactorEnabledAt: Date | null;
   } | null;
   /** Database time, so expiry checks never depend on the server clock. */
   now: Date;
@@ -87,6 +88,7 @@ export async function loadSessionContext(
       adminId: adminUsers.id,
       adminRole: adminUsers.role,
       adminUpdatedAt: adminUsers.updatedAt,
+      adminTwoFactorEnabledAt: adminUsers.twoFactorEnabledAt,
       now: sql`now()`.mapWith(sessions.createdAt),
     })
     .from(sessions)
@@ -118,6 +120,7 @@ export async function loadSessionContext(
             id: row.adminId,
             role: row.adminRole,
             updatedAt: row.adminUpdatedAt,
+            twoFactorEnabledAt: row.adminTwoFactorEnabledAt ?? null,
           }
         : null,
     now: row.now,

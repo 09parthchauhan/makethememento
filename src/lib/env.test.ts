@@ -26,6 +26,7 @@ const fixture = {
   AUTH_GOOGLE_ID: "verification-only-google-id",
   AUTH_GOOGLE_SECRET: "verification-only-google-secret",
   EMAIL_FROM: "Verification <no-reply@email.invalid>",
+  TWO_FACTOR_ENCRYPTION_KEY: "WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo=",
 };
 
 let validateServerEnv: typeof ServerEnvValidator;
@@ -239,8 +240,171 @@ describe("server environment boundary", () => {
       expect(String(error)).not.toContain(privateValue);
     }
   });
-});
 
+  describe("TWO_FACTOR_ENCRYPTION_KEY and TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS", () => {
+    const previousKey = Buffer.alloc(32, 0x5b).toString("base64");
+
+    test.each([
+      "short",
+      Buffer.alloc(16, 0x11).toString("base64"),
+      ` ${fixture.TWO_FACTOR_ENCRYPTION_KEY} `,
+      "not-valid-base64!!!",
+    ])("rejects invalid TWO_FACTOR_ENCRYPTION_KEY (%j)", (value) => {
+      expect(() =>
+        validateServerEnv({ ...fixture, TWO_FACTOR_ENCRYPTION_KEY: value }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY");
+    });
+
+    test.each([undefined, ""])(
+      "accepts an unset previous key (%j)",
+      (TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS) => {
+        expect(() =>
+          validateServerEnv({ ...fixture, TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS }),
+        ).not.toThrow();
+      },
+    );
+
+    test("treats an empty previous key as unset", () => {
+      const parsed = validateServerEnv({
+        ...fixture,
+        TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: "",
+      });
+      expect(parsed.TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS).toBeUndefined();
+    });
+
+    test("accepts a different valid previous key", () => {
+      expect(
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: previousKey,
+        }).TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS,
+      ).toBe(previousKey);
+    });
+
+    test.each([
+      "short",
+      Buffer.alloc(16, 0x11).toString("base64"),
+      ` ${previousKey} `,
+    ])("rejects invalid TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS (%j)", (value) => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: value,
+        }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS");
+    });
+
+    test("rejects a previous key equal to the current key", () => {
+      expect(() =>
+        validateServerEnv({
+          ...fixture,
+          TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS: fixture.TWO_FACTOR_ENCRYPTION_KEY,
+        }),
+      ).toThrow("TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS");
+    });
+  });
+
+  describe("removed MFA off-switches", () => {
+    const productionFixture = { ...fixture, APP_URL: "https://store.invalid" };
+    const realProduction = [
+      ["VERCEL_ENV unset", { NODE_ENV: "production" }],
+      ["VERCEL_ENV empty", { NODE_ENV: "production", VERCEL_ENV: "" }],
+      [
+        "VERCEL_ENV=production",
+        { NODE_ENV: "production", VERCEL_ENV: "production" },
+      ],
+    ] as const;
+
+    test.each(realProduction)(
+      "ADMIN_MFA_ENFORCED=false fails startup in real production (%s)",
+      (_label, runtime) => {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            ...runtime,
+            ADMIN_MFA_ENFORCED: "false",
+          }),
+        ).toThrow("ADMIN_MFA_ENFORCED");
+      },
+    );
+
+    test.each(realProduction)(
+      "TWO_FACTOR_ALLOW_LEGACY_V1=true fails startup in real production (%s)",
+      (_label, runtime) => {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            ...runtime,
+            TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+          }),
+        ).toThrow("TWO_FACTOR_ALLOW_LEGACY_V1");
+      },
+    );
+
+    test.each(["FALSE", "off", "0", " false", "no"])(
+      "any other weakening ADMIN_MFA_ENFORCED value (%j) also fails in real production",
+      (ADMIN_MFA_ENFORCED) => {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            NODE_ENV: "production",
+            ADMIN_MFA_ENFORCED,
+          }),
+        ).toThrow("ADMIN_MFA_ENFORCED");
+      },
+    );
+
+    test("harmless leftovers do not block a production deploy", () => {
+      for (const leftovers of [
+        { ADMIN_MFA_ENFORCED: "true", TWO_FACTOR_ALLOW_LEGACY_V1: "false" },
+        { ADMIN_MFA_ENFORCED: "", TWO_FACTOR_ALLOW_LEGACY_V1: "" },
+      ]) {
+        expect(() =>
+          validateServerEnv({
+            ...productionFixture,
+            NODE_ENV: "production",
+            ...leftovers,
+          }),
+        ).not.toThrow();
+      }
+    });
+
+    test("the error names the variable but never echoes its value", () => {
+      try {
+        validateServerEnv({
+          ...productionFixture,
+          NODE_ENV: "production",
+          ADMIN_MFA_ENFORCED: "off-for-debugging",
+        });
+        expect.fail("A disabled MFA switch was accepted in production");
+      } catch (error) {
+        expect(String(error)).toContain("ADMIN_MFA_ENFORCED");
+        expect(String(error)).not.toContain("off-for-debugging");
+      }
+    });
+
+    test.each([
+      ["development", { NODE_ENV: "development" }],
+      ["test", { NODE_ENV: "test" }],
+      [
+        "a Vercel preview build",
+        { NODE_ENV: "production", VERCEL_ENV: "preview" },
+      ],
+    ] as const)(
+      "outside real production (%s) the switches are inert and never exposed",
+      (_label, runtime) => {
+        const parsed = validateServerEnv({
+          ...productionFixture,
+          ...runtime,
+          ADMIN_MFA_ENFORCED: "false",
+          TWO_FACTOR_ALLOW_LEGACY_V1: "true",
+        });
+        expect(parsed).not.toHaveProperty("ADMIN_MFA_ENFORCED");
+        expect(parsed).not.toHaveProperty("TWO_FACTOR_ALLOW_LEGACY_V1");
+      },
+    );
+  });
+});
 describe("public environment boundary", () => {
   test("validates only allowlisted frontend values in development mock mode", () => {
     const input = {

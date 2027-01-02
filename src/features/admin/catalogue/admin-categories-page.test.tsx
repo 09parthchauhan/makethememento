@@ -6,8 +6,10 @@ import type { AdminCategory } from "@/server/validators/catalog";
 import {
   AdminCategoriesContent,
   applyCategoryReload,
+  buildCategoryPatchChanges,
   computeCategoryFieldDiff,
   resolveAfterCategoryArchive,
+  resolveArchiveFocusTarget,
   type CategoryEditDraft,
 } from "./admin-categories-page";
 
@@ -330,5 +332,188 @@ describe("AdminCategoriesContent", () => {
     expect(markup).toContain("Cancel archive");
     expect(markup).toContain('role="group"');
     expect(markup).toContain("Archive &quot;Canvas &amp; Wall Art&quot;?");
+  });
+
+  test("stale-write reload refreshes untouched fields, preserves user edits, and PATCH omits untouched remote changes", () => {
+    const [initial, second] = categories;
+    if (!initial || !second) throw new Error("Missing test fixtures.");
+
+    // User edited ONLY name; description and sortOrder remain untouched.
+    const draft: CategoryEditDraft = {
+      id: initial.id,
+      baseUpdatedAt: initial.updatedAt,
+      baseSnapshot: {
+        name: initial.name,
+        description: initial.description,
+        sortOrder: initial.sortOrder,
+        active: initial.active,
+      },
+      values: {
+        name: "My Edited Name",
+        description: initial.description,
+        sortOrder: String(initial.sortOrder),
+      },
+    };
+
+    // Another admin updated description and sortOrder on the server.
+    const serverLatest: AdminCategory = {
+      ...initial,
+      description: "Newer server description",
+      sortOrder: 4,
+      updatedAt: "2026-06-15T16:00:00.000Z",
+    };
+
+    const reloaded = applyCategoryReload({ [initial.id]: draft }, [
+      serverLatest,
+      second,
+    ])[initial.id];
+    if (!reloaded) throw new Error("Reloaded draft missing.");
+
+    // Edited field stays intact; untouched fields refresh from server.
+    expect(reloaded.values.name).toBe("My Edited Name");
+    expect(reloaded.values.description).toBe("Newer server description");
+    expect(reloaded.values.sortOrder).toBe("4");
+    expect(reloaded.baseUpdatedAt).toBe("2026-06-15T16:00:00.000Z");
+
+    // PATCH contains ONLY name + refreshed expectedUpdatedAt, never stale remote fields.
+    const patch = buildCategoryPatchChanges(reloaded, 4);
+    expect(patch).toEqual({
+      expectedUpdatedAt: "2026-06-15T16:00:00.000Z",
+      name: "My Edited Name",
+    });
+    expect(patch).not.toHaveProperty("description");
+    expect(patch).not.toHaveProperty("sortOrder");
+
+    // Reverting name to latest server value removes it from PATCH (no-op).
+    const reverted: CategoryEditDraft = {
+      ...reloaded,
+      values: { ...reloaded.values, name: serverLatest.name },
+    };
+    expect(buildCategoryPatchChanges(reverted, 4)).toEqual({
+      expectedUpdatedAt: "2026-06-15T16:00:00.000Z",
+    });
+  });
+
+  test("recalculates dirty state against refreshed server values after reload", () => {
+    const [initial, second] = categories;
+    if (!initial || !second) throw new Error("Missing test fixtures.");
+
+    const draft: CategoryEditDraft = {
+      id: initial.id,
+      baseUpdatedAt: initial.updatedAt,
+      baseSnapshot: {
+        name: initial.name,
+        description: initial.description,
+        sortOrder: initial.sortOrder,
+        active: initial.active,
+      },
+      values: {
+        name: "Shared New Name",
+        description: "My Edited Desc",
+        sortOrder: String(initial.sortOrder),
+      },
+    };
+    // Server already converged on the same name the user typed.
+    const serverLatest: AdminCategory = {
+      ...initial,
+      name: "Shared New Name",
+      updatedAt: "2026-06-15T16:10:00.000Z",
+    };
+
+    const reloaded = applyCategoryReload({ [initial.id]: draft }, [
+      serverLatest,
+      second,
+    ])[initial.id];
+    if (!reloaded) throw new Error("Reloaded draft missing.");
+
+    expect(buildCategoryPatchChanges(reloaded, serverLatest.sortOrder)).toEqual(
+      {
+        expectedUpdatedAt: "2026-06-15T16:10:00.000Z",
+        description: "My Edited Desc",
+      },
+    );
+  });
+
+  test("renders stale-write banner only inside the affected category form and isolates open forms", () => {
+    const [catA, catB] = categories;
+    if (!catA || !catB) throw new Error("Missing test fixtures.");
+
+    const drafts: Record<string, CategoryEditDraft> = {
+      [catA.id]: {
+        id: catA.id,
+        baseUpdatedAt: catA.updatedAt,
+        baseSnapshot: {
+          name: catA.name,
+          description: catA.description,
+          sortOrder: catA.sortOrder,
+          active: catA.active,
+        },
+        values: {
+          name: "Draft A",
+          description: catA.description,
+          sortOrder: String(catA.sortOrder),
+        },
+      },
+      [catB.id]: {
+        id: catB.id,
+        baseUpdatedAt: catB.updatedAt,
+        baseSnapshot: {
+          name: catB.name,
+          description: catB.description,
+          sortOrder: catB.sortOrder,
+          active: catB.active,
+        },
+        values: {
+          name: "Draft B",
+          description: catB.description,
+          sortOrder: String(catB.sortOrder),
+        },
+      },
+    };
+
+    const markup = renderToStaticMarkup(
+      <AdminCategoriesContent
+        role="admin"
+        state={{ kind: "loaded", categories }}
+        drafts={drafts}
+        staleWriteErrors={{ [catA.id]: "Cat A was updated elsewhere." }}
+        saving={false}
+        errorMessage={null}
+        staleWrite={false}
+        successMessage={null}
+        onRetry={() => undefined}
+        onStartEdit={() => undefined}
+        onCancelEdit={() => undefined}
+        onFieldChange={() => undefined}
+        onSubmit={() => undefined}
+        onToggleArchive={() => undefined}
+      />,
+    );
+
+    const matches = markup.match(/Cat A was updated elsewhere\./g) ?? [];
+    expect(matches).toHaveLength(1);
+    const catAIdx = markup.indexOf("Draft A");
+    const staleIdx = markup.indexOf("Cat A was updated elsewhere.");
+    const catBIdx = markup.indexOf("Draft B");
+    // Stale banner must appear inside catA's form (before catB's card), not globally before catA.
+    expect(staleIdx).toBeGreaterThan(markup.indexOf("canvas-wall-art"));
+    expect(staleIdx).toBeLessThan(catBIdx);
+    expect(catAIdx).toBeGreaterThan(staleIdx);
+    expect(markup).not.toContain("Cat B was updated elsewhere.");
+  });
+
+  test("resolves archive confirmation focus movement and restoration targets", () => {
+    expect(resolveArchiveFocusTarget("open", "cat-1")).toEqual({
+      kind: "confirmArchiveButton",
+      id: "cat-1",
+    });
+    expect(resolveArchiveFocusTarget("cancel", "cat-1")).toEqual({
+      kind: "archiveToggleButton",
+      id: "cat-1",
+    });
+    expect(resolveArchiveFocusTarget("archived", "cat-1")).toEqual({
+      kind: "archiveToggleButton",
+      id: "cat-1",
+    });
   });
 });

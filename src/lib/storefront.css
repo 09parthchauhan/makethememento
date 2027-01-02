@@ -1,0 +1,382 @@
+/*
+ * Storefront Design System & Foundations — isolated from src/lib/styles.css so
+ * admin-shell CSS invariants (src/lib/styles.test.ts) and PR #64 stay untouched.
+ *
+ * Consumes existing brand palette and font-family fallbacks declared in
+ * src/lib/styles.css (:root). No external font CDNs are loaded; CSP keeps
+ * font-src 'self'.
+ *
+ * All rules are placed inside @layer components so Tailwind v4 utilities
+ * (@layer utilities) can override component defaults when both apply.
+ */
+
+@layer components {
+  .storefront-shell {
+    /* Palette derived from the four core brand colors */
+    --sf-white: var(--memento-white, #ffffff);
+    --sf-chocolate: var(--memento-chocolate, #99582a);
+    --sf-camel: var(--memento-camel, #c99d68);
+    --sf-papaya: var(--memento-papaya, #fdeecd);
+
+    --sf-chocolate-deep: #74421f;
+    --sf-ink: #2f1a0d;
+    --sf-ink-soft: #5c3a22;
+    --sf-ink-muted: #765239;
+    --sf-surface-canvas: var(--sf-white);
+    --sf-surface-warm: #fffaf0;
+    --sf-surface-cream: var(--sf-papaya);
+    --sf-surface-tint: color-mix(
+      in srgb,
+      var(--sf-papaya) 42%,
+      var(--sf-white)
+    );
+    --sf-rule: color-mix(in srgb, var(--sf-camel) 45%, transparent);
+    --sf-rule-strong: color-mix(in srgb, var(--sf-chocolate) 75%, transparent);
+
+    /* Typography scale — fluid clamp() steps for editorial hierarchy */
+    --sf-font-display: var(
+      --memento-font-display,
+      "Gambetta",
+      "Iowan Old Style",
+      "Palatino Linotype",
+      Georgia,
+      serif
+    );
+    --sf-font-body: var(
+      --memento-font-body,
+      "General Sans",
+      "Avenir Next",
+      "Segoe UI",
+      Arial,
+      sans-serif
+    );
+    --sf-text-hero: clamp(2.65rem, 6.2vw, 5.75rem);
+    --sf-text-display: clamp(2.1rem, 4.4vw, 3.85rem);
+    --sf-text-section: clamp(1.65rem, 3vw, 2.75rem);
+    --sf-text-card: clamp(1.25rem, 1.9vw, 1.6rem);
+    --sf-text-lead: clamp(1.05rem, 1.3vw, 1.2rem);
+    --sf-text-body: 0.9375rem;
+    --sf-text-meta: 0.8125rem;
+    --sf-text-eyebrow: 0.6875rem;
+
+    /* Spacing & radii */
+    --sf-gutter: var(--memento-shell-gutter, clamp(1.25rem, 5vw, 5.5rem));
+    --sf-max-page: var(--memento-content-width, 84rem);
+    --sf-max-wide: 96rem;
+    --sf-max-narrow: 48rem;
+    --sf-radius-soft: var(--memento-radius-soft, 0.375rem);
+    --sf-radius-panel: var(--memento-radius-panel, 0.75rem);
+    --sf-radius-pill: 9999px;
+
+    /* Elevation & hairline shadows */
+    --sf-shadow-card: 0 18px 42px -28px
+      color-mix(in srgb, #2f1a0d 34%, transparent);
+    --sf-shadow-drawer: -12px 0 40px -24px
+      color-mix(in srgb, #2f1a0d 40%, transparent);
+
+    /* Expressive, restrained motion system */
+    --sf-ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+    --sf-ease-press: cubic-bezier(0.2, 0, 0, 1);
+    --sf-duration-fast: 180ms;
+    --sf-duration-base: 340ms;
+    --sf-duration-editorial: 680ms;
+    --sf-duration-slow: 920ms;
+
+    font-family: var(--sf-font-body);
+    color: var(--sf-ink);
+    background-color: var(--sf-surface-canvas);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .storefront-shell :focus-visible {
+    outline: 2px solid var(--sf-chocolate);
+    outline-offset: 3px;
+  }
+
+  .storefront-shell ::selection {
+    background-color: var(--sf-papaya);
+    color: var(--sf-ink);
+  }
+
+  /* Editorial typography helpers */
+  .sf-font-display {
+    font-family: var(--sf-font-display);
+  }
+
+  .sf-eyebrow {
+    font-size: var(--sf-text-eyebrow);
+    font-weight: 600;
+    letter-spacing: 0.19em;
+    text-transform: uppercase;
+    color: var(--sf-ink-muted);
+  }
+
+  .sf-heading-hero {
+    font-family: var(--sf-font-display);
+    font-size: var(--sf-text-hero);
+    line-height: 0.96;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+
+  .sf-heading-display {
+    font-family: var(--sf-font-display);
+    font-size: var(--sf-text-display);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  .sf-heading-section {
+    font-family: var(--sf-font-display);
+    font-size: var(--sf-text-section);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+
+  .sf-heading-card {
+    font-family: var(--sf-font-display);
+    font-size: var(--sf-text-card);
+    line-height: 1.18;
+    letter-spacing: -0.02em;
+  }
+
+  /* Animated hairline underline sweep */
+  .sf-link-underline {
+    position: relative;
+    display: inline-block;
+  }
+
+  .sf-link-underline::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-end: -0.18em;
+    width: 100%;
+    height: 1px;
+    background-color: currentColor;
+    transform: scaleX(0);
+    transform-origin: right center;
+    transition: transform var(--sf-duration-base) var(--sf-ease-editorial);
+  }
+
+  .sf-link-underline:hover::after,
+  .sf-link-underline:focus-visible::after,
+  .sf-link-underline[aria-current="page"]::after,
+  .group:hover .sf-link-underline::after,
+  .group:focus-visible .sf-link-underline::after {
+    transform: scaleX(1);
+    transform-origin: left center;
+  }
+
+  /* Always-visible subtle hairline with hover accent shift */
+  .sf-link-editorial {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border-bottom: 1px solid var(--sf-rule-strong);
+    padding-bottom: 0.2rem;
+    transition:
+      color var(--sf-duration-fast) var(--sf-ease-editorial),
+      border-color var(--sf-duration-base) var(--sf-ease-editorial);
+  }
+
+  .sf-link-editorial:hover,
+  .sf-link-editorial:focus-visible {
+    color: var(--sf-chocolate);
+    border-bottom-color: var(--sf-chocolate);
+  }
+
+  /* Primary button subtle directional sheen */
+  .sf-btn-sheen {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+
+  .sf-btn-sheen::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      color-mix(in srgb, var(--sf-papaya) 28%, transparent) 50%,
+      transparent 80%
+    );
+    transform: translateX(-110%);
+    transition: transform var(--sf-duration-editorial) var(--sf-ease-editorial);
+  }
+
+  .sf-btn-sheen:not(:disabled):hover::before,
+  .sf-btn-sheen:not(:disabled):focus-visible::before {
+    transform: translateX(110%);
+  }
+
+  /* Tactile editorial card elevation and image reveal */
+  .sf-card-lift {
+    transition:
+      transform var(--sf-duration-base) var(--sf-ease-editorial),
+      box-shadow var(--sf-duration-base) var(--sf-ease-editorial),
+      border-color var(--sf-duration-base) var(--sf-ease-editorial);
+  }
+
+  .sf-card-lift:hover,
+  .sf-card-lift:focus-within {
+    transform: translateY(-4px);
+    box-shadow: var(--sf-shadow-card);
+    border-color: var(--sf-rule-strong);
+  }
+
+  .sf-image-zoom {
+    transition:
+      transform var(--sf-duration-slow) var(--sf-ease-editorial),
+      filter var(--sf-duration-editorial) var(--sf-ease-editorial);
+  }
+
+  .group:hover .sf-image-zoom,
+  .group:focus-visible .sf-image-zoom {
+    transform: scale(1.045);
+    filter: saturate(1.04);
+  }
+
+  .sf-arrow-shift {
+    transition: transform var(--sf-duration-base) var(--sf-ease-editorial);
+  }
+
+  .group:hover .sf-arrow-shift,
+  .group:focus-visible .sf-arrow-shift {
+    transform: translateX(4px);
+  }
+
+  /*
+   * Progressive scroll reveal.
+   * Default state ("static") is fully visible so SSR, no-JS, and reduced-motion
+   * visitors never wait on JavaScript to see content. Only after client JS
+   * confirms motion is allowed and IntersectionObserver is supported does a
+   * below-the-fold element transition through "armed" -> "visible".
+   */
+  .sf-reveal {
+    opacity: 1;
+    transform: none;
+  }
+
+  .sf-reveal[data-reveal="armed"] {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+    transition: none;
+  }
+
+  .sf-reveal[data-reveal="armed"][data-reveal-variant="fade"] {
+    transform: none;
+  }
+
+  .sf-reveal[data-reveal="armed"][data-reveal-variant="slide-left"] {
+    transform: translate3d(26px, 0, 0);
+  }
+
+  .sf-reveal[data-reveal="armed"][data-reveal-variant="scale"] {
+    transform: scale(0.965);
+  }
+
+  .sf-reveal[data-reveal="visible"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    transition:
+      opacity var(--sf-duration-editorial) var(--sf-ease-editorial),
+      transform var(--sf-duration-editorial) var(--sf-ease-editorial);
+    transition-delay: var(--sf-reveal-delay, 0ms);
+  }
+
+  /* Mobile navigation drawer transitions */
+  @keyframes sf-backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes sf-drawer-in {
+    from {
+      opacity: 0.92;
+      transform: translate3d(100%, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes sf-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .sf-drawer-backdrop {
+    animation: sf-backdrop-in var(--sf-duration-fast) var(--sf-ease-editorial)
+      both;
+  }
+
+  .sf-drawer-panel {
+    box-shadow: var(--sf-shadow-drawer);
+    animation: sf-drawer-in var(--sf-duration-base) var(--sf-ease-editorial)
+      both;
+  }
+
+  .sf-spinner {
+    animation: sf-spin 700ms linear infinite;
+  }
+
+  /* Reduced motion: immediate content visibility, zero distracting transforms */
+  @media (prefers-reduced-motion: reduce) {
+    .storefront-shell .sf-reveal,
+    .storefront-shell .sf-reveal[data-reveal="armed"],
+    .storefront-shell
+      .sf-reveal[data-reveal="armed"][data-reveal-variant="fade"],
+    .storefront-shell
+      .sf-reveal[data-reveal="armed"][data-reveal-variant="slide-left"],
+    .storefront-shell
+      .sf-reveal[data-reveal="armed"][data-reveal-variant="scale"],
+    .storefront-shell .sf-reveal[data-reveal="visible"] {
+      opacity: 1;
+      transform: none;
+      transition: none;
+    }
+
+    .storefront-shell .sf-card-lift,
+    .storefront-shell .sf-image-zoom,
+    .storefront-shell .sf-arrow-shift,
+    .storefront-shell .sf-link-underline::after,
+    .storefront-shell .sf-link-editorial,
+    .storefront-shell .sf-btn-sheen::before {
+      transition: none;
+    }
+
+    .storefront-shell .sf-card-lift:hover,
+    .storefront-shell .sf-card-lift:focus-within,
+    .storefront-shell .group:hover .sf-image-zoom,
+    .storefront-shell .group:focus-visible .sf-image-zoom,
+    .storefront-shell .group:hover .sf-arrow-shift,
+    .storefront-shell .group:focus-visible .sf-arrow-shift {
+      transform: none;
+      filter: none;
+    }
+
+    .storefront-shell .sf-btn-sheen::before {
+      display: none;
+    }
+
+    .storefront-shell .sf-drawer-backdrop,
+    .storefront-shell .sf-drawer-panel,
+    .storefront-shell .sf-spinner {
+      animation: none;
+    }
+  }
+}

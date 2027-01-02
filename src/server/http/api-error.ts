@@ -1,4 +1,8 @@
-import { ForbiddenError, UnauthenticatedError } from "@/server/auth/errors";
+import {
+  ForbiddenError,
+  MfaRequiredError,
+  UnauthenticatedError,
+} from "@/server/auth/errors";
 import { AdminCatalogError } from "@/server/services/admin-catalog-errors";
 import { CatalogError } from "@/server/services/catalog-errors";
 
@@ -8,6 +12,26 @@ const errors = {
   invalid_input: { status: 400, message: "The request is not valid." },
   unauthenticated: { status: 401, message: "Sign in to continue." },
   forbidden: { status: 403, message: "You do not have access to this." },
+  mfa_required: {
+    status: 403,
+    message: "Multi-factor authentication verification is required.",
+  },
+  mfa_invalid_code: {
+    status: 403,
+    message: "The verification code is invalid or expired.",
+  },
+  mfa_already_enabled: {
+    status: 409,
+    message: "Multi-factor authentication is already enabled.",
+  },
+  mfa_not_enrolled: {
+    status: 409,
+    message: "Multi-factor authentication is not enrolled yet.",
+  },
+  mfa_enrollment_expired: {
+    status: 409,
+    message: "The enrollment setup expired. Start enrollment again.",
+  },
   not_found: { status: 404, message: "Not found." },
   slug_taken: { status: 409, message: "That slug is already in use." },
   label_taken: { status: 409, message: "That label is already in use." },
@@ -60,6 +84,7 @@ export function catalogErrorResponse(error: unknown): Response {
 /** Guard and typed admin errors to HTTP. Logs a safe event code only. */
 export function adminErrorResponse(error: unknown): Response {
   if (error instanceof UnauthenticatedError) return apiError("unauthenticated");
+  if (error instanceof MfaRequiredError) return apiError("mfa_required");
   if (error instanceof ForbiddenError) return apiError("forbidden");
   if (error instanceof AdminCatalogError) return apiError(error.code);
   console.error(

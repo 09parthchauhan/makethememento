@@ -21,7 +21,6 @@
   --color-brand-camel: var(--memento-camel);
   --color-brand-papaya: var(--memento-papaya);
   --font-display: var(--memento-font-display);
-  --font-sans: var(--memento-font-body);
   --spacing-shell: var(--memento-shell-gutter);
   --container-page: var(--memento-content-width);
   --radius-soft: var(--memento-radius-soft);
