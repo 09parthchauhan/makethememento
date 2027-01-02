@@ -61,11 +61,14 @@ and required checks must be configured in GitHub after a remote exists.
 
 ## Environment boundaries
 
-`.env.example` lists the 14 architecture variables plus the 3 approved Phase 1b
-additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`), all with empty
-values. It also lists the optional server-only `MOCK_MODE` switch and
-`TEST_DATABASE_URL` for integration tests, which the application never reads.
-The 17 service variables are server-only. `src/lib/env.ts` imports
+`.env.example` lists the 14 architecture variables, the 3 approved Phase 1b
+additions (`AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET`, `EMAIL_FROM`) and the admin MFA
+key `TWO_FACTOR_ENCRYPTION_KEY`, all with empty values. That makes 18 required
+variables. The optional `TWO_FACTOR_ENCRYPTION_KEY_PREVIOUS` (commented out, used
+only during key rotation) is not counted. The file also lists the optional
+server-only `MOCK_MODE` switch and `TEST_DATABASE_URL` for integration tests,
+which the application never reads. The 18 required service variables are
+server-only. `src/lib/env.ts` imports
 `server-only`, uses Zod, rejects missing/blank values and malformed URLs, and
 reports invalid names without raw input. Instrumentation imports it during
 server initialization and exits 1 on failure. Next.js can otherwise log a hook
@@ -87,7 +90,7 @@ values. An unset, empty, or exact `false` value preserves full backend
 environment validation.
 
 The user approved fake, process-local configuration for offline verification.
-`scripts/verification-env.mjs` replaces all 17 app variables only in its child
+`scripts/verification-env.mjs` replaces all 18 required app variables only in its child
 process. `.invalid` hosts and non-secret markers cannot configure real services.
 This helper remains separate from development mock mode and is only for offline
 setup verification. It does not enable mock storefront data.
@@ -155,10 +158,15 @@ token; OAuth tokens are never stored. All adapter and guard queries run through
   faster than a real send. This narrows the timing gap; it is not a
   constant-time guarantee. Staff and admin sessions end at
   most 12 hours after sign-in and die when they predate the admin_users row, so a
-  role change requires a fresh Google sign-in. Two-factor columns are schema-ready;
-  guards report `twoFactorVerified` without enforcing it yet. Enrolment and a
-  `requireStaffOrAdmin` that refuses `twoFactorVerified === false` are a shipping
-  prerequisite before any admin route ships (Phase 5 in `ROADMAP.md`).
+  role change requires a fresh Google sign-in. Admin MFA is enforced
+  unconditionally, with no runtime switch: `requireStaffOrAdmin` and `requireAdmin`
+  throw `MfaRequiredError` (403 `mfa_required`) unless the session holds a fresh
+  MFA verification, and admin pages redirect such sessions to `/admin/mfa`. Only
+  the narrow `requirePrivilegedIdentity` guard behind `/admin/mfa` and
+  `/api/admin/mfa/{enroll,confirm,verify}` serves sessions that have not passed
+  MFA. The retired `ADMIN_MFA_ENFORCED` and `TWO_FACTOR_ALLOW_LEGACY_V1` switches
+  are ignored, and a weakening value fails startup in real production. See
+  [admin MFA](admin-mfa.md).
 - **Guests** get a 30-day HttpOnly `__Host-mm_guest` cookie (`mm_guest` on plain
   http) holding a 256-bit token; only its hash reaches the database.
 - `NEXTAUTH_URL` is pinned to `APP_URL` at startup so callback and email links
@@ -234,7 +242,7 @@ Playwright is configured without recording sensitive artifacts. Its future
 test-payment journey must include failure, replay, and authorization cases.
 
 After building with the fake configuration, run `node scripts/verify-startup.mjs`.
-It starts fresh loopback-only Next.js processes, checks all 17 missing-variable
+It starts fresh loopback-only Next.js processes, checks all 18 missing-variable
 cases, development startup failure, production responses, nonce uniqueness and
 spoofing protection, framework script nonces, headers on HTML/static assets,
 the auth endpoints (providers list, anonymous session, CSRF refusal), and the

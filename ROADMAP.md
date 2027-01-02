@@ -117,7 +117,7 @@ Client demo: place a test order on staging.
 **Shipping prerequisite (security):** no admin or staff route ships until both of these are true:
 
 - Two-factor enrolment and verification exist for admin and staff accounts, and are the only way a session gets `two_factor_verified_at`.
-- `requireStaffOrAdmin` (and so `requireAdmin`) refuses a session whose `twoFactorVerified` is `false`. Today the guard only reports the flag; it does not enforce it. Tests must cover refusal of an unverified session and acceptance of a verified one.
+- `requireStaffOrAdmin` (and so `requireAdmin`) refuses a session whose `twoFactorVerified` is `false`. The guard now enforces this (fresh MFA verification required, no runtime switch); see [admin MFA](docs/admin-mfa.md). Tests cover refusal of an unverified session and acceptance of a verified one.
 
 This covers every route that uses those guards, including the Phase 2a admin product APIs if they are reachable by real users before Phase 5.
 
